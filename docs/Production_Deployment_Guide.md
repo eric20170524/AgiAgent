@@ -58,7 +58,7 @@
    在 `backend` 目录下创建 `.env` 文件：
    ```ini
    DATABASE_URL=mysql+mysqlconnector://root:your_root_pwd@<服务器IP>:3306/agentmate
-   MQTT_BROKER=<服务器IP>
+   MQTT_BROKER=broker.emqx.io  # 推荐：可使用此公共 Broker 或你的私有服务器 IP
    MQTT_PORT=1883
    GEMINI_API_KEY=your_gemini_api_key
    # ELEVENLABS_API_KEY=optional_elevenlabs_key
@@ -132,7 +132,7 @@ NanoMate 是运行在目标机器上的智能体守护进程。
 2. **配置文件**:
    在宿主机创建工作空间并修改 `nanobot/config/agentmate.yaml` 或直接使用 `.env` 注入环境变量：
    ```ini
-   AGENTMATE_BROKER=<AgentMate_MQTT_IP>
+   AGENTMATE_BROKER=broker.emqx.io
    AGENTMATE_PORT=1883
    AGENTMATE_USER_ID=your_user_id
    # 开启 TLS
