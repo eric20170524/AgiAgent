@@ -164,7 +164,57 @@ NanoMate 是运行在目标机器上的智能体守护进程。
 
 ---
 
-## 5. 端到端加密 (E2EE) 验证
+## 5. NanoMate 管理面板部署 (Web & Backend)
+
+NanoMate 提供了一个可选的本地 Web 管理面板，用于通过图形界面配置通道 (Channels)、管理定时任务 (Cron) 以及查看实时日志。管理面板采用前后端分离架构开发，但在生产环境中，**为了简化部署，后端 API 服务会直接统一托管前端的静态编译产物**。
+
+### 5.1 编译前端 Web 产物
+
+在启动后端服务之前，需要先编译前端项目：
+
+1. **编译静态文件**:
+   ```bash
+   cd NanoMate/web
+   npm install
+   npm run build
+   ```
+   编译成功后，会在 `NanoMate/web` 下生成 `dist` 目录。后端服务在启动时会自动检测该目录。
+
+### 5.2 启动后端服务 (含 Web 托管)
+
+1. **准备环境**:
+   ```bash
+   cd NanoMate/backend
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+2. **启动服务**:
+   ```bash
+   # 默认运行在 8000 端口
+   uvicorn main:app --host 0.0.0.0 --port 8000
+   ```
+   生产环境中建议使用 `systemd` 或 `supervisor` 等工具保持后台运行。启动后，直接访问 `http://<服务器IP>:8000` 即可使用 NanoMate 管理面板（所有 `/api/*` 请求会被路由至后端，其余请求将自动返回 Web 界面）。
+
+---
+
+## 6. 网关 (Gateway) 与 守护进程 (Daemon) 的关系分析
+
+在 NanoMate 的上下文中，这两个术语经常交替使用，但其职责有所侧重：
+
+- **NanoMate 网关 (Gateway)**: 指通过 `nanobot gateway` 启动的进程。它是智能体的**核心守护进程**。
+  - **职责**: 维持与 Telegram/Discord/Mochat 等外部通道的长连接，监听消息，分发任务。
+  - **运行状态**: 必须常驻运行，否则智能体无法接收外部指令。
+- **NanoMate 管理后端 (Admin Backend)**: 指 `NanoMate/backend` 提供的 FastAPI 服务。
+  - **职责**: 充当控制塔。它通过 Web UI 接收指令，并负责启动、停止或重启 `nanobot gateway` 子进程，同时提供配置修改界面。
+- **分析总结**:
+  - **启动网关 = 启动守护进程**：是的，`nanobot gateway` 本质上就是 NanoMate 的业务守护进程。
+  - **管理建议**：在生产环境中，你可以选择直接用 `systemd` 管理 `nanobot gateway`（追求极简），也可以通过管理面板运行（追求易用）。若使用管理面板，请确保管理后端进程本身先被 `systemd` 等工具保护。
+
+---
+
+## 7. 端到端加密 (E2EE) 验证
 
 AgentMate 和 NanoMate 在首次连接 MQTT Broker 时，会自动执行握手流程并交换 `X25519` 公钥。
 
