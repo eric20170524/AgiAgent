@@ -109,7 +109,7 @@ def create_archive(source_dir: Path, output_path: Path) -> None:
                 if should_exclude(Path(file)):
                     continue
                 file_path = Path(root) / file
-                arcname = file_path.relative_to(source_dir.parent)
+                arcname = file_path.relative_to(source_dir)
                 zipf.write(file_path, arcname)
 
     size_mb = output_path.stat().st_size / (1024 * 1024)
@@ -174,4 +174,4 @@ def main(project_dir):
 
 
 if __name__ == "__main__":
-    main("AgentMate")
+    main("../AgentMate")
