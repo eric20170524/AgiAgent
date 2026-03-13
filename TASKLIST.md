@@ -5,7 +5,7 @@
 ### 1. 架构与基础设施
 - [x] **公网消息中枢 (Public Message Broker) 搭建**：
   - 采用 MQTT 协议作为核心通信层。
-  - 使用 EMQX 搭建轻量级消息代理服务。MVP 阶段可先使用免费公共 Broker (`broker.emqx.io`) 验证，后续使用 Docker 部署私有服务。
+  - 使用 NanoMQ 搭建轻量级消息代理服务。MVP 阶段可先使用自建 Broker (`www.chuangyi.chat`) 验证，后续使用 Docker 部署私有服务。
 - [x] **通信安全基线保障**：
   - 强制使用 TLS 加密连接 (MQTTS/WSS)，杜绝明文传输。
   - Broker 端增加身份鉴权机制 (JWT 或预设 API Key)，防止恶意连接与监听。
@@ -63,3 +63,31 @@
 - 
 - [ ] **端到端加密 (E2EE)**：A2A 通信内容使用类似 Signal 协议进行端到端加密，确保云端 Broker 无法窥视数据内容。
 
+## 第三阶段：替换公共 MQTT Broker 为自建 NanoMQ
+- [x] 将所有 `broker.emqx.io` 替换为 `www.chuangyi.chat`
+- [x] 检查并更新 NanoMate 的连接配置
+- [x] 修复频道 AgentMate 无法开启和编辑的问题
+
+## 第四阶段：AgentMate 频道修复
+- [x] 修复 AgentMate 频道无法开启和编辑的问题
+    - [x] 分析后端日志，定位 `GET /api/v1/nanobot/channels/agentmate` 500 错误的根本原因。
+    - [x] 找到处理 `agentmate` 频道配置的后端代码。
+    - [x] 修复导致频道加载失败的 Bug。
+    - [x] 验证修复，确保频道可以在 AgentMate 用户界面中正常启用和编辑。
+
+## 第五阶段：AgentMate 频道 UI 开关修复
+- [x] 分析“页面上 频道AgentMate 开关无法点击”的根本原因。
+- [x] 在 `nanobot channels status` CLI 命令输出中补充对 `Matrix` 和 `AgentMate` 通道状态的打印 (`NanoMate/nanobot/cli/commands.py`)。
+- [x] 验证修复，确保在前端可以正常响应开关状态并持久化。
+
+## 第六阶段：NanoMate 核心架构文档更新
+- [x] 将 NanoMate 的最新设计思想“核心库依赖化 + 插件化扩展”更新至 `NanoMate/doc/Nanobot.md`。
+- [x] 更新设计原则，阐明框架基础能力（Agent, Memory, Bus）与外围业务定制（Channels, Providers, Tools）的解耦分离，以及如何利用 `nanomate_ext/` 目录进行无侵入式的扩展开发。
+- [x] 确保文档中对组件职责（例如核心代码与插件配置的划分）描述清晰、规范。
+
+## 第七阶段：重塑设计原则（修复硬编码侵入核心库问题）
+- [x] **撤销对核心库的破坏**：完全回退 `NanoMate/nanobot/cli/commands.py` 中的修改。遵循 "Core as a Dependency" 准则，保证核心基础库（CLI/Agent/Config等）对具体业务（如 AgentMate 插件通道）完全无感知。
+- [x] **重构 UI Backend 适配层**：修改 `NanoMate/backend/app/services/nanobot/__init__.py` (业务服务层)。
+  - 重写 `channels_status()`：弃用“解析 CLI 终端打印输出”的老旧逻辑，改为直接加载 `config.channels` 并利用反射 (`model_fields`) 动态组装开关状态。
+  - 重写 `channel_get()` 和 `channel_update()`：彻底移除内部写死的 `channel_map` 字典映射，改为基于 Pydantic 字段名称的动态匹配。
+- [x] 验证修复：前端依然可以正常感知所有插件通道（包含 AgentMate 等）并触发开关控制，同时保证了底层核心库源码真正实现了与业务完全解耦。
