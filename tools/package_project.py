@@ -53,7 +53,15 @@ EXCLUDE_FILES = {
     'desktop.ini',
     'docker-compose.yml',
     'Dockerfile',
-    '.dockerignore'
+    '.dockerignore',
+    'nanobot_logo.png',
+    'nanobot_arch.png',
+    'build_exe.py',
+    'build_release.py',
+    'core_agent_lines.sh',
+    'COMMUNICATION.md',
+    'SECURITY.md',
+    'uv.lock'
 }
 
 
@@ -181,4 +189,4 @@ def main(project_dir):
 
 
 if __name__ == "__main__":
-    main("../AgentMate")
+    main("../NanoMate")
