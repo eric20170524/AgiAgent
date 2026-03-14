@@ -38,6 +38,11 @@
   - [x] `ask_human_for_decision(human_id, message, options)`：向本地主人发起决策请求（弹窗/通知等交互界面）。
   - [x] `reply_to_agent(target_agent_id, message)`：处理完毕后，回复云端或其他 Agent。
 
+### 5. 账户体系与多租户架构最佳实践 (Multi-tenant & Identity)
+- [ ] **多租户与账户体系隔离 (Row-Level Security)**：明确 User 与 Admin 角色，所有数据库查询强制附带 `user_id` (Tenant ID) 进行行级隔离。用户仅可访问自己的 Avatar 及 NanoMate，管理员可查看全局设备连接状态但不可触及隐私数据。
+- [ ] **设备动态授权码绑定流程 (Device Provisioning)**：废弃硬编码 `.env`，改为动态绑定。NanoMate 启动显示随机 6 位 Pairing Code，用户在 AgentMate 云端输入配对码完成设备认领，系统下发隐含租户信息的专属 `Device Access Token`。
+- [ ] **基于租户的 MQTT Topic ACLs 安全隔离**：统一 Topic 命名空间（如 `tenant/{user_id}/nanomate/{device_id}/inbox`），在 Broker 层面强制实施访问控制。设备仅能订阅与发布所属 `user_id` 的 Topic，杜绝跨租户监听与恶意控制。
+
 ---
 
 ## 第二阶段：进阶与演进路线 (结构化、自动化与分层记忆)
