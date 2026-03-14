@@ -37,6 +37,13 @@ EXCLUDE_DIRS = {
     'tmp',
     '.cache',
     '.hatch',
+    'release_build',
+    'nanobot',
+    'bridge',
+    'case',
+    'test_backend',
+    'test_nanobot',
+    'test_out',
 }
 
 # 需要排除的文件模式（精确匹配或后缀）
