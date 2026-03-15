@@ -39,9 +39,9 @@
   - [x] `reply_to_agent(target_agent_id, message)`：处理完毕后，回复云端或其他 Agent。
 
 ### 5. 账户体系与多租户架构最佳实践 (Multi-tenant & Identity)
-- [ ] **多租户与账户体系隔离 (Row-Level Security)**：明确 User 与 Admin 角色，所有数据库查询强制附带 `user_id` (Tenant ID) 进行行级隔离。用户仅可访问自己的 Avatar 及 NanoMate，管理员可查看全局设备连接状态但不可触及隐私数据。
-- [ ] **设备动态授权码绑定流程 (Device Provisioning)**：废弃硬编码 `.env`，改为动态绑定。NanoMate 启动显示随机 6 位 Pairing Code，用户在 AgentMate 云端输入配对码完成设备认领，系统下发隐含租户信息的专属 `Device Access Token`。
-- [ ] **基于租户的 MQTT Topic ACLs 安全隔离**：统一 Topic 命名空间（如 `tenant/{user_id}/nanomate/{device_id}/inbox`），在 Broker 层面强制实施访问控制。设备仅能订阅与发布所属 `user_id` 的 Topic，杜绝跨租户监听与恶意控制。
+- [x] **多租户与账户体系隔离 (Row-Level Security)**：明确 User 与 Admin 角色，所有数据库查询强制附带 `user_id` (Tenant ID) 进行行级隔离。用户仅可访问自己的 Avatar 及 NanoMate，管理员可查看全局设备连接状态但不可触及隐私数据。
+- [x] **设备动态授权码绑定流程 (Device Provisioning)**：废弃硬编码 `.env`，改为动态绑定。NanoMate 启动显示随机 6 位 Pairing Code，用户在 AgentMate 云端输入配对码完成设备认领，系统下发隐含租户信息的专属 `Device Access Token`。
+- [x] **基于租户的 MQTT Topic ACLs 安全隔离**：统一 Topic 命名空间（如 `tenant/{user_id}/nanomate/{device_id}/inbox`），在 Broker 层面强制实施访问控制。设备仅能订阅与发布所属 `user_id` 的 Topic，杜绝跨租户监听与恶意控制。
 
 ---
 
@@ -64,7 +64,7 @@
   - **Level 3 (Require Human)**：高危或不确定操作，放行至主 Agent，走 HITL 弹窗决策。
 
 ### 4. 去中心化与极致隐私保护
-- [ ] **去中心化身份 (DID) 与设备安全配对**：
+- [x] **去中心化身份 (DID) 与设备安全配对**：
   引入基于公私钥的身份验证机制，并结合“短期配对码”确保设备的物理所有权证明。
   
   **核心流程：**
@@ -82,5 +82,5 @@
   4. **双向认证与安全会话**:
      - 建立双向互信后，协商对称加密会话密钥，确保后续指令流的安全性。
 
-- [ ] **端到端加密 (E2EE)**：A2A 通信内容使用类似 Signal 协议进行端到端加密，确保云端 Broker 无法窥视数据内容。
+- [x] **端到端加密 (E2EE)**：A2A 通信内容使用类似 Signal 协议进行端到端加密，确保云端 Broker 无法窥视数据内容。
 
