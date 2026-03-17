@@ -102,7 +102,7 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
        "token": "nm_token_..."
      }
      ```
-   端侧收到 Token 后，将其写入 `.keys/pairing_info.json`。
+   端侧收到 Token 后，将其写入 `~/.nanobot/workspace/.keys/pairing_info.json`。
 
 ### 3.2 阶段二：绑定后的租户隔离通信 (Operational Phase)
 
@@ -113,9 +113,10 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
    - 监听：`tenant/{user_id}/nanomate/{device_id}/inbox` （接收专属命令）
    - 监听：`tenant/{user_id}/nanomate/all/inbox` （接收租户内广播）
 
-2. **端侧上线广播 (Handshake)**：
+2. **端侧上线广播与状态同步 (Handshake)**：
    每次连接成功，NanoMate 会向云端发送握手包，上报自己的公钥。
    - 发送至：`tenant/{user_id}/agentmate/handshake`
+   - **云端状态兜底**：AgentMate 后端收到此握手包后，除了记录端侧公钥外，还会通过异步调度将该设备在数据库中的状态主动更新为 `online`，确保前端 UI（如 NanoMates 面板）即便在设备重连后也能正确退出“配对中”或“离线”状态。
 
 3. **任务下发与执行回调**：
    - **下发指令**：AgentMate 云端将任务发送到端侧的 inbox：`tenant/{user_id}/nanomate/{device_id}/inbox`
@@ -126,7 +127,7 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
 ## 4. 前后端代码分布说明
 
 ### 4.1 云端 (AgentMate)
-- **MQTT 服务初始化**：`backend/app/services/mqtt.py`。管理全局的 `paho-mqtt` 客户端，处理与 Broker 的连接，订阅所有租户的 `handshake`、`callback` 和 `pairing/response` 频道。
+- **MQTT 服务初始化与线程安全**：`backend/app/services/mqtt.py`。管理全局的 `paho-mqtt` 客户端，处理与 Broker 的连接，订阅所有租户的 `handshake`、`callback` 和 `pairing/response` 频道。由于 MQTT 运行在独立线程，服务会在 FastAPI 的 `lifespan` 阶段（主线程）主动捕获 `asyncio.get_running_loop()`，以便在收到回调时（如 `update_device` 数据库状态更新、WebSocket 消息广播）能使用 `asyncio.run_coroutine_threadsafe` 将异步任务安全地派发回主事件循环执行，避免因“找不到当前循环”而崩溃。
 - **配对业务逻辑**：`backend/app/api/v1/endpoints/nanomates.py`。接收前端的设备绑定请求，生成 Nonce，发送 Challenge 到公共频道。
 - **状态通知**：验证成功后，通过 WebSocket `WSManager` 将绑定成功状态 (`pairing_success`) 实时推送到 AgentMate 的前端页面。
 
