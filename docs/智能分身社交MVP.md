@@ -79,9 +79,21 @@ NanoMate 被剥离了“弹窗客服”的戏份。其 `task_runner.py` 和 `int
 
 ---
 
-## 5. 执行清理与重构进度 (Execution Refactoring)
+## 5. 架构升级：Agent 与 NanoMate 的显式绑定与多端调度 (Device Routing)
 
-* [x] **架构清洗**：废除了错误地将 NanoMate 视为聊天终端的设计。明确了“真身即 Avatar”的设计哲学。
-* [x] **代码剔除**：移除了 `NanoMate` 中 `task_runner` 和 `interceptor` 里的 `get_current_active_window` 与 `request_human_intervention` 等越权演示代码。
-* [x] **AgentMate 路由优化**：更新 WebSocket API，对 `intent_override` (`leave_message`) 进行纯云端的逻辑拦截与回复。
-* [x] **VisitorCard 瘦身**：将“偷窥屏幕”、“召唤真身”的 H5 按钮替换为更合理的“给主人留言 (`leave_message`)”和“查看最近项目 (`check_recent_projects`)”。
+随着应用场景的深入，一个用户可能拥有多个分身（如“工作助理”、“生活管家”），同时也拥有多台物理设备（如“公司电脑”、“家里NAS”）。为此，系统在架构上引入了显式的多对多映射与精准调度机制。
+
+### 5.1 显式绑定关系 (Explicit Binding)
+*   **1:N:M 架构映射**：1 个用户可以创建 N 个 AgentMate（数字分身），并可以接入 M 台 NanoMate（边缘设备）。
+*   **按需精细化分配**：用户在配置某个 Agent 时，必须**显式勾选**该 Agent 可以调动哪些 NanoMate 设备。
+    *   *示例*：工作助理仅关联 `工作电脑 (DID: Mac-Work)`；生活管家关联 `工作电脑` 和 `家庭 NAS (DID: Home-Pi)`。
+    *   *安全意义*：这种显式的关联关系确保了特定属性的分身无法越权控制不相关的私人物联网设备，实现了物理维度的权限硬隔离。
+
+### 5.2 标签化能力与大模型上下文感知 (Tags & Context Injection)
+*   **设备能力标签 (Capabilities)**：每台 NanoMate 注册时允许自带特征标签，例如 `[printer]`, `[work_env]`, `[macos]`。
+*   **动态视野注入**：当云端 Agent 面临复杂的跨端任务时（例如：“帮我查工作电脑的日程，并在家里打印”），后端服务会在唤醒 LLM 前，将该 Agent **已授权绑定且当前在线的 NanoMate 列表及其标签**自动注入到 System Prompt 中。
+*   **精准路由调用**：大模型基于这些上下文，结合自身的规划能力（Planning），调用专属调度工具 `dispatch_task_to_nanomate(device_id, task_payload)`，将子任务精确路由到对应的物理设备执行。
+
+### 5.3 跨网络通信与事务状态管理 (MQTT & Transaction)
+*   **中心路由长连接**：为了穿透局域网 NAT，NanoMate 启动时会主动向公网的 MQTT Broker 发起长连接（如 WSS 隧道），并订阅属于自己的租户级私有信箱（`tenant/{user_id}/nanomate/{device_id}/inbox`）。
+*   **聚合回调 (`process_agent_callback`)**：当多台 NanoMate 异步执行完各自的任务（并在本地通过了前置风控拦截器 HITL 的审核）后，它们会使用本地私钥对结果进行签名，并将结果发布到云端的 `callback` 频道。AgentMate 后端监听到回调后，将**再次唤醒**云端 Agent 综合多端执行结果，最终向用户做闭环状态的统一汇报。
