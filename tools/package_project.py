@@ -189,4 +189,4 @@ def main(project_dir):
 
 
 if __name__ == "__main__":
-    main("../NanoMate")
+    main("../AgentMate")
