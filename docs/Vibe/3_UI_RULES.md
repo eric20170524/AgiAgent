@@ -1,18 +1,26 @@
-# 3_UI_RULES.md: UI与设计规范
+# 3_UI_RULES.md: UI与设计规范 (Vibe Template)
 
-## 1. 设计系统 (Design System)
-- 我们使用 shadcn/ui 作为基础组件库。
-- 严禁手写复杂的 CSS，必须使用 Tailwind CSS 的工具类 (Utility classes)。
+## 1. 核心准则 (UI Principles)
+- **极简主义**：界面干净，留白充足。
+- **响应式优先**：默认适配移动端 (`sm:`, `md:`, `lg:` 前缀)。
+- **动态适配 (Adaptive UI)**：严禁硬编码列表（如渠道、模型名），必须基于后端 Schema 动态渲染。
 
-## 2. 颜色与排版 (Colors & Typography)
-- 主色调 (Primary): `bg-blue-600`, `text-blue-600`
-- 背景色 (Background): `bg-slate-50` (浅色模式), `bg-slate-900` (深色模式)
-- 字体：使用 Inter 字体族。
+## 2. 🌍 国际化与本地化 (i18n Rules) - 强制红线
+> **AI 必读：** 前端严禁出现任何可见的中英文字符串。
+- **强制使用钩子**：必须引入 `useLanguage` 或 `useI18n` 钩子。
+- **方法调用**：使用 `t('key.path')` 获取多语言文案。
+- **同步更新**：每新增一个 UI 文本，必须同步更新 `translations` 字典中的 `en` 和 `zh` 词条。
 
-## 3. 组件编写原则 (Component Rules)
-- **极简主义：** 界面保持干净，留白充足。
-- **响应式优先：** 所有的 UI 必须默认适配移动端 (`sm:`, `md:`, `lg:` 前缀)。
-- **交互反馈：** 所有的按钮和可点击元素必须有 `hover` 和 `active` 状态，并且加载时要有 loading 状态。
+## 3. 颜色、排版与图标 (Visuals)
+- **主色调 (Primary)**: `indigo-600` / `blue-600`。
+- **状态颜色**: 成功 (green-600), 危险 (red-600), 警告 (yellow-500)。
+- **图标库**: 统一使用 `lucide-react`。
 
-## 4. 图标库 (Icons)
-- 统一使用 `lucide-react` 图标库。
+## 4. 交互与状态感知 (State Feedback)
+- **加载态 (Loading)**：所有异步操作必须提供 Loading 图标 (animate-spin) 或骨架屏 (Skeleton)。
+- **悬停态 (Hover)**：按钮和列表项必须显式定义 `hover:bg-xxx` 和 `transition-colors`。
+- **二次确认 (Confirm)**：对于“删除”、“清空”等危险操作，必须弹出 Modal 进行确认。
+
+## 5. 组件编写信条 (Component Rules)
+- 使用 Tailwind CSS 工具类，严禁手写 CSS。
+- 保持组件单一指责，逻辑复杂的组件应拆分为 `View` 和 `Hook`。

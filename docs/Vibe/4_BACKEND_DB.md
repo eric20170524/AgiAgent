@@ -1,24 +1,23 @@
-# 4_BACKEND_DB.md: 数据与后端服务
+# 4_BACKEND_DB.md: 数据与后端规范 (Vibe Template)
 
 ## 1. 认证与授权 (Authentication)
-- 使用 Supabase Auth (邮件/密码登录)。
-- 所有的 API 路由和敏感页面必须检查用户的 session 状态。
+- 基于 JWT Token 机制实现。
+- API 路由和敏感逻辑通过 `Depends(get_current_user)` 进行拦截。
 
-## 2. 数据库结构 (Database Schema)
-**表名：`users`**
-- `id` (uuid, primary key)
-- `email` (string, unique)
-- `created_at` (timestamp)
+## 2. 数据库结构与迁移 (DB & Migrations)
+- **迁移规范 (Alembic/Prisma)**：严禁手动修改数据库表结构。所有变更必须通过生成迁移脚本完成并同步。
+- **ID 生成规则**：优先使用时间戳字符串或 UUID 作为主键 ID。
 
-**表名：`projects`**
-- `id` (uuid, primary key)
-- `user_id` (uuid, foreign key -> users.id)
-- `title` (string)
-- `status` (enum: 'active', 'archived')
+## 3. 租户安全与隔离 (Data Security & RLS)
+- **Repo 层拦截**：Repository (数据访问层) 必须在查询中显式加入 `WHERE user_id = current_user_id`。
+- **敏感字段保护**：密码必须哈希存储，API 响应时必须排除 `password_hash` 等敏感字段。
 
-## 3. 数据安全规则 (RLS - Row Level Security)
-- 用户只能读取、修改、删除 `user_id` 等于自己 ID 的数据。绝对不允许越权访问。
+## 4. 📝 日志规范 (Logging Standards)
+> **AI 必读：** 必须确保系统的可追溯性。
+- **存储位置**：所有日志必须持久化到 `backend/logs/app.log`。
+- **日志级别**：INFO (常规)、ERROR (异常)、DEBUG (本地调试)。
+- **格式要求**：`时间 - 模块名 - 级别 - 消息`。
+- **异常捕获**：全局 `exception_handler` 必须捕获完整的 Traceback 并在日志中记录。
 
-## 4. 第三方集成 (Third-Party APIs)
-- 支付：Stripe (目前仅实现基础订阅逻辑)。
-- 邮件：Resend (用于发送欢迎邮件)。
+## 5. 核心实体表 (Database Schema)
+[在此列出核心实体表的字段定义。]

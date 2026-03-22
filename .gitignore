@@ -235,7 +235,6 @@ docker-compose.yml
 /keys1/id_x25519
 /keys1/id_x25519.pub
 .DS_Store
+*/package-lock.json
+/agentmate.db
 
-
-
-/AgentMate/package-lock.json
