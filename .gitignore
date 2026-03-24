@@ -238,3 +238,6 @@ docker-compose.yml
 */package-lock.json
 /agentmate.db
 
+/test_fastapi.py
+/test_minimax_args.py
+/test_minimax_litellm.py
