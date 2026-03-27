@@ -1,0 +1,6 @@
+[submodule "AgentMate"]
+	path = AgentMate
+	url = https://gitee.com/geekeric/agent-mate.git
+[submodule "NanoMate"]
+	path = NanoMate
+	url = https://gitee.com/geekeric/nano-mate.git
