@@ -17,6 +17,14 @@
 
 ---
 
+## 🔄 自我进化循环沉淀 (Learning & Best Practices)
+- [记录隐式约束、隐式类型转换等陷阱]
+
+## 🐛 遗留问题与技术债 (Icebox / Known Issues)
+- [记录已知的 Bug 或待优化的性能点]
+
+---
+
 ## 📝 任务池 (Task Backlog)
 
 ### Phase 1: 基础设施搭建 (Infrastructure)
@@ -25,8 +33,3 @@
 
 ### Phase 2: 核心功能开发 (Core Features)
 - [ ] **Task 2.1:** [任务描述]
-
----
-
-## 🐛 遗留问题与技术债 (Icebox / Known Issues)
-- [记录已知的 Bug 或待优化的性能点]
