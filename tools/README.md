@@ -48,6 +48,7 @@ gemini skills install tools/skills/playwright-ui-automation.skill --scope user
 
 安装并生效后，下次您需要为前端页面或特定流程编写测试时，只需直接告诉 Agent：
 > “帮我用 playwright 写一个聊天页面的 UI 自动化测试脚本，要测试发消息和收到回复的过程。”
+> "功能实现后，请自驱验证功能，注意可调用：playwright-ui-automation.skill"
 
 Gemini CLI 会自动识别您的意图，激活该技能包，提取 `assets/playwright_template.py` 模板，并遵守指南中提到的所有 React 和 Tailwind 避坑原则为您生成最健壮的测试代码！
 
