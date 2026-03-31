@@ -176,7 +176,7 @@ NanoMate 有唯一的ID（最好与硬件信息绑定+时间戳）
 AgentMate 需要维护 公网消息中枢
 ---
 
-公共 Broker：提供自建测试 Broker（www.chuangyi.chat），适合快速验证，不用自建。
+公共 Broker：提供自建测试 Broker（www.neosoul.me），适合快速验证，不用自建。
 
 ### 实际自建建议
 1. **推荐方式**：
@@ -191,7 +191,7 @@ AgentMate 需要维护 公网消息中枢
        emqx/emqx:latest
      ```
    - 管理后台：http://你的服务器IP:18083 （默认用户/密码：admin/public）
-3. **自建测试 Broker**：提供自建测试 Broker（www.chuangyi.chat），适合快速验证，不用自建。
+3. **自建测试 Broker**：提供自建测试 Broker（www.neosoul.me），适合快速验证，不用自建。
 
 ### 总结对比
 

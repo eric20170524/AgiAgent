@@ -5,7 +5,7 @@
 ### 1. 架构与基础设施
 - [x] **公网消息中枢 (Public Message Broker) 搭建**：
   - 采用 MQTT 协议作为核心通信层。
-  - 使用 NanoMQ 搭建轻量级消息代理服务。MVP 阶段可先使用自建 Broker (`www.chuangyi.chat`) 验证，后续使用 Docker 部署私有服务。
+  - 使用 NanoMQ 搭建轻量级消息代理服务。MVP 阶段可先使用自建 Broker (`www.neosoul.me`) 验证，后续使用 Docker 部署私有服务。
 - [x] **通信安全基线保障**：
   - 强制使用 TLS 加密连接 (MQTTS/WSS)，杜绝明文传输。
   - Broker 端增加身份鉴权机制 (JWT 或预设 API Key)，防止恶意连接与监听。
@@ -64,7 +64,7 @@
 - [ ] **端到端加密 (E2EE)**：A2A 通信内容使用类似 Signal 协议进行端到端加密，确保云端 Broker 无法窥视数据内容。
 
 ## 第三阶段：替换公共 MQTT Broker 为自建 NanoMQ
-- [x] 将所有 `broker.emqx.io` 替换为 `www.chuangyi.chat`
+- [x] 将所有 `broker.emqx.io` 替换为 `www.neosoul.me`
 - [x] 检查并更新 NanoMate 的连接配置
 - [x] 修复频道 AgentMate 无法开启和编辑的问题
 

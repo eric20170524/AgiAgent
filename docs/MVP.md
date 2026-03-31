@@ -5,7 +5,7 @@
 ### 1. 架构与基础设施
 - [x] **公网消息中枢 (Public Message Broker) 搭建**：
   - 采用 MQTT 协议作为核心通信层。
-  - 使用 NanoMQ 搭建轻量级消息代理服务。MVP 阶段可先使用自建 Broker (`www.chuangyi.chat`) 验证，后续使用 Docker 部署私有服务。
+  - 使用 NanoMQ 搭建轻量级消息代理服务。MVP 阶段可先使用自建 Broker (`www.neosoul.me`) 验证，后续使用 Docker 部署私有服务。
 - [x] **通信安全基线保障**：
   - 强制使用 TLS 加密连接 (MQTTS/WSS)，杜绝明文传输。
   - Broker 端增加身份鉴权机制 (JWT 或预设 API Key)，防止恶意连接与监听。

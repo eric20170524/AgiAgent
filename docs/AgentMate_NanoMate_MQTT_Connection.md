@@ -34,7 +34,7 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
   ```json
   "agentmate": {
     "enabled": true,
-    "broker": "www.chuangyi.chat",
+    "broker": "www.neosoul.me",
     "port": 1883,
     "use_tls": false
   }
@@ -48,7 +48,7 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
   ```json
   "agentmate": {
     "enabled": true,
-    "broker": "wss://www.chuangyi.chat", 
+    "broker": "wss://www.neosoul.me", 
     "port": 8084,
     "use_tls": true
   }
