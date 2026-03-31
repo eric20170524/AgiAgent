@@ -3,7 +3,7 @@ import threading
 import time
 import sys
 
-BROKER = "www.chuangyi.chat"
+BROKER = "www.neosoul.me"
 TIMEOUT = 5
 
 def test_connection(port, transport="tcp", use_tls=False):
