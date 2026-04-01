@@ -3,6 +3,8 @@
 ## 1. 核心编码信条 (Coding Zen)
 - **代码是负债**：用最少的代码解决问题。
 - **DRY (Don't Repeat Yourself)**：重复代码必须重构。
+- **测试先行 (Testability First)**：编写代码时同步考虑 E2E 测试的可达性，强制使用 `data-testid`。
+- **拒绝脆弱选择器**：在测试脚本中严禁依赖 i18n 文本或不稳定 CSS 选择器。
 - **不要猜测**：疑问即停，立刻询问，绝不凭空捏造 API。
 
 ## 2. 🛡️ 安全拦截与 HITL (Human-in-the-loop)
@@ -15,6 +17,7 @@
 ## 3. 思考与验证流 (Think & Verify)
 - **伪代码先行**：大变动前，必须先列出实现思路。
 - **自我修正 (Self-Correction)**：运行测试发现报错时，必须优先自行阅读 Log、搜索解决方案并尝试修复。
+- **验收驱动**：完成代码后，必须通过 Playwright 脚本验证对应的 AC (Acceptance Criteria)。
 - **拒绝“假成功”**：严禁在没有自测通过的情况下打勾任务。
 
 ## 4. 错误处理与用户感知 (Error Awareness)

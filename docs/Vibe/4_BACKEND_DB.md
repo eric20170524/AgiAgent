@@ -13,11 +13,12 @@
 - **敏感字段保护**：密码必须哈希存储，API 响应时必须排除 `password_hash` 等敏感字段。
 
 ## 4. 📝 日志规范 (Logging Standards)
-> **AI 必读：** 必须确保系统的可追溯性。
-- **存储位置**：所有日志必须持久化到 `backend/logs/app.log`。
-- **日志级别**：INFO (常规)、ERROR (异常)、DEBUG (本地调试)。
-- **格式要求**：`时间 - 模块名 - 级别 - 消息`。
-- **异常捕获**：全局 `exception_handler` 必须捕获完整的 Traceback 并在日志中记录。
+...
 
-## 5. 核心实体表 (Database Schema)
+## 5. 测试数据与环境隔离 (Testing & Seeding)
+- **环境隔离**：在 `NODE_ENV=test` 或启动 E2E 模式时，优先使用独立的测试数据库 (如 `test.sqlite`)，严禁污染开发/生产环境。
+- **数据种子 (Seeding)**：必须提供 `seed_test_data` 脚本，用于自动化初始化测试账号和预设业务数据。
+- **状态清理 (Teardown)**：建议在测试环境下开放 `/api/v1/test/teardown` 接口，以便在测试用例结束后一键清除产生的脏数据，确保测试的幂等性。
+
+## 6. 核心实体表 (Database Schema)
 [在此列出核心实体表的字段定义。]
