@@ -112,11 +112,13 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
    NanoMate 携带 `user_id`，订阅自己所属租户的私有信箱：
    - 监听：`tenant/{user_id}/nanomate/{device_id}/inbox` （接收专属命令）
    - 监听：`tenant/{user_id}/nanomate/all/inbox` （接收租户内广播）
+   - 监听：`tenant/{user_id}/nanomate/{device_id}/probe/request` （接收健康检查请求）
+   - 监听：`tenant/{user_id}/nanomate/{device_id}/probe/cloud_response` （接收云端健康检查响应）
 
 2. **端侧上线广播与状态同步 (Handshake)**：
    每次连接成功，NanoMate 会向云端发送握手包，上报自己的公钥。
    - 发送至：`tenant/{user_id}/agentmate/handshake`
-   - **云端状态兜底**：AgentMate 后端收到此握手包后，除了记录端侧公钥外，还会通过异步调度将该设备在数据库中的状态主动更新为 `online`，确保前端 UI（如 NanoMates 面板）即便在设备重连后也能正确退出“配对中”或“离线”状态。
+   - **云端状态兜底**：AgentMate 后端收到此握手包后，除了记录端侧公钥外，还会通过异步调度将该设备在数据库中的状态主动更新为 `online`，并回复 `handshake_reply` 包含云端自身的公钥。
 
 3. **任务下发与执行回调**：
    - **下发指令**：AgentMate 云端将任务发送到端侧的 inbox：`tenant/{user_id}/nanomate/{device_id}/inbox`
@@ -127,7 +129,7 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
 ## 4. 前后端代码分布说明
 
 ### 4.1 云端 (AgentMate)
-- **MQTT 服务初始化与线程安全**：`backend/app/services/mqtt.py`。管理全局的 `paho-mqtt` 客户端，处理与 Broker 的连接，订阅所有租户的 `handshake`、`callback` 和 `pairing/response` 频道。由于 MQTT 运行在独立线程，服务会在 FastAPI 的 `lifespan` 阶段（主线程）主动捕获 `asyncio.get_running_loop()`，以便在收到回调时（如 `update_device` 数据库状态更新、WebSocket 消息广播）能使用 `asyncio.run_coroutine_threadsafe` 将异步任务安全地派发回主事件循环执行，避免因“找不到当前循环”而崩溃。
+- **MQTT 服务初始化与线程安全**：`backend/app/services/mqtt.py`。管理全局的 `paho-mqtt` 客户端，处理与 Broker 的连接，订阅所有租户的 `handshake`、`callback`、`presence` 和 `pairing/response` 频道。由于 MQTT 运行在独立线程，服务会在 FastAPI 的 `lifespan` 阶段（主线程）主动捕获 `asyncio.get_running_loop()`，以便在收到回调时（如 `update_device` 数据库状态更新、WebSocket 消息广播）能使用 `asyncio.run_coroutine_threadsafe` 将异步任务安全地派发回主事件循环执行，避免因“找不到当前循环”而崩溃。
 - **配对业务逻辑**：`backend/app/api/v1/endpoints/nanomates.py`。接收前端的设备绑定请求，生成 Nonce，发送 Challenge 到公共频道。
 - **状态通知**：验证成功后，通过 WebSocket `WSManager` 将绑定成功状态 (`pairing_success`) 实时推送到 AgentMate 的前端页面。
 
@@ -138,3 +140,38 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
   - 传输层自适应：根据配置智能识别 TCP / WS，剥离 `ws://` 等协议头，启用对应传输协议。
 - **安全拦截器 (HITL)**：配合通道，防止云端下发的危险命令直接执行。
 - **通信状态上报**：将 MQTT 连接状态实时写入本地 `channel_status.json`，供 NanoMate 的本地 Web 管理后台读取展示。
+
+---
+
+## 5. MQTT 通信协议详细规格
+
+### 5.1 配对阶段 (Pairing Phase)
+
+| 主题 (Topic) | 方向 | 说明 | 载荷内容 (Payload) |
+| :--- | :--- | :--- | :--- |
+| `agent/{device_id}/pairing/request` | 云 -> 端 | 下发配对挑战 (Nonce) | `{"nonce": "...", "user_id": "...", "device_id": "..."}` |
+| `tenant/{user_id}/agentmate/pairing/response` | 端 -> 云 | 提交 PIN Hash 验证 | `{"device_id": "...", "pin_hash": "...", "public_key": "..."}` |
+| `agent/{device_id}/pairing/success` | 云 -> 端 | 下发 Device Access Token | `{"device_id": "...", "user_id": "...", "token": "..."}` |
+
+> **安全逻辑**：`pin_hash = SHA256(nonce + device_pairing_pin)`。`pairing_pin` 仅存在于端侧本地和用户视野中，云端不持久化存储 PIN。
+
+### 5.2 运行阶段 (Operational Phase)
+
+| 主题 (Topic) | 方向 | 说明 | 载荷内容 (Payload) |
+| :--- | :--- | :--- | :--- |
+| `tenant/{user_id}/nanomate/{device_id}/presence` | 端 -> 云 | 存活状态 (LWT) | `"online"` 或 `"offline"` (Retained) |
+| `tenant/{user_id}/agentmate/handshake` | 端 -> 云 | 密钥交换 (E2EE 初始化) | `{"device_id": "...", "msg_type": "handshake", "public_keys": {"sign": "...", "enc": "..."}}` |
+| `tenant/{user_id}/nanomate/{device_id}/inbox` | 云 -> 端 | 指令下发/握手回复 | `{"task_id": "...", "sender": "agentmate", "msg_type": "task", "encrypted_content": "...", "signature": "..."}` |
+| `tenant/{user_id}/nanomate/all/inbox` | 云 -> 端 | 租户内全局广播 | 与 inbox 载荷格式相同 |
+| `tenant/{user_id}/agentmate/callback` | 端 -> 云 | 任务结果回调 | `{"task_id": "...", "sender": "nm_...", "receiver": "agentmate", "msg_type": "reply", "encrypted_content": "...", "signature": "..."}` |
+
+> **加密说明**：`encrypted_content` 是使用对方公钥加密后的 JSON 载荷；`signature` 是发送方对自己原始载荷的 Ed25519 签名。
+
+### 5.3 监控与探测 (Monitoring Phase)
+
+| 主题 (Topic) | 方向 | 说明 | 载荷内容 (Payload) |
+| :--- | :--- | :--- | :--- |
+| `tenant/{user_id}/nanomate/{device_id}/probe/request` | 云 -> 端 | 发起实时探测 (Probe) | `{"probe_id": "...", "timestamp": 17...}` |
+| `tenant/{user_id}/nanomate/{device_id}/probe/response` | 端 -> 云 | 回复探测与系统状态 | `{"probe_id": "...", "device_id": "...", "status": "online", "system_info": {"os": "...", "cpu_count": 8, "disk_free_gb": 100, ...}}` |
+| `tenant/{user_id}/agentmate/probe/request` | 端 -> 云 | 端侧探测云端是否在线 | `{"probe_id": "...", "device_id": "...", "timestamp": 17...}` |
+| `tenant/{user_id}/nanomate/{device_id}/probe/cloud_response` | 云 -> 端 | 云端回复探测请求 | `{"probe_id": "...", "status": "online", "cloud_info": {"service": "AgentMate Cloud API", "version": "1.0.0", "timestamp": 17...}}` |
