@@ -27,6 +27,27 @@ Use the `async_playwright` Python library for better concurrent control. See the
 - `headless=False` and `slow_mo=500/1000` to make the test visually observable.
 - Self-installing capabilities (`--install` flag).
 
+## Vibe Framework Integration: Mandatory Testability
+
+Following the project's **Vibe Framework** (see `docs/Vibe/**`), all E2E tests must adhere to these core mandates:
+
+### 1. Testability First: `data-testid` is Mandatory
+All interactive elements (buttons, inputs, key containers) **must** have a `data-testid` attribute (e.g., `data-testid="login-submit"`). 
+- **Rule:** Use `page.locator('[data-testid="..."]')` as your primary selector. 
+- **Benefit:** Decouples tests from styling and content changes.
+
+### 2. Reject Fragile Selectors
+- **No i18n Dependencies:** Never select elements based on visible text (e.g., `text="Login"` or `text="登录"`) as this will break in different locales.
+- **No Unstable CSS:** Avoid selecting by complex class hierarchies or fragile Tailwind utility classes.
+
+### 3. Acceptance Criteria (AC) Driven Validation
+Tests must directly verify the **Acceptance Criteria (AC)** defined in `0_TASKLIST.md`. A task is only complete once its Playwright script confirms all AC points (e.g., "Toast message appears after save").
+
+### 4. Idempotency & Teardown
+To ensure tests can be run repeatedly without side effects:
+- **Environment:** Run with `NODE_ENV=test` to target a dedicated test database (e.g., `test.sqlite`).
+- **Teardown:** If the project provides a `/api/v1/test/teardown` endpoint, call it at the end of each test run to clear state.
+
 ## Crucial Debugging & Stability Tips (Hard-earned Lessons)
 
 ### The Console Logging Hook
@@ -43,7 +64,7 @@ React's synthetic event system often ignores direct `page.fill()`. To reliably s
 
 ### Tailwind CSS Selector Traps
 **Do not use** Tailwind utility classes that contain special characters (like `/`, `[`, `]`, `:`) in Playwright selectors. For example, `div.bg-slate-700/80` will cause invalid selector errors or silently fail to match because of escaping issues.
-- **Solution:** Rely on safer utility classes (e.g., `div.rounded-tl-sm`), structural selectors (`has(svg)`), or text matchers (`text="Hello"`).
+- **Solution:** **Prefer `[data-testid="..."]`**. If unavailable, rely on safer utility classes (e.g., `div.rounded-tl-sm`) or structural selectors (`has(svg)`). Never use i18n text as a selector.
 
 ### Payload Serialization Casing 
 When verifying full-stack features (like WebSocket chatting), ensure the data payload casing matches exactly what the backend expects. For example, if the frontend sends `event: "visitorInput"`, but the Python backend uses `snake_case` validation (`event == "visitor_input"`), the payload will be silently dropped. Check how the application serializes payloads (e.g., `toSnakeCase` utility) and verify if it processes both keys *and* values.
