@@ -163,9 +163,14 @@ NanoMate 的 MQTT 通道 (`AgentMateChannel`) 具备智能探测机制，能够�
 | `tenant/{user_id}/agentmate/handshake` | 端 -> 云 | 密钥交换 (E2EE 初始化) | `{"device_id": "...", "msg_type": "handshake", "public_keys": {"sign": "...", "enc": "..."}}` |
 | `tenant/{user_id}/nanomate/{device_id}/inbox` | 云 -> 端 | 指令下发/握手回复 | `{"task_id": "...", "sender": "agentmate", "msg_type": "task", "encrypted_content": "...", "signature": "..."}` |
 | `tenant/{user_id}/nanomate/all/inbox` | 云 -> 端 | 租户内全局广播 | 与 inbox 载荷格式相同 |
-| `tenant/{user_id}/agentmate/callback` | 端 -> 云 | 任务结果回调 | `{"task_id": "...", "sender": "nm_...", "receiver": "agentmate", "msg_type": "reply", "encrypted_content": "...", "signature": "..."}` |
+| `tenant/{user_id}/agentmate/callback` | 端 -> 云 | 任务结果或进度回调 | `{"task_id": "...", "sender": "nm_...", "receiver": "agentmate", "msg_type": "reply", "encrypted_content": "...", "signature": "..."}` |
+
+> **消息类型 (msg_type) 扩展说明**：
+> - `reply`: 最终执行结果。云端收到后会触发 LLM 总结并回复用户。
+> - `progress`: 中间进度上报（如终端日志、步骤提示）。云端收到后仅通过 WebSocket 实时推送到前端展示，不触发 LLM 总结，避免重复语音。
 
 > **加密说明**：`encrypted_content` 是使用对方公钥加密后的 JSON 载荷；`signature` 是发送方对自己原始载荷的 Ed25519 签名。
+
 
 ### 5.3 监控与探测 (Monitoring Phase)
 
