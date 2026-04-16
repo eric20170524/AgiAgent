@@ -1,9 +1,0 @@
-fix(nanomate): resolve config migration, schema extra fields and provider name crash
-
-- **Pydantic Validation Fix**: Updated `nanomate_ext/__init__.py` to set `ConfigDict(extra="ignore")` for `schema.Config` and derived Patched configs to prevent `extra_forbidden` errors on older JSON configs (like `api.host`).
-- **NoneType Provider Crash**: Modified `find_by_name` in `nanobot_core/nanobot/providers/registry.py` to properly short-circuit and return `None` if `provider_name` is None.
-- **Removed Deprecated OpenAI Compat Patch**: Removed broken `patch_openai_provider()` logic that referred to the deleted `openai_compat_provider` in the underlying nanobot_core engine.
-- **Memory Consolidator Import**: Fixed `Consolidator` import references to the renamed `MemoryConsolidator`.
-- **Patched Loop Config Refs**: Updated `nanomate_ext/agent/patched_loop.py` to load configuration directly and reference `config.agents.tools` instead of the removed `self.web_config` / `self.tools_config` properties on the agent loop.
-- **Skill Creator Test Fix**: Addressed a `NameError` with `BUILTIN_SKILLS_DIR` during testing of the `skill-creator` template scripts by resolving the absolute path to `nanobot_core` correctly using `SCRIPT_DIR`.
-- **Submodule Deprecation**: Embed the `nanobot_core` directory directly to ensure offline compilation consistency and solve submodule permission issues.
