@@ -231,53 +231,123 @@ Python 负责管控: 你的 Python FastAPI 只负责权限校验、启动 ttyd �
 
 请仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- 修复 Native Terminal 不支持快捷复制与粘贴的问题**。
-  - **AC**: 选中终端文本自动复制到剪贴板 (PuTTY 风格)。
-  - **AC**: 右键点击终端时，若无选中内容，自动将剪贴板内容粘贴并发送；若有选中，则执行复制。
-  - **AC**: 拦截并支持 `Cmd+C/V` (Mac) 和 `Ctrl+C/V` (Windows/Linux)，且在没有选中内容时，保留 `Ctrl+C` 发送 `SIGINT` 打断进程的能力。
-  - *备注：已在 `NativeTerminal.tsx` 注入 `onSelectionChange`、`contextmenu` 侦听器以及 `attachCustomKeyEventHandler` 快捷键拦截逻辑，并完成 `npm run build` 编译验证。
-- mac 是否也存在此问题：通过系统托盘退出应用时后台服务（Gateway）未完全终止而成为孤儿进程的问题*
-- 拦截大语言模型厂商上下文超出报错 (Max Context Exceeded Interceptor)：                                                                                                                             │
-  - *分析*：由于某些厂商的大模型在超出 `context_window_tokens` 时会抛出诸如 `"This model's maximum context length is 131072 tokens. However, you requested 164048 tokens"` 的 400 API 错误。这种情况下由于             │
-    `nanobot_core` 的词元计算出现方差（或由于模型自身硬上限较小），导致对话死锁无法进行下一步。为了不修改底层代码 `nanobot_core`，需要利用外挂层 Monkey Patch 接管评估逻辑。                                                 │
-  - *备注*：在 `nanomate_ext/__init__.py` 中新增 `patch_memory_consolidator` 补丁，接管 `nanobot.agent.memory.Consolidator` 中的 `estimate_session_prompt_tokens`。当底层抛出异常时，触发异常捕获并提供                │
-    `Fallback`。利用 `sum(estimate_message_tokens(m))` 的本地 TikToken 计算重新接管，并强制增加 10,000 溢出偏置值，以欺骗底层让其立即触发 `Archive` 清理行为，从而让进程从 `Context Max` 死锁中迅速自愈。
+- Phase 30 修改后，对话 功能不可用，报错如下：
+  """
+  You: nihao
 
+  🐈 nanobot
+  Sorry, I encountered an error.
+  """
+
+- 对话：回复内容重复了，如下
+"""
+You: 你好
+<think>
+The user is saying "你好" (nǐ hǎo) in Chinese, which means "Hello" or "Hi". This is a greeting. I should respond in a friendly way, likely in Chinese since that's the language they're using.
+</think>
+
+你好！👋
+
+有什么需要帮忙的吗？
+
+🐈 nanobot
+你好！👋                                                 
+
+有什么需要帮忙的吗？ 
+"""
 ## 注意
 - @NanoMate/CONTRIBUTING-cn.md 必须遵守
-- 当前项目是mac分支，因此新功能实现只需考虑mac；如果你有不确定的问题，可以提问
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 NanoMate/docs/0_TASKLIST.md ，再开始执行
 
+最佳实践思路
+  根据 CONTRIBUTING-cn.md 的架构红线原则：
+   * 原则 1：绝对的核心库不可变性 - 我们绝不能去修改 nanobot_core/nanobot/agent/loop.py 将 pending_queue 删掉。
+   * 原则 2/3：边界适配与无侵入式扩展 - 我们的扩展组件（即 nanomate_ext/agent/patched_loop.py）必须主动去适配核心库的最新签名。
+   * 做法：在不影响原有 HITL 和死锁自愈流程的前提下，在 patched_process_message 方法声明中补充接受 pending_queue: asyncio.Queue | None = None
+     参数。即使内部逻辑中我们暂时不需要消费该队列，仅仅是接收它就能完美修复这层框架适配问题。
+
+  ✅ 已执行的操作 (Todo List)
+   - [x] 诊断问题：定位到是外部 nanobot 版本升级带来的补丁函数签名不兼容。
+   - [x] 修复代码：修改 NanoMate/nanomate_ext/agent/patched_loop.py，向 patched_process_message 函数加入 pending_queue: asyncio.Queue | None =
+     None 参数声明。
+   - [x] 验证运行：通过本地后台挂载命令 python run_nanomate.py gateway 验证该异常已被清除。
+   - [x] 更新文档：已将此问题的分析结论和修复记录更新到了 NanoMate/docs/0_TASKLIST.md 的 ### 紧急修复 (Hotfix) 章节中。
+
+---
 
 # 4.14
 请仔细阅读 AgentMate/docs/ 和 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始。
 
 # 分析下面问题：
-- 生成服务器上 `agentMate/#/nanomates` 诊断 nm-95608550356961 和 nm-24620244071191 都可通
-  - nm-95608550356961 发生测试任务，端侧设备可以收到
-  - nm-24620244071191 发生测试任务，端侧设备收不到
+- 设备 nm-95608550356961 在agentmate 和 nanomate 侧 诊断都是通的；但是发生 测试任务，设备侧收不到
+  - 请详细分析，在关键流程增加日志定位信息，并返回错误信息，以便排查问题
 
 """
-2026-04-14 03:09:52,065 - mqtt_service - INFO - Sent probe request probe_3a376c48 to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/probe/request
-2026-04-14 03:09:52,153 - mqtt_service - INFO - Received probe response for probe_3a376c48 from device nm-95608550356961, latency: 88.74ms
-2026-04-14 03:09:55,534 - mqtt_service - INFO - ✅ [MQTT] Published to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/inbox (MID: 8): {'task_id': '8157df50-bda9-4413-86dc-bd26088b9ac2', 'sender': 'agentmate', 'msg_type': 'task', 'content': {'intent': 'ping', 'payload': 'test'}}
-2026-04-14 03:09:55,701 - mqtt_service - INFO - Received MQTT message on tenant/root_mate/agentmate/callback: {'task_id': 'b1ebb86b-1733-4537-b4cc-06030eec36b4', 'session_id': None, 'sender': 'nm-95608550356961', 'receiver': 'nm-95608550356961', 'msg_type': 'reply', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]', 'content': {'intent': 'reply', 'payload': 'Sorry, I encountered an error.', 'is_tool_hint': False}}
-2026-04-14 03:09:55,713 - app.services.agent.resilience - INFO - Agent OS calling LLM (attempt 1/3)
-2026-04-14 03:09:55,719 - agent_os - INFO - Executing gemini/gemini-2.5-flash via LiteLLM (gemini)
-2026-04-14 03:09:55,742 - LiteLLM - INFO - 
-LiteLLM completion() model= gemini-2.5-flash; provider = gemini
-2026-04-14 03:10:00,838 - agent_execution - INFO - execute_decision: action_type=EXECUTE_TOOL, user_id=root_mate, lang=en, session_id=None
-2026-04-14 03:10:00,839 - agent_execution - INFO - execute_decision: EXECUTE_TOOL name=ReplyToHuman, params={'human_id': 'current_user', 'message': "It seems there was an error with the previous task: 'Sorry, I encountered an error.' Please try again or let me know if you need further assistance."}
-2026-04-14 03:10:00,841 - nanomate_tools - INFO - Replying to human current_user: It seems there was an error with the previous task: 'Sorry, I encountered an error.' Please try again or let me know if you need further assistance.
-2026-04-14 03:10:01,101 - google_genai.models - INFO - AFC is enabled with max remote calls: 10.
-2026-04-14 03:10:44,193 - mqtt_service - INFO - Received handshake from device nm-24620244071191
-2026-04-14 03:10:47,930 - mqtt_service - INFO - Sent probe request probe_f7d4024c to tenant/f8ef03ff-b973-48bf-bc81-72026584ef33/nanomate/nm-24620244071191/probe/request
-2026-04-14 03:10:48,007 - mqtt_service - INFO - Received probe response for probe_f7d4024c from device nm-24620244071191, latency: 77.24ms
-2026-04-14 03:11:01,614 - mqtt_service - INFO - 🔒 [MQTT] Encrypted message for nm-24620244071191
-2026-04-14 03:11:01,615 - mqtt_service - INFO - ✅ [MQTT] Published to tenant/f8ef03ff-b973-48bf-bc81-72026584ef33/nanomate/nm-24620244071191/inbox (MID: 11): {'task_id': '135e9805-2f0f-4ee3-addb-00ca1b40449e', 'sender': 'agentmate', 'msg_type': 'task', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]'}
-2026-04-14 03:11:25,191 - mqtt_service - INFO - 🔒 [MQTT] Encrypted message for nm-24620244071191
-2026-04-14 03:11:25,192 - mqtt_service - INFO - ✅ [MQTT] Published to tenant/f8ef03ff-b973-48bf-bc81-72026584ef33/nanomate/nm-24620244071191/inbox (MID: 12): {'task_id': 'aa46889c-2590-4eed-b7f0-509d2e03de2f', 'sender': 'agentmate', 'msg_type': 'task', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]'}
+2026-04-14 08:53:26,465 - mqtt_service - INFO - Received handshake from device nm-95608550356961
+2026-04-14 08:53:26,483 - mqtt_service - INFO - Updated presence status to online for device nm-95608550356961
+2026-04-14 08:58:05,715 - mqtt_service - INFO - Updated presence status to offline for device nm-95608550356961
+2026-04-14 09:00:12,486 - mqtt_service - INFO - Received handshake from device nm-95608550356961
+2026-04-14 09:00:12,501 - mqtt_service - INFO - Updated presence status to online for device nm-95608550356961
+2026-04-14 09:00:20,875 - mqtt_service - INFO - Received handshake from device nm-95608550356961
+2026-04-14 09:00:21,635 - mqtt_service - INFO - Received cloud probe request from device on topic: tenant/root_mate/agentmate/probe/request
+2026-04-14 09:00:21,636 - mqtt_service - INFO - Sent cloud probe response to tenant/root_mate/nanomate/nm-95608550356961/probe/cloud_response
+2026-04-14 09:00:21,730 - mqtt_service - INFO - Updated presence status to offline for device nm-95608550356961
+2026-04-14 09:01:41,279 - mqtt_service - INFO - Sent probe request probe_144f5b0b to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/probe/request
+2026-04-14 09:01:51,281 - mqtt_service - WARNING - Probe probe_144f5b0b timed out after 10.0s
+2026-04-14 09:02:23,773 - api.nanomates - INFO - 🚀 [PAIRING] Re-Initiating challenge for device nm-95608550356961 (User: 18905359-c67f-4254-81cd-4dd34795197e)
+2026-04-14 09:02:23,864 - mqtt_service - INFO - 🎁 [PAIRING] Received response from device nm-95608550356961 on topic tenant/18905359-c67f-4254-81cd-4dd34795197e/agentmate/pairing/response
+2026-04-14 09:02:23,865 - mqtt_service - INFO - ⏳ [PAIRING] Verifying hash for device nm-95608550356961...
+2026-04-14 09:02:23,865 - mqtt_service - INFO - ✅ [PAIRING] Hash matched! PIN is correct for device nm-95608550356961
+2026-04-14 09:02:23,873 - mqtt_service - INFO - 💾 [PAIRING] Updating database for paired device nm-95608550356961
+2026-04-14 09:02:23,888 - mqtt_service - INFO - 🚀 [PAIRING] Publishing success and token to: agent/nm-95608550356961/pairing/success
+2026-04-14 09:02:23,888 - mqtt_service - INFO - 📢 [PAIRING] Broadcasting pairing_success to frontend for user 18905359-c67f-4254-81cd-4dd34795197e
+2026-04-14 09:02:23,975 - mqtt_service - INFO - Received handshake from device nm-95608550356961
+2026-04-14 09:02:40,876 - mqtt_service - INFO - Sent probe request probe_dcdbecbd to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/probe/request
+2026-04-14 09:02:40,958 - mqtt_service - INFO - Received probe response for probe_dcdbecbd from device nm-95608550356961, latency: 82.07ms
+2026-04-14 09:02:42,995 - mqtt_service - INFO - 🔒 [MQTT] Encrypted message for nm-95608550356961
+2026-04-14 09:02:42,995 - mqtt_service - INFO - ✅ [MQTT] Published to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/inbox (MID: 34): {'task_id': '8102653a-23f8-427c-9bb5-1c5196d4a7df', 'sender': 'agentmate', 'msg_type': 'request', 'receiver': 'nm-95608550356961', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]'}
+2026-04-14 09:02:43,093 - mqtt_service - INFO - Received MQTT message on tenant/18905359-c67f-4254-81cd-4dd34795197e/agentmate/callback: {'task_id': '8102653a-23f8-427c-9bb5-1c5196d4a7df', 'session_id': None, 'sender': 'nm-95608550356961', 'receiver': 'agentmate', 'msg_type': 'reply', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]', 'content': {'intent': 'reply', 'payload': 'pong', 'is_tool_hint': False}}
+2026-04-14 09:02:43,103 - app.services.agent.resilience - INFO - Agent OS calling LLM (attempt 1/3)
+2026-04-14 09:02:43,106 - agent_os - INFO - Executing deepseek/deepseek-chat via LiteLLM (deepseek)
+2026-04-14 09:02:43,109 - LiteLLM - INFO - 
+LiteLLM completion() model= deepseek-chat; provider = deepseek
+2026-04-14 09:02:50,522 - agent_execution - INFO - execute_decision: action_type=CHAT, user_id=18905359-c67f-4254-81cd-4dd34795197e, lang=en, session_id=None
+2026-04-14 09:02:50,719 - google_genai.models - INFO - AFC is enabled with max remote calls: 10.
+"""
+## 注意
+- @docs/AgentMate_NanoMate_MQTT_Connection.md 
+- @NanoMate/CONTRIBUTING-cn.md 必须遵守
+- @AgentMate/doc/deployment_guide.md
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+
+# 4.15
+请仔细阅读 AgentMate/docs/ 和 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始。
+
+# 分析下面问题：
+- agentmate 与 agent 对话（`agentMate/#/card/1c92b3db-51e9-4532-9579-cda250a30b2f`），给 端侧设备发送消息，端侧返回了信息，但是 没有语音播报 “✅ **任务完成！** **Notes 应用已打开** 📝”，而是又重复播放了："Task dispatched to nm-95608550356961."
+- nanomate 侧 我查看了 `~/.nanobot/logs` 没有 "`[INBOUND]` 和 `[OUTBOUND]`"通道通信日志记录
+
+"""
+LiteLLM completion() model= gemini-2.5-flash-lite; provider = gemini
+2026-04-15 01:51:33,926 - agent_execution - INFO - execute_decision: action_type=EXECUTE_TOOL, user_id=18905359-c67f-4254-81cd-4dd34795197e, lang=en, session_id=ws_session_46e0e1c4
+2026-04-15 01:51:33,927 - agent_execution - INFO - execute_decision: EXECUTE_TOOL name=DispatchTaskToNanoMate, params={'device_id': 'nm-95608550356961', 'intent': 'delegate_task', 'task_payload': {'objective': 'Open Notepad', 'context': 'Send a message to geek-mac to open Notepad.'}}
+2026-04-15 01:51:33,934 - mqtt_service - INFO - 🔒 [MQTT] Encrypted message for nm-95608550356961
+2026-04-15 01:51:33,935 - mqtt_service - INFO - ✅ [MQTT] Published to tenant/18905359-c67f-4254-81cd-4dd34795197e/nanomate/nm-95608550356961/inbox (MID: 8): {'task_id': '7d12ebce-cc68-4c75-b03d-f1bcf7a609f6', 'session_id': 'ws_session_46e0e1c4', 'sender': 'agentmate', 'receiver': 'nm-95608550356961', 'msg_type': 'request', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]'}
+2026-04-15 01:51:33,935 - nanomate_tools - INFO - Dispatched task 7d12ebce-cc68-4c75-b03d-f1bcf7a609f6 (session_id=ws_session_46e0e1c4) to NanoMate nm-95608550356961
+2026-04-15 01:51:47,972 - mqtt_service - INFO - Received MQTT message on tenant/18905359-c67f-4254-81cd-4dd34795197e/agentmate/callback: {'task_id': '7d12ebce-cc68-4c75-b03d-f1bcf7a609f6', 'session_id': 'ws_session_46e0e1c4', 'sender': 'nm-95608550356961', 'receiver': 'nm-95608550356961', 'msg_type': 'reply', 'signature': '[REDACTED]', 'encrypted_content': '[REDACTED]', 'content': {'intent': 'delegate_task', 'payload': '✅ **完成！**\n\n**Notes 应用已打开** 📝', 'is_tool_hint': False}}
+2026-04-15 01:51:47,984 - app.services.agent.resilience - INFO - Agent OS calling LLM (attempt 1/3)
+2026-04-15 01:51:48,439 - agent_os - INFO - Executing gemini/gemini-2.5-flash-lite via LiteLLM (gemini)
+2026-04-15 01:51:48,442 - LiteLLM - INFO - 
+LiteLLM completion() model= gemini-2.5-flash-lite; provider = gemini
+2026-04-15 01:51:49,845 - agent_execution - INFO - execute_decision: action_type=EXECUTE_TOOL, user_id=18905359-c67f-4254-81cd-4dd34795197e, lang=en, session_id=ws_session_46e0e1c4
+2026-04-15 01:51:49,845 - agent_execution - INFO - execute_decision: EXECUTE_TOOL name=ReplyToHuman, params={'human_id': 'user', 'message': '✅ **任务完成！**\n\n**Notes 应用已打开** 📝'}
+2026-04-15 01:51:49,846 - nanomate_tools - INFO - Replying to human user: ✅ **任务完成！**
+
+**Notes 应用已打开** 📝
+2026-04-15 01:51:49,858 - mqtt_service - INFO - Saved LLM summary to ChatMessage for session ws_session_46e0e1c4
 """
 
 ## 注意
@@ -285,4 +355,143 @@ LiteLLM completion() model= gemini-2.5-flash; provider = gemini
 - @NanoMate/CONTRIBUTING-cn.md 必须遵守
 - @AgentMate/doc/deployment_guide.md
 
-先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+
+- agentmate 端侧设备管理：新增、编辑设备等，去掉 设备能力 字段，有些多余
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+---
+
+请仔细阅读 AgentMate/docs/ 和 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始。
+
+# 分析下面问题：
+- 用户 yang 的 agent：yangmac 与其端侧设备 nm-24620244071191 可以正确进行交互，请自驱验证
+  - 比如，agent 的指令是："给出 nm-24620244071191 发送命令：打开记事本"，端侧设备收到指令并回复
+  - 在生产服务器上验证；现在端侧设备是在线的。
+
+## 注意
+- @docs/AgentMate_NanoMate_MQTT_Connection.md 
+- @NanoMate/CONTRIBUTING-cn.md 必须遵守
+- @AgentMate/doc/deployment_guide.md
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+---
+
+请仔细阅读 AgentMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 生产服务器上 用户 yang 创建 新 agent，报错如下：
+"""
+index-DBTRf9NV.js:465 [Live2D] Fatal Error: Error: Unknown error
+    at Be.create (index.min.js:1:114101)
+    at Object.createCoreModel (index.min.js:1:125671)
+    at index.min.js:1:18216
+    at Generator.next (<anonymous>)
+    at a (index.min.js:1:76)
+index-DBTRf9NV.js:465 [Live2D] Loading Model: /live2dModel/assets/Mao/Mao.model3.json
+live2dcubismcore.min.js:9 Live2D Cubism SDK Core Version 5.1.0
+index-DBTRf9NV.js:465 [Live2D] Triggering motion: Tap
+index-DBTRf9NV.js:465 Connecting to WebSocket: wss://www.neosoul.me/agentMate/api-agentMate/v1/agent/ws/new_agent?token=ey…hiZi1iYzgxLTcyMDI2NTg0ZWYzMyJ9.pn9sL_TstZtoD2NcJIkR7uLlAnEG9FcMBIfUgT6-i84
+index-DBTRf9NV.js:465 WebSocket Connected
+index-DBTRf9NV.js:465 [Live2D] Loading Model: /live2dModel/assets/Mao/Mao.model3.json
+live2dcubismcore.min.js:9 Live2D Cubism SDK Core Version 5.1.0
+agentMate/api-agentMate/v1/agents:1 
+ Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+index-DBTRf9NV.js:465 Failed to save agent: Error: (mysql.connector.errors.IntegrityError) 1452 (23000): Cannot add or update a child row: a foreign key constraint fails (`agentmate`.`agents`, CONSTRAINT `agents_ibfk_3` FOREIGN KEY (`voice_id`) REFERENCES `voices` (`id`))
+[SQL: INSERT INTO agents (id, user_id, name, description, system_prompt, avatar_id, voice_id, greeting, suggested_questions, is_active, created_at, updated_at) VALUES (%(id)s, %(user_id)s, %(name)s, %(description)s, %(system_prompt)s, %(avatar_id)s, %(voice_id)s, %(greeting)s, %(suggested_questions)s, %(is_active)s, %(created_at)s, %(updated_at)s)]
+[parameters: {'id': 'd7a4fdeb-40f4-481e-8ebb-7613aeaee76d', 'user_id': 'f8ef03ff-b973-48bf-bc81-72026584ef33', 'name': 'My New Agent', 'description': 'A helpful digital assistant.', 'system_prompt': 'You are a helpful, friendly, and professional AI digital human assistant. Keep your answers concise and engaging.', 'avatar_id': '1774060543616_XpIoopjZ', 'voice_id': 'v1', 'greeting': 'Hi there! How can I help you today?', 'suggested_questions': '["Who are you?", "What can you do?", "Tell me a joke."]', 'is_active': 1, 'created_at': datetime.datetime(2026, 4, 15, 9, 19, 13, 271804), 'updated_at': datetime.datetime(2026, 4, 15, 9, 19, 13, 277675)}]
+(Background on this error at: https://sqlalche.me/e/20/gkpj)
+    at _e (index-DBTRf9NV.js:465:15684)
+    at async O (index-DBTRf9NV.js:465:64565)
+"""
+
+## 注意
+- 如果你有不确定的问题，可以提问
+
+先深入分析问题，再输出分析报告，之后等我进一步指示
+最佳实践思路，之后输出 todo list 更新到 AgentMate/docs/0_TASKLIST.md ，再开始执行
+
+- `nanomate_ext/__init__.py` 中的 `AgentMateConfig`，将 `allow_from` 的默认值改为 `["*"]` // 似乎没有生效，请深入分析
+
+---
+
+请仔细阅读 AgentMate/docs/ 和 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始。
+
+# 分析下面问题：
+- NanoMate 打包后mac上运行报错：
+"""
+2026-04-16 08:59:24.955 | WARNING  | nanobot.config.loader:load_config:47 - Failed to load config from /Users/lm/.nanobot/config.json: 1 validation error for PatchedConfig
+api
+  Extra inputs are not permitted [type=extra_forbidden, input_value={'host': '127.0.0.1', 'po... 8900, 'timeout': 120.0}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden
+2026-04-16 08:59:24.955 | WARNING  | nanobot.config.loader:load_config:48 - Using default configuration.
+╭────────── Traceback (most recent call last) ──────────╮
+│ /Users/lm/.nanobot_app/run_nanomate.py:71 in chat_cmd │
+│                                                       │
+│   68 │   │   │   │   pass  # Silently continue if his │
+│   69 │   │                                            │
+│   70 │   │   # Delegate to the original agent command │
+│ ❱ 71 │   │   agent(                                   │
+│   72 │   │   │   message=message,                     │
+│   73 │   │   │   session_id=session_id,               │
+│   74 │   │   │   workspace=workspace,                 │
+│                                                       │
+│ /Users/lm/.nanobot_app/nanobot/cli/commands.py:726 in │
+│ agent                                                 │
+│                                                       │
+│    723 │   sync_workspace_templates(config.workspace_ │
+│    724 │                                              │
+│    725 │   bus = MessageBus()                         │
+│ ❱  726 │   provider = _make_provider(config)          │
+│    727 │                                              │
+│    728 │   # Preserve existing single-workspace insta │
+│    729 │   if is_default_workspace(config.workspace_p │
+│                                                       │
+│ /Users/lm/.nanobot_app/nanobot/cli/commands.py:423 in │
+│ _make_provider                                        │
+│                                                       │
+│    420 │   else:                                      │
+│    421 │   │   from nanobot.providers.litellm_provide │
+│    422 │   │   from nanobot.providers.registry import │
+│ ❱  423 │   │   spec = find_by_name(provider_name)     │
+│    424 │   │   if not model.startswith("bedrock/") an │
+│    425 │   │   │   console.print("[red]Error: No API  │
+│    426 │   │   │   console.print("Set one in ~/.nanob │
+│                                                       │
+│ /Users/lm/.nanobot_app/nanobot/providers/registry.py: │
+│ 550 in find_by_name                                   │
+│                                                       │
+│   547                                                 │
+│   548 def find_by_name(name: str) -> ProviderSpec | N │
+│   549 │   """Find a provider spec by config field nam │
+│ ❱ 550 │   normalized = to_snake(name.replace("-", "_" │
+│   551 │   for spec in PROVIDERS:                      │
+│   552 │   │   if spec.name == normalized:             │
+│   553 │   │   │   return spec                         │
+╰───────────────────────────────────────────────────────╯
+AttributeError: 'NoneType' object has no attribute 
+'replace'
+
+"""
+
+## 注意
+- @docs/AgentMate_NanoMate_MQTT_Connection.md 
+- @NanoMate/CONTRIBUTING-cn.md 必须遵守
+- @AgentMate/doc/deployment_guide.md
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+
+- 优化版本升级脚本 @AgentMate/update_version.py
+  - 本地进行 build_frontend 然后拷贝到生产服务器进行替换；（不需要在生产服务器上构建）
+  - nginx 配置如果没有变化，也不需要每次替换
+  - 数据库表有变化，注意要更新
+
+- 参考：
+  - @AgentMate/paramiko_deploy.py
+  - @AgentMate/deploy.py
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
+
+NanoMate：为什么有两个 .keys 目录：～/.nanobot/workspace/.keys 和 ～/.nanobot/agentmate/.keys
