@@ -1196,7 +1196,7 @@ FastAPI 的异步能力适合处理网络请求和流式响应，但不能自动
 APP_NAME=BenCao-Graph
 APP_ENV=dev
 APP_HOST=0.0.0.0
-APP_PORT=8000
+APP_PORT=18010
 
 KUZU_DB_PATH=./data/kuzu_db
 

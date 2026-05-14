@@ -37,7 +37,7 @@ bencao-graph/
 - 运行主服务：`uvicorn app.main:app --reload`
 - 静态检查：`ruff check .`
 - 执行数据构建：`python scripts/build_graph.py`
-- 接口验证：启动服务后运行 `curl http://127.0.0.1:8000/health` 或对应的业务接口测试。
+- 接口验证：启动服务后运行 `curl http://127.0.0.1:18010/health` 或对应的业务接口测试。
 
 ## 5. 统一响应格式 (Common Response)
 成功响应应当包含答案文本 (`answer`)，如果启用了证据返回 (`return_evidence`)，则需要带出图谱证据和实体意图识别结果，格式详见 PRD 示例。

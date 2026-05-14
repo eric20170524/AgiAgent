@@ -60,7 +60,7 @@ bash bin/build_data.sh
 bash bin/run_api.sh
 # Windows 用户请运行 bin\run_api.bat
 ```
-看到 `Application startup complete` 即表示服务启动成功，默认监听在 `http://127.0.0.1:8000`。
+看到 `Application startup complete` 即表示服务启动成功，默认监听在 `http://127.0.0.1:18010`。
 
 ---
 
@@ -72,7 +72,7 @@ bash bin/run_api.sh
 **请求示例 (cURL):**
 ```bash
 curl -X 'POST' \
-  'http://127.0.0.1:8000/api/v1/chat' \
+  'http://127.0.0.1:18010/api/v1/chat' \
   -H 'accept: application/json' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -118,14 +118,14 @@ curl -X 'POST' \
 用于验证系统能否基于模糊输入查找到正确的医疗图谱实体。
 
 ```bash
-curl 'http://127.0.0.1:8000/api/v1/entities/search?q=百日咳'
+curl 'http://127.0.0.1:18010/api/v1/entities/search?q=百日咳'
 ```
 
 ### 3. 健康状态接口 (GET `/health`)
 用于监控系统组件 (数据库、模型) 是否加载就绪。
 
 ```bash
-curl 'http://127.0.0.1:8000/health'
+curl 'http://127.0.0.1:18010/health'
 ```
 
 ---
