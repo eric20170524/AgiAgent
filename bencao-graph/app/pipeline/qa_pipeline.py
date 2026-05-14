@@ -143,6 +143,18 @@ class AnswerGenerator:
 # Pipeline Orchestrator Placeholder
 class QAPipeline:
     def __init__(self):
+        self.extractor = None
+        self.classifier = None
+        self.planner = None
+        self.retriever = None
+        self.generator = AnswerGenerator()
+        self._is_initialized = False
+
+    def initialize(self):
+        if self._is_initialized:
+            return
+            
+        logger.info("Initializing QAPipeline components...")
         from app.nlu.entity_extractor import extractor
         from app.nlu.intent_classifier import classifier
         from app.retrieval.query_planner import planner
@@ -152,9 +164,13 @@ class QAPipeline:
         self.classifier = classifier
         self.planner = planner
         self.retriever = retriever
-        self.generator = AnswerGenerator()
+        self._is_initialized = True
+        logger.info("QAPipeline initialization complete.")
 
     async def run(self, question: str, mode: str = "auto") -> Dict[str, Any]:
+        if not self._is_initialized:
+            self.initialize()
+            
         logger.info(f"Processing question: {question}")
         
         # 1. NLU

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 import sys
+from contextlib import asynccontextmanager
 
 from app.core.config import settings
 from app.api.v1.endpoints import router as api_v1_router
@@ -10,10 +11,37 @@ from app.api.v1.endpoints import router as api_v1_router
 logger.remove()
 logger.add(sys.stderr, level=settings.log_level)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Initialize heavy components (models, db) during startup with a loading indicator
+    try:
+        from rich.console import Console
+        console = Console()
+        with console.status("[bold green]Initializing BenCao-Graph models and database... Please wait...[/bold green]", spinner="dots"):
+            from app.pipeline.qa_pipeline import pipeline
+            pipeline.initialize()
+    except ImportError:
+        # Fallback if rich is not available
+        logger.info("Initializing BenCao-Graph models and database...")
+        from app.pipeline.qa_pipeline import pipeline
+        pipeline.initialize()
+        logger.info("Initialization complete.")
+        
+    yield
+    
+    # Cleanup on shutdown
+    try:
+        from app.pipeline.qa_pipeline import pipeline
+        if pipeline._is_initialized and pipeline.retriever:
+            pipeline.retriever.close()
+    except Exception as e:
+        logger.error(f"Error during shutdown cleanup: {e}")
+
 app = FastAPI(
     title=settings.app_name,
     description="A lightweight medical knowledge graph Q&A API",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 # CORS
