@@ -115,9 +115,13 @@ class AnswerGenerator:
 
         try:
             from openai import AsyncOpenAI
+            import httpx
+            # Use a custom httpx client bypassing proxies to avoid local connection issues
+            http_client = httpx.AsyncClient()
             client = AsyncOpenAI(
                 api_key="sk-not-needed", # Proxy handles auth
-                base_url=settings.llm_base_url
+                base_url=settings.llm_base_url,
+                http_client=http_client
             )
             
             logger.info(f"Calling LLM API at {settings.llm_base_url}")
