@@ -28,11 +28,12 @@ if [ ! -d "data/kuzu_db" ]; then
     fi
 fi
 
+# Run Uvicorn server
+PORT=${PORT:-18010}
 echo "🚀 Starting BenCao-Graph API Server..."
-echo "API will be available at: http://127.0.0.1:8000"
-echo "API Documentation: http://127.0.0.1:8000/docs"
+echo "API will be available at: http://127.0.0.1:$PORT"
+echo "API Documentation: http://127.0.0.1:$PORT/docs"
 echo "Press Ctrl+C to stop."
 echo "--------------------------------------------------------"
 
-# Run Uvicorn server
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn app.main:app --host 0.0.0.0 --port $PORT --reload

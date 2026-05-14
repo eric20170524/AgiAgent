@@ -1,10 +1,11 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_name: str = "BenCao-Graph"
     app_env: str = "dev"
     app_host: str = "0.0.0.0"
-    app_port: int = 8000
+    app_port: int = Field(default=18010, alias="PORT")
 
     kuzu_db_path: str = "./data/kuzu_db"
 
