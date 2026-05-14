@@ -1,0 +1,94 @@
+{
+  "disease_symptom": [
+    "{disease}有什么症状",
+    "{disease}会有哪些表现",
+    "{disease}的症状是什么"
+  ],
+  "symptom_disease": [
+    "{symptom}可能是什么病",
+    "出现{symptom}是得了什么病",
+    "{symptom}怎么回事"
+  ],
+  "disease_drug": [
+    "{disease}吃什么药",
+    "{disease}用什么药治疗",
+    "{disease}推荐什么药",
+    "得{disease}吃点啥药好"
+  ],
+  "disease_cause": [
+    "{disease}是什么原因引起的",
+    "{disease}病因是什么",
+    "为什么会得{disease}"
+  ],
+  "disease_prevent": [
+    "怎么预防{disease}",
+    "{disease}的预防方法",
+    "如何避免得{disease}"
+  ],
+  "disease_do_food": [
+    "{disease}吃什么食物好",
+    "{disease}适合吃什么",
+    "{disease}推荐饮食",
+    "{disease}食谱"
+  ],
+  "disease_not_food": [
+    "{disease}不能吃什么",
+    "{disease}忌口",
+    "{disease}不适合吃什么食物"
+  ],
+  "food_not_disease": [
+    "吃{food}会引起什么病",
+    "得什么病不能吃{food}",
+    "{food}不适合什么人吃"
+  ],
+  "food_do_disease": [
+    "{food}能治什么病",
+    "吃{food}对什么病有好处",
+    "{food}适合什么病的人吃"
+  ],
+  "disease_check": [
+    "{disease}需要做什么检查",
+    "怀疑{disease}要做什么化验",
+    "得{disease}检查项目"
+  ],
+  "check_disease": [
+    "{check}能检查出什么病",
+    "{check}是查什么病的",
+    "做{check}查出什么"
+  ],
+  "disease_department": [
+    "{disease}挂什么科",
+    "{disease}看哪个科室",
+    "得{disease}去哪个科室"
+  ],
+  "disease_cureway": [
+    "{disease}怎么治疗",
+    "{disease}治疗方法",
+    "{disease}能治好吗怎么治"
+  ],
+  "disease_lasttime": [
+    "{disease}多久能好",
+    "{disease}治疗周期是多久",
+    "{disease}大概几天能恢复"
+  ],
+  "disease_cureprob": [
+    "{disease}治愈率高吗",
+    "{disease}好治吗",
+    "{disease}能根治吗"
+  ],
+  "disease_easyget": [
+    "什么人容易得{disease}",
+    "{disease}易感人群",
+    "哪些人易患{disease}"
+  ],
+  "disease_desc": [
+    "什么是{disease}",
+    "{disease}的简介",
+    "介绍一下{disease}"
+  ],
+  "disease_acompany": [
+    "{disease}会引起什么并发症",
+    "{disease}可能导致什么其他的病",
+    "{disease}的并发症有哪些"
+  ]
+}
