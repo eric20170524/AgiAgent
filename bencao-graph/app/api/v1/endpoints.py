@@ -24,9 +24,7 @@ async def chat(request: ChatRequest):
     Main endpoint for Q&A. Takes a natural language question and returns an answer based on the medical knowledge graph.
     """
     try:
-        # Currently pipeline.run handles template generation.
-        # It could be expanded to support 'llm' mode based on request.mode.
-        result = pipeline.run(request.question)
+        result = await pipeline.run(request.question, mode=request.mode)
         
         response = {
             "answer": result["answer"],

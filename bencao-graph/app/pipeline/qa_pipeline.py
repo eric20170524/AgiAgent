@@ -68,6 +68,74 @@ class AnswerGenerator:
             disclaimer=self.disclaimer
         )
 
+    async def generate_llm_answer(self, question: str, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
+        """
+        Generates an answer using an LLM via the OpenAI compatible API.
+        """
+        if not evidence:
+            return f"抱歉，关于“{entity_name}”的相关信息，当前知识库中暂无足够证据。{self.disclaimer}"
+            
+        evidence_texts = []
+        for ev in evidence:
+            if "predicate" in ev:
+                rel_map = {
+                    "COMMON_DRUG": "常用药物", "RECOMMEND_DRUG": "推荐药物",
+                    "HAS_SYMPTOM": "症状", "DO_EAT": "适宜食用", "RECOMMEND_EAT": "推荐食谱"
+                }
+                rel_text = rel_map.get(ev['predicate'], "相关")
+                evidence_texts.append(f"- {rel_text}: {ev['object']}")
+            elif "object" in ev:
+                evidence_texts.append(f"- {ev['object']}")
+            else:
+                 evidence_texts.append(f"{ev}")
+
+        evidence_str = "\n".join(evidence_texts)
+        
+        prompt = f"""你是 BenCao-Graph，一个医疗知识科普助手。
+
+请严格基于下方“知识库证据”回答用户问题，不要编造证据之外的医学结论。
+如果知识库证据不足，请明确说明“当前知识库中没有足够信息”。
+
+安全要求：
+1. 你不能替代医生诊断。
+2. 不要给出具体处方剂量。
+3. 不要鼓励用户自行用药。
+4. 涉及孕妇、儿童、老人、慢病患者、过敏、严重症状时，必须提醒咨询医生。
+5. 涉及胸痛、呼吸困难、意识障碍、持续高热、剧烈疼痛等危险症状时，应建议及时就医。
+6. 回答末尾必须加入：以上内容仅供健康科普参考，不能替代专业医疗建议。
+
+用户问题：
+{question}
+
+知识库证据：
+关于 {entity_name}：
+{evidence_str}
+
+请用中文回答，要求结构清晰、简洁准确、语气友好。"""
+
+        try:
+            from openai import AsyncOpenAI
+            client = AsyncOpenAI(
+                api_key="sk-not-needed", # Proxy handles auth
+                base_url=settings.llm_base_url
+            )
+            
+            logger.info(f"Calling LLM API at {settings.llm_base_url}")
+            response = await client.chat.completions.create(
+                model=settings.llm_model,
+                messages=[{"role": "user", "content": prompt}],
+                stream=False
+            )
+            
+            ans = response.choices[0].message.content
+            if self.disclaimer not in ans:
+                ans += f"\n\n{self.disclaimer}"
+            return ans
+            
+        except Exception as e:
+            logger.error(f"LLM generation failed: {e}. Falling back to template.")
+            return self.generate_template_answer(intent_name, entity_name, evidence)
+
 # Pipeline Orchestrator Placeholder
 class QAPipeline:
     def __init__(self):
@@ -82,7 +150,7 @@ class QAPipeline:
         self.retriever = retriever
         self.generator = AnswerGenerator()
 
-    def run(self, question: str) -> Dict[str, Any]:
+    async def run(self, question: str, mode: str = "auto") -> Dict[str, Any]:
         logger.info(f"Processing question: {question}")
         
         # 1. NLU
@@ -96,16 +164,28 @@ class QAPipeline:
         plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items)
         evidence = self.retriever.retrieve(plan)
         
-        # 3. Generation (Template for now)
+        # 3. Generation
         entity_name = entities[0]["name"] if entities else "未知实体"
-        answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
+        
+        # Determine actual mode
+        actual_mode = mode
+        if mode == "auto":
+            if settings.enable_llm:
+                actual_mode = "llm"
+            else:
+                actual_mode = "template"
+                
+        if actual_mode == "llm":
+            answer = await self.generator.generate_llm_answer(question, intent.get("name", ""), entity_name, evidence)
+        else:
+            answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
 
         return {
             "question": question,
             "answer": answer,
             "nlu": nlu_result,
             "evidence": evidence,
-            "mode": "template"
+            "mode": actual_mode
         }
 
 pipeline = QAPipeline()

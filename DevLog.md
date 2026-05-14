@@ -681,7 +681,7 @@ trace.log：
 
 ---
 
-同步 '修复：区分本地端与远端 HITL 授权提示文本' 和 'Phase 78'  的修改到win分支，并自动提交和推送，完成后再切换回master分支
+同步 'Phase 83'  的修改到win分支，自驱验证ok后，自动提交和推送，完成后再切换回master分支
 
 NanoMate 这次重构改动比较大，请自驱完成核心功能测试验收
 
@@ -748,5 +748,121 @@ NanoMate 这次重构改动比较大，请自驱完成核心功能测试验收
 ## 注意
 - 如果你有不确定的问题，可以提问
 - 禁止直接开始编码，先输出，等我确认后再开始编码
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+---
+
+# 5.8
+请仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 请输入 approve 授权执行，或输入 reject 拒绝操作。 // 这个授权改为 1 和 2 。简化输入
+- PTY 终端 优化：
+  - 建议增加支持快捷输入路径（文件或文件夹），比如：拖动到终端，获得绝对路径
+  - 刚才在 mac 下测试对话输入，似乎不支持输入中文特殊符号，比如：《、】等
+  - 现在 ai 输出时，不支持打断，是否可以实现终止输出，并保留已经输出的内容到记忆中
+  - 这个地方，我在想是否可以实现类似其他 gemini cli 一样，支持 / 开头的功能命令：
+    - /clear--清除最近几条历史记录；默认最近1对，/clear number 支持设定的数字对历史记录清除
+    - /quit--退出当前cli，重开新的
+
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始编码
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+
+请仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 每次都显示：UserWarning，为什么，是否可以去掉？
+
+"""
+You: 今天的科技新闻简报
+/Users/lm/pyProj/AgiAgent/NanoMate/.venv/lib/python3.11/site-packages/google/auth/_default.py:113: UserWarning: Your application has authenticated using end user credentials from Google Cloud SDK without a quota project. You might receive a "quota exceeded" or "API not enabled" error. See the following page for troubleshooting: https://cloud.google.com/docs/authentication/adc-troubleshooting/user-creds. 
+  warnings.warn(_CLOUD_SDK_CREDENTIALS_WARNING)
+"""
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始编码
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+同步 `Phase 82: New Session UX Enhancements`修改 到win分支，并自动提交和推送，完成后再切换回master分支
+
+
+# 5.11
+请仔细阅读 AgentMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 我想把用户使用的常用功能用 andriod/ios app 进行实现，便于独立使用和更佳的用户体验，请帮忙分析哪些功能页面你建议在app中实现
+- 管理员后台功能还是网页端即可，不需要放入app，我个人的建议
+
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始编码
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+---
+
+请仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- nanobot 似乎现在所有回话都记录到一个文件中了：～/.nanobot/workspace/sessions/cli_direct.jsonl
+  - 为什么这么设计，好处在哪里？
+  - 像 `https://gemini.google.com/app` 会记录对话，每个独立会话的对话记录
+    - 现在 对话的PTY终端 是否可以实现类似功能，最佳实践方案是？
+
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始编码
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+
+# 5.12
+请仔细阅读 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 现在有考虑复用 https://github.com/liuhuanyong/QASystemOnMedicalKG 吗？
+  - 或者说有哪些模块可以复用？
+  - 有哪些是引用它的功能或者内容
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+# 5.14
+请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- NanoMate 新增 个人知识库 菜单（专用于对接和集成 bencao-graph）
+  - 打通 与 核心问答接口、实体检索接口 交流
+  - bencao-graph 的 LLM RAG 调用 LLM，请打通直接复用 NanoMate 的 LLM 能力
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+---
+
+请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 个人知识库 菜单默认显示中文，并核查一下本地化支持
+- KnowledgeBase 增加启动和停止 bencao-graph （默认手动开启，注意进程的检查和全部关闭，不要遗留僵尸进程。windows支持在nanomate的win分支上实现，master分支只考虑mac/linux支持即可）
+- KnowledgeBase 页面上的输出文本框 支持整个复制，并看看是否有主流的页面功能建议实现的
+- 修复下面问题：
+  - """
+    2026-05-14 10:36:46.798 | INFO     | app.pipeline.qa_pipeline:generate_llm_answer:123 - Calling LLM API at http://127.0.0.1:18000/api/v1/llm/v1
+    2026-05-14 10:36:48.486 | ERROR    | app.pipeline.qa_pipeline:generate_llm_answer:136 - LLM generation failed: Connection error.. Falling back to template.
+  - """
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行

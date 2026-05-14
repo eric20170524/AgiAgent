@@ -5,7 +5,7 @@ import litellm
 from litellm import acompletion
 
 async def main():
-    model = "minimax/minimax-m2.5"
+    model = "minimax/minimax-m2.7"
     api_base = "https://api.minimaxi.com/v1"
     
     tools = [
