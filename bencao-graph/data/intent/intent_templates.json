@@ -90,5 +90,12 @@
     "{disease}会引起什么并发症",
     "{disease}可能导致什么其他的病",
     "{disease}的并发症有哪些"
+  ],
+  "document_query": [
+    "文档里怎么说的",
+    "指南上关于{disease}怎么说",
+    "文件里提到{disease}的什么内容",
+    "帮我查一下文档里的{disease}",
+    "资料中关于{disease}的描述"
   ]
 }

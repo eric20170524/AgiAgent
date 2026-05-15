@@ -2,7 +2,7 @@ import json
 import numpy as np
 from pathlib import Path
 from loguru import logger
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List
 from app.core.config import settings
 from sentence_transformers import SentenceTransformer, util
 

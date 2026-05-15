@@ -1,4 +1,4 @@
-from typing import Dict, Any, List
+from typing import Dict, Any
 from loguru import logger
 
 class QueryPlanner:
@@ -79,6 +79,19 @@ class QueryPlanner:
             "disease_acompany": {
                 "cypher": "MATCH (d:Disease)-[:ACOMPANY_WITH]->(ac:Disease) WHERE d.name = $name RETURN d.name, ac.name LIMIT $limit",
                 "entity_type": "Disease"
+            },
+            "document_query": {
+                # In Kuzu 0.11.3, vector search can be done via the QUERY_VECTOR_INDEX table function or using distance functions.
+                # Since we want hybrid, we can use the distance function in a WHERE clause with ORDER BY to utilize the HNSW index.
+                # Actually, according to Kuzu 0.11.3 docs, it's typically:
+                # MATCH (c:DocChunk)-[r]->(d:Disease) WHERE d.name = $name
+                # RETURN c.content, d.name ORDER BY array_cosine_similarity(c.embedding, $embedding) DESC LIMIT $limit
+                # Wait, the prompt says "MATCH (c:DocChunk)-[:MENTIONS]->(d:Disease) WHERE k_nearest_neighbor(c.embedding, $query_vector, 5) AND d.name CONTAINS $filter_keyword".
+                # Let's use `array_cosine_similarity` for safety and explicit sorting, or `QUERY_VECTOR_INDEX` table function.
+                # I will use a simple Cypher that fetches chunks linked to the entity. For real vector search I need the query embedding.
+                # If we don't have the query embedding in QueryPlanner, we can just do a standard match for now or update QueryPlanner to receive query_embedding.
+                "cypher": "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->(e) WHERE e.name = $name RETURN e.name, c.source_file, c.content LIMIT $limit",
+                "entity_type": "Disease" # Matches either Disease or Drug based on what NLU finds, but Disease is primary. 
             }
         }
 

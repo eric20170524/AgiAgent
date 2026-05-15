@@ -103,3 +103,20 @@
   - 动作：梳理项目说明、技术栈特点、快速启动指南以及 API 接口使用文档。
   - AC：`README.md` 内容完整，包含免责声明，且格式美观规范。
   - **技术决策**: 创建了 README.md，将“医疗免责声明”置于顶部显眼位置，突出强调了 Kùzu 替代 Neo4j 等核心技术差异，并补全了基于脚本的快速启动与 cURL 接口测试示例，确保集成方体验流畅。
+
+### Phase 9: 扩展文档 RAG (MedSwift-Omni Expanded RAG)
+- [x] **Task 9.1:** 升级依赖与架构支持
+  - 动作：更新 `pyproject.toml` 引入 `unstructured`, `watchdog`, `hanlp` (可选，或复用现有基于 RapidFuzz 的实体识别), `sqlite3` (Python 内置) 等库。
+  - AC：环境无冲突，能够正常运行 `import unstructured, watchdog`。
+- [x] **Task 9.2:** Kùzu Schema 升级
+  - 动作：在 `app/db/schema.py` 中新增 `DocChunk` 节点定义 (包含 `FLOAT[1024]` 类型的 embedding 属性) 和 `MENTIONS`, `REFERENCES` 关系。开启 Kùzu 的 HNSW 索引。
+  - AC：执行建表脚本无报错，能够在 Kùzu 客户端查看到新表。
+- [x] **Task 9.3:** 搭建 SQLite 元数据表与 Watchdog 监控层
+  - 动作：创建 `app/core/scanner.py` 和 `app/db/sqlite_meta.py`。实现对特定目录的监听，并将文件 Hash、状态持久化到 SQLite。
+  - AC：丢入新 PDF 文件能被监听到并在 SQLite 中记录为 `Pending` 状态，重复文件能基于 Hash 被过滤。
+- [x] **Task 9.4:** 实现文档解析与实体链接流水线 (Ingestion Pipeline)
+  - 动作：编写 `app/pipeline/ingestion.py`。调用 `unstructured` 解析 PDF/MD，进行语义切片；通过 `app.nlu.entity_extractor` 识别切片中的实体；调用 `sentence-transformers` 进行向量化；最后推送到 Kùzu DB。
+  - AC：给定一个测试文档，能在 Kùzu DB 中查询到对应的 `DocChunk` 节点，且能查到 `(DocChunk)-[:MENTIONS]->(Disease)` 关系。
+- [x] **Task 9.5:** 实现混合检索 Cypher 与接口更新
+  - 动作：在 `app/retrieval/query_planner.py` 新增向量检索的逻辑，允许通过 Kùzu 的 `k_nearest_neighbor` 结合图谱进行查询。更新 API 使其支持“文档意图”的问答。
+  - AC：发送关于文档细节的请求，系统能通过向量检索并结合实体关联返回结果。

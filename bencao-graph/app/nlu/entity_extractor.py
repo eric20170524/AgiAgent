@@ -1,10 +1,8 @@
-import json
 import polars as pl
 from pathlib import Path
 from rapidfuzz import process, fuzz
 from loguru import logger
 from typing import List, Dict, Any
-from app.core.config import settings
 
 class EntityExtractor:
     def __init__(self, csv_dir: str = "data/processed"):

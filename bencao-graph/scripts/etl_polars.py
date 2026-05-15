@@ -2,7 +2,6 @@ import json
 import polars as pl
 from pathlib import Path
 from loguru import logger
-from typing import List, Dict, Any
 
 def process_medical_json(json_path: str, output_dir: str):
     """

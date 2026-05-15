@@ -28,7 +28,14 @@ def init_kuzu_schema(conn: kuzu.Connection):
         "Food": ["id STRING", "name STRING", "aliases STRING", "PRIMARY KEY (id)"],
         "Check": ["id STRING", "name STRING", "aliases STRING", "PRIMARY KEY (id)"],
         "Department": ["id STRING", "name STRING", "aliases STRING", "PRIMARY KEY (id)"],
-        "Producer": ["id STRING", "name STRING", "aliases STRING", "PRIMARY KEY (id)"]
+        "Producer": ["id STRING", "name STRING", "aliases STRING", "PRIMARY KEY (id)"],
+        "DocChunk": [
+            "id STRING",
+            "content STRING",
+            "source_file STRING",
+            "embedding FLOAT[512]",
+            "PRIMARY KEY (id)"
+        ]
     }
 
     # Define Rel Tables
@@ -42,7 +49,10 @@ def init_kuzu_schema(conn: kuzu.Connection):
         "RECOMMEND_EAT": "FROM Disease TO Food",
         "NEED_CHECK": "FROM Disease TO Check",
         "BELONGS_TO": "FROM Disease TO Department",
-        "DRUG_PRODUCED_BY": "FROM Drug TO Producer"
+        "DRUG_PRODUCED_BY": "FROM Drug TO Producer",
+        "MENTIONS_DISEASE": "FROM DocChunk TO Disease",
+        "MENTIONS_DRUG": "FROM DocChunk TO Drug",
+        "REFERENCES": "FROM DocChunk TO DocChunk"
     }
 
     # Create Node Tables
@@ -71,5 +81,17 @@ def init_kuzu_schema(conn: kuzu.Connection):
             else:
                 logger.error(f"Failed to create rel table {table_name}: {e}")
                 raise
+
+    # Create HNSW Vector Index on DocChunk.embedding
+    try:
+        # Kuzu syntax for 0.11+: CALL CREATE_VECTOR_INDEX('table_name', 'index_name', 'column_name')
+        conn.execute("CALL CREATE_VECTOR_INDEX('DocChunk', 'doc_chunk_embedding_idx', 'embedding');")
+        logger.debug("Created HNSW index on DocChunk(embedding)")
+    except RuntimeError as e:
+        if "already exists" in str(e):
+             logger.debug("HNSW index on DocChunk(embedding) already exists. Skipping.")
+        else:
+             logger.error(f"Failed to create HNSW index: {e}")
+             raise
 
     logger.info("Kùzu Schema initialization complete.")

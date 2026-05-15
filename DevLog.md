@@ -852,17 +852,23 @@ You: 今天的科技新闻简报
 
 请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- 个人知识库 菜单默认显示中文，并核查一下本地化支持
-- KnowledgeBase 增加启动和停止 bencao-graph （默认手动开启，注意进程的检查和全部关闭，不要遗留僵尸进程。windows支持在nanomate的win分支上实现，master分支只考虑mac/linux支持即可）
-- KnowledgeBase 页面上的输出文本框 支持整个复制，并看看是否有主流的页面功能建议实现的
-- 修复下面问题：
-  - """
-    2026-05-14 10:36:46.798 | INFO     | app.pipeline.qa_pipeline:generate_llm_answer:123 - Calling LLM API at http://127.0.0.1:18000/api/v1/llm/v1
-    2026-05-14 10:36:48.486 | ERROR    | app.pipeline.qa_pipeline:generate_llm_answer:136 - LLM generation failed: Connection error.. Falling back to template.
-  - """
+- bencao-graph 服务是否也不固定18010端口号更好，另外更新mac下打包脚本 NanoMate/build_release.py ，同步把bencao-graph 也打包进来。 
 
 ## 注意
 - 如果你有不确定的问题，可以提问
 - 禁止直接开始编码，先输出，等我确认后再开始
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+
+# 5.15
+请仔细阅读 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 继续实现 @docs/扩展RAG.md
+
+## 注意
+- 如果你有不确定的问题，可以提问
+- 禁止直接开始编码，先输出，等我确认后再开始
+
+先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+

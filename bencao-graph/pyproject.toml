@@ -20,6 +20,8 @@ dependencies = [
     "loguru>=0.7.2",
     "openai>=2.36.0",
     "httpx>=0.28.1",
+    "unstructured>=0.14.9",
+    "watchdog>=4.0.1",
 ]
 
 [project.optional-dependencies]

@@ -27,8 +27,9 @@ class AnswerGenerator:
             "disease_cureprob": "“{entity}”的治愈概率或预后情况为：\n{evidence_list}\n\n{disclaimer}",
             "disease_easyget": "“{entity}”的易感人群主要包括：\n{evidence_list}\n\n{disclaimer}",
             "disease_desc": "关于“{entity}”的简介：\n{evidence_list}\n\n{disclaimer}",
-            "disease_acompany": "“{entity}”可能伴随或引发的并发症包括：\n{evidence_list}\n\n{disclaimer}"
-        }
+            "disease_acompany": "“{entity}”可能伴随或引发的并发症包括 ：\n{evidence_list}\n\n{disclaimer}",
+            "document_query": "根据文档资料，关于“{entity}”的相关内容如下：\n{evidence_list}\n\n{disclaimer}"
+            }
 
     def generate_template_answer(self, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
         """
