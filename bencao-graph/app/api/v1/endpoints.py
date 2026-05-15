@@ -2,8 +2,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List
 from app.pipeline.qa_pipeline import pipeline
+from app.api.v1 import docs_management
 
 router = APIRouter()
+router.include_router(docs_management.router, prefix="/docs", tags=["Knowledge Base"])
 
 class ChatRequest(BaseModel):
     question: str = Field(..., description="The user's medical question.")
