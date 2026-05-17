@@ -17,7 +17,8 @@
 - [待记录]
 
 ## 🐛 遗留问题与技术债 (Icebox / Known Issues)
-- [待记录]
+- [x] **BugFix:** 修复 `bin/run_api.sh` 中对 Kùzu 数据库存在的误判问题 (单文件vs目录)，将 `! -d` 修改为 `! -e`，以兼容 Kùzu v0.4+ 单文件存储格式。
+  - AC: 确保数据存在时，直接运行 `./bin/run_api.sh` 不再出现 `data/kuzu_db not found` 的阻塞警告。
 
 ---
 
