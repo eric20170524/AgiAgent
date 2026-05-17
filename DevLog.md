@@ -910,15 +910,138 @@ You: 今天的科技新闻简报
 
 请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- 现在架构统一后，bencao-graph 服务问题反复修复，也是不行；因此简化问题如下：
-  - NanoMate/run_gui.py 和 NanoMate/build_release.py 负责 mac/linux 下启动和打包
-  - NanoMate/run_gui_win.py 和 NanoMate/build_release_win.py 负责 windows 下启动和打包
-  - 独立开来，互不影响。
-  - 现在是 mac 环境，请先分析和修改 NanoMate/run_gui.py 和 NanoMate/build_release.py；windows 暂不考虑，我会在windows下去修复
+- 问题一：bencao-graph 的 /health 检测过于频繁
+- 问题二：对话中可以正确调用 vertex_ai；但是 /api/v1/llm/v1/chat/completions 报错如下：
+"""
+INFO:LiteLLM:
+LiteLLM completion() model= gemini-3.1-pro-preview; provider = vertex_ai
 
-- 修复完成，进行自驱验证
-  - 先验证开发环境
-  - 之后再自行调用打包脚本，进行打包环境验证
+Give Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new
+LiteLLM.Info: If you need to debug this error, use `litellm._turn_on_debug()'.
+
+2026-05-17 16:05:04 | ERROR    | nanomate.api | [LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
+  "error": {
+    "code": 403,
+    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "BILLING_DISABLED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "aiplatform.googleapis.com",
+          "containerInfo": "gen-lang-client-0889712773",
+          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
+          "consumer": "projects/gen-lang-client-0889712773"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.Help",
+        "links": [
+          {
+            "description": "Google developers console billing",
+            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+2026-05-17 16:05:04 | ERROR    | nanomate.api | [LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
+  "error": {
+    "code": 403,
+    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "BILLING_DISABLED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "aiplatform.googleapis.com",
+          "containerInfo": "gen-lang-client-0889712773",
+          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
+          "consumer": "projects/gen-lang-client-0889712773"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.Help",
+        "links": [
+          {
+            "description": "Google developers console billing",
+            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+ERROR:nanomate.api:[LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
+  "error": {
+    "code": 403,
+    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
+    "status": "PERMISSION_DENIED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "BILLING_DISABLED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "aiplatform.googleapis.com",
+          "containerInfo": "gen-lang-client-0889712773",
+          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
+          "consumer": "projects/gen-lang-client-0889712773"
+        }
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+        "locale": "en-US",
+        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
+      },
+      {
+        "@type": "type.googleapis.com/google.rpc.Help",
+        "links": [
+          {
+            "description": "Google developers console billing",
+            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+2026-05-17 16:05:04 | INFO     | nanomate | [HTTP] POST /api/v1/llm/v1/chat/completions - 500 (435.89ms)
+INFO:nanomate:[HTTP] POST /api/v1/llm/v1/chat/completions - 500 (435.89ms)
+2026-05-17 16:05:04.617 | ERROR    | app.pipeline.qa_pipeline:generate_llm_answer:141 - LLM generation failed: Error code: 500 - {'detail': 'litellm.BadRequestError: Vertex_aiException BadRequestError - {\n  "error": {\n    "code": 403,\n    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",\n    "status": "PERMISSION_DENIED",\n    "details": [\n      {\n        "@type": "type.googleapis.com/google.rpc.ErrorInfo",\n        "reason": "BILLING_DISABLED",\n        "domain": "googleapis.com",\n        "metadata": {\n          "service": "aiplatform.googleapis.com",\n          "containerInfo": "gen-lang-client-0889712773",\n          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",\n          "consumer": "projects/gen-lang-client-0889712773"\n        }\n      },\n      {\n        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",\n        "locale": "en-US",\n        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."\n      },\n      {\n        "@type": "type.googleapis.com/google.rpc.Help",\n        "links": [\n          {\n            "description": "Google developers console billing",\n            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"\n          }\n        ]\n      }\n    ]\n  }\n}\n'}. Falling back to template.
+INFO:     127.0.0.1:53121 - "POST /api/v1/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53155 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53155 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53172 - "GET /health HTTP/1.1" 200 OK
+2026-05-17 16:05:37.770 Python[3658:30056] _TIPropertyValueIsValid called with 11 on nil context!
+2026-05-17 16:05:37.770 Python[3658:30056] imkxpc_setApplicationProperty:value:reply: called with incorrect property value 11, bailing.
+2026-05-17 16:05:37.770 Python[3658:30056] _TIPropertyValueIsValid called with 12 on nil context!
+2026-05-17 16:05:37.770 Python[3658:30056] imkxpc_setApplicationProperty:value:reply: called with incorrect property value 12, bailing.
+INFO:     127.0.0.1:53180 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53181 - "GET /health HTTP/1.1" 200 OK
+
+"""
 
 ## 注意
 - 如果你有不确定的问题，可以提问

@@ -2,10 +2,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 import sys
+import logging
 from contextlib import asynccontextmanager
 
 from app.core.config import settings
 from app.api.v1.endpoints import router as api_v1_router
+
+# Filter out /health endpoint requests from uvicorn access logs
+class EndpointFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.getMessage().find("GET /health") == -1
+
+logging.getLogger("uvicorn.access").addFilter(EndpointFilter())
 
 # Configure loguru to intercept standard logging
 logger.remove()
