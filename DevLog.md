@@ -910,16 +910,23 @@ You: 今天的科技新闻简报
 
 请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- bencao-graph 问答 的历史记录 也会进入 深层梦境与灵魂烙印机制 中吗？
-  - 如果没有，怎样接入。我的目的也是：问答 也会反思沉淀更智能
-- @NanoMate/docs/0_TASKLIST.md 中 `Phase 86: 本草医疗图谱 (bencao-graph) 知识库集成`，你注意到没，bencao-graph     
-   的ai接口是 nanomate 提供的，因此上面的问题是否有更简单的最佳实践方案
+- 现在架构统一后，bencao-graph 服务问题反复修复，也是不行；因此简化问题如下：
+  - NanoMate/run_gui.py 和 NanoMate/build_release.py 负责 mac/linux 下启动和打包
+  - NanoMate/run_gui_win.py 和 NanoMate/build_release_win.py 负责 windows 下启动和打包
+  - 独立开来，互不影响。
+  - 现在是 mac 环境，请先分析和修改 NanoMate/run_gui.py 和 NanoMate/build_release.py；windows 暂不考虑，我会在windows下去修复
+
+- 修复完成，进行自驱验证
+  - 先验证开发环境
+  - 之后再自行调用打包脚本，进行打包环境验证
 
 ## 注意
 - 如果你有不确定的问题，可以提问
 - 禁止直接开始编码，先输出，等我确认后再开始
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+
 
 
 请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
