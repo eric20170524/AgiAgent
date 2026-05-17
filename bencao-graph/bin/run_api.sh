@@ -14,8 +14,8 @@ fi
 # Activate virtual environment
 source .venv/bin/activate
 
-# Check if data directory exists (basic check for ETL completion)
-if [ ! -d "data/kuzu_db" ]; then
+# Check if data directory/file exists (basic check for ETL completion)
+if [ ! -e "data/kuzu_db" ]; then
     echo "⚠️ Warning: data/kuzu_db not found."
     echo "It seems the database hasn't been built yet."
     echo "Please ensure you have raw data in data/raw/medical.json"
