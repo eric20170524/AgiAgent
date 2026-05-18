@@ -173,3 +173,14 @@
 - [x] **Task 12.2: 补充关键节点的耗时与请求日志跟踪**
   - 动作：在 `/api/v1/endpoints.py` 添加请求耗时拦截，并在 `app/pipeline/qa_pipeline.py` 补充 NLU 的关键输出日志。
   - AC: 能够在日志中清晰追踪到单次查询的总耗时（Latency），以及 NLU 匹配的意图与置信度。
+
+### Phase 8: RAG 上下文与会话管理 (Context & Session Management)
+- [x] **Task 8.1:** 前端上下文透传与会话重置 (UI / KnowledgeBaseChat)
+  - 动作：在输入框旁增加“新会话”按钮。点击时清空客户端状态中的 `messages` 数组。
+  - AC：发送请求时，截取当前 `messages` 数组最后的 5~6 条（只包含 user/assistant 内容，不包含庞大的图谱证据数据）作为 `history` 参数，随 `question` 一起 POST 给后端。
+- [x] **Task 8.2:** 后端无状态接口兼容 (Backend / API)
+  - 动作：修改 `ChatRequest` 模型，增加可选的 `history: List[Dict] = []` 字段，抛弃任何内部数据库状态存储方案。
+  - AC：API 能够接收携带历史记录的 JSON 请求且不出错。
+- [x] **Task 8.3:** 意图重写机制 (Backend / Pipeline)
+  - 动作：在 `qa_pipeline.py` 前置链路中拦截。如果存在历史对话，并且配置启用了大模型（`mode`为 auto 或 llm），则使用 LLM Prompt 根据 `history` 将当前的用户输入进行指代消解和完整性重写（Query Rewriting）。
+  - AC：在多轮对话中（例如上文提到“百日咳”，本轮问“它怎么治疗？”），重写模块能准确输出“百日咳怎么治疗？”并送入图谱进行抽取，返回准确结果。

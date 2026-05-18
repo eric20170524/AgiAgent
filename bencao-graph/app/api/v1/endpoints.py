@@ -10,8 +10,13 @@ from app.api.v1 import docs_management
 router = APIRouter()
 router.include_router(docs_management.router, prefix="/docs", tags=["Knowledge Base"])
 
+class Message(BaseModel):
+    role: str = Field(..., description="Message role, either 'user' or 'assistant'")
+    content: str = Field(..., description="Message content")
+
 class ChatRequest(BaseModel):
     question: str = Field(..., description="The user's medical question.")
+    history: List[Message] = Field(default_factory=list, description="Optional conversation history for context.")
     mode: str = Field("auto", description="Generation mode: template, llm, auto.")
     top_k: int = Field(10, description="Max evidence items to retrieve.")
     return_evidence: bool = Field(True, description="Whether to include raw graph evidence in response.")
@@ -31,7 +36,8 @@ async def chat(request: ChatRequest):
     start_time = time.time()
     logger.info(f"Received question: '{request.question}' | mode: {request.mode}")
     try:
-        result = await pipeline.run(request.question, mode=request.mode)
+        history_dicts = [{"role": msg.role, "content": msg.content} for msg in request.history]
+        result = await pipeline.run(request.question, mode=request.mode, history=history_dicts)
         
         response = {
             "answer": result["answer"],

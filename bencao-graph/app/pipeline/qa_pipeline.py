@@ -1,6 +1,11 @@
+import asyncio
 from typing import Dict, Any, List
 from loguru import logger
 from app.core.config import settings
+from app.nlu.entity_extractor import EntityExtractor
+from app.nlu.intent_classifier import IntentClassifier
+from app.retrieval.graph_retriever import GraphRetriever
+from app.pipeline.context_manager import ContextManager
 
 class AnswerGenerator:
     """
@@ -191,6 +196,8 @@ class QAPipeline:
         self.planner = None
         self.retriever = None
         self.generator = AnswerGenerator()
+        from app.pipeline.context_manager import ContextManager
+        self.context_manager = ContextManager()
         self._is_initialized = False
 
     def initialize(self):
@@ -210,15 +217,22 @@ class QAPipeline:
         self._is_initialized = True
         logger.info("QAPipeline initialization complete.")
 
-    async def run(self, question: str, mode: str = "auto") -> Dict[str, Any]:
+    async def run(self, question: str, mode: str = "auto", history: List[Dict[str, str]] = None) -> Dict[str, Any]:
         if not self._is_initialized:
             self.initialize()
             
-        logger.info(f"Processing question: {question}")
+        history = history or []
+        logger.info(f"Processing question: {question} with history length: {len(history)}")
         
-        # 1. NLU
-        entities = self.extractor.extract(question)
-        intent = self.classifier.classify(question, extracted_entities=entities)
+        # 1. Query Rewriting (Context Management)
+        effective_question = question
+        openai_key = getattr(settings, 'OPENAI_API_KEY', None)
+        if history and (mode == "llm" or (mode == "auto" and openai_key)):
+            effective_question = await self.context_manager.rewrite_query(question, history)
+        
+        # 2. NLU
+        entities = self.extractor.extract(effective_question)
+        intent = self.classifier.classify(effective_question, extracted_entities=entities)
         
         nlu_result = {"entities": entities, "intent": intent}
         logger.info(f"NLU Match -> Intent: {intent.get('name')} (conf: {intent.get('confidence', 0):.2f}) | Entities: {[e.get('name') for e in entities]}")
@@ -230,7 +244,7 @@ class QAPipeline:
         
         # 3. Fallback to document_query if no graph evidence found
         if not evidence and intent.get("name") != "document_query" and nlu_result["entities"]:
-            logger.info(f"Graph evidence empty for {question}. Falling back to document_query.")
+            logger.info(f"Graph evidence empty for {effective_question}. Falling back to document_query.")
             fallback_nlu = {
                 "entities": nlu_result["entities"], 
                 "intent": {"name": "document_query"}
@@ -255,12 +269,13 @@ class QAPipeline:
                 actual_mode = "template"
                 
         if actual_mode == "llm":
-            answer = await self.generator.generate_llm_answer(question, intent.get("name", ""), entity_name, evidence)
+            answer = await self.generator.generate_llm_answer(effective_question, intent.get("name", ""), entity_name, evidence)
         else:
             answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
 
         return {
             "question": question,
+            "rewritten_query": effective_question if effective_question != question else None,
             "answer": answer,
             "nlu": nlu_result,
             "evidence": evidence,
