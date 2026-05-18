@@ -242,3 +242,4 @@ docker-compose.yml
 /tools/test_minimax_litellm.py
 *.omg/
 *.venv/
+/docs/CM3KG.zip
