@@ -121,3 +121,13 @@
 - [x] **Task 9.5:** 实现混合检索 Cypher 与接口更新
   - 动作：在 `app/retrieval/query_planner.py` 新增向量检索的逻辑，允许通过 Kùzu 的 `k_nearest_neighbor` 结合图谱进行查询。更新 API 使其支持“文档意图”的问答。
   - AC：发送关于文档细节的请求，系统能通过向量检索并结合实体关联返回结果。
+
+### Phase 10: 质量提升与模型增强 (Quality & Model Enhancement)
+- [x] **Task 10.1: ETL 去重 Bug 修复与稳定 ID**
+  - AC: 修改 `scripts/etl_polars.py` 的占位节点逻辑，支持同名节点合并；将节点 ID 改为 `md5(name)`；重构数据后 `nodes_disease.csv` 中包含白血病等复杂疾病的完整字段，不再为空。
+- [x] **Task 10.2: 治愈概率多字段综合检索**
+  - AC: 修改 `disease_cureprob` 意图，返回描述、治疗方式、周期、治愈率等多个字段，并在检索器中适配多列返回。
+- [x] **Task 10.3: Graph-RAG 文档降级机制 (Fallback)**
+  - AC: 当图谱查询返回证据不足时，问答管线自动降级切换至 `document_query` 意图补充证据。
+- [x] **Task 10.4: 结构化科普卡生成升级**
+  - AC: 调整 LLM 提示词和默认模板，针对问答强制生成包含“简短结论、分型提示、治疗证据、就医建议、免责声明”的结构化科普卡片。

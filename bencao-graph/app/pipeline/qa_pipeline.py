@@ -87,6 +87,13 @@ class AnswerGenerator:
                 evidence_texts.append(f"- {rel_text}: {ev['object']}")
             elif "object" in ev:
                 evidence_texts.append(f"- {ev['object']}")
+            elif isinstance(ev, dict) and "subject" not in ev and "object" not in ev:
+                # Wide table dictionary
+                parts = []
+                for k, v in ev.items():
+                    if v and k != "d.name":
+                        parts.append(f"{k}: {v}")
+                evidence_texts.append(f"- {', '.join(parts)}")
             else:
                  evidence_texts.append(f"{ev}")
 
@@ -97,13 +104,19 @@ class AnswerGenerator:
 请严格基于下方“知识库证据”回答用户问题，不要编造证据之外的医学结论。
 如果知识库证据不足，请明确说明“当前知识库中没有足够信息”。
 
+【输出结构要求】
+请强制使用以下结构输出回答（如某项证据缺失可略过该项）：
+1. 简短结论：一句话直接回答用户核心关切。
+2. 疾病分型/注意事项提示：指出该疾病是否包含多种亚型（如白血病包含急性/慢性等），或者对特殊人群（老人/儿童）的注意事项。
+3. 图谱核心证据：总结本库中记录的疾病预后、治疗方式、周期、治愈率等核心信息。
+4. 就医建议：推荐挂号科室或必需的辅助检查项目。
+5. 免责声明：必须包含“以上内容仅供健康科普参考，不能替代专业医疗建议。”
+
 安全要求：
 1. 你不能替代医生诊断。
 2. 不要给出具体处方剂量。
 3. 不要鼓励用户自行用药。
-4. 涉及孕妇、儿童、老人、慢病患者、过敏、严重症状时，必须提醒咨询医生。
-5. 涉及胸痛、呼吸困难、意识障碍、持续高热、剧烈疼痛等危险症状时，应建议及时就医。
-6. 回答末尾必须加入：以上内容仅供健康科普参考，不能替代专业医疗建议。
+4. 涉及危险症状时，应建议及时就医。
 
 用户问题：
 {question}
@@ -185,7 +198,22 @@ class QAPipeline:
         plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items)
         evidence = self.retriever.retrieve(plan)
         
-        # 3. Generation
+        # 3. Fallback to document_query if no graph evidence found
+        if not evidence and intent.get("name") != "document_query" and nlu_result["entities"]:
+            logger.info(f"Graph evidence empty for {question}. Falling back to document_query.")
+            fallback_nlu = {
+                "entities": nlu_result["entities"], 
+                "intent": {"name": "document_query"}
+            }
+            plan = self.planner.build_query(fallback_nlu, limit=3)
+            evidence = self.retriever.retrieve(plan)
+            # Update intent so generator knows we fell back
+            if evidence:
+                intent["name"] = "document_query"
+                nlu_result["intent"] = intent
+                logger.info("Fallback retrieved document evidence.")
+        
+        # 4. Generation
         entity_name = entities[0]["name"] if entities else "未知实体"
         
         # Determine actual mode

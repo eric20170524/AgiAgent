@@ -2,6 +2,7 @@ import json
 import polars as pl
 from pathlib import Path
 from loguru import logger
+import hashlib
 
 def process_medical_json(json_path: str, output_dir: str):
     """
@@ -18,10 +19,10 @@ def process_medical_json(json_path: str, output_dir: str):
         
     logger.info(f"Loaded {len(data)} raw JSON records.")
 
-    # We will collect data in dictionaries before converting to Polars DataFrames
+    # Dictionary approach to merge properties of entities with the same name
     nodes = {
-        "Disease": [], "Symptom": [], "Drug": [], "Food": [],
-        "Check": [], "Department": [], "Producer": []
+        "Disease": {}, "Symptom": {}, "Drug": {}, "Food": {},
+        "Check": {}, "Department": {}, "Producer": {}
     }
     
     rels = {
@@ -31,35 +32,54 @@ def process_medical_json(json_path: str, output_dir: str):
         "DRUG_PRODUCED_BY": []
     }
 
-    # Tracking unique entity names to avoid duplicate node entries
-    unique_entities = {k: set() for k in nodes.keys()}
+    def get_stable_id(node_type: str, name: str):
+        if not name: return None
+        # Stable MD5 id to avoid drift across runs
+        md5_hash = hashlib.md5(name.encode('utf-8')).hexdigest()[:12]
+        return f"{node_type.lower()}_{md5_hash}"
 
     def add_node(node_type: str, name: str, **kwargs):
-        if not name or name in unique_entities[node_type]:
-            return f"{node_type.lower()}_{hash(name) % 1000000000}" if name else None
+        if not name:
+            return None
+            
+        node_id = get_stable_id(node_type, name)
         
-        node_id = f"{node_type.lower()}_{hash(name) % 1000000000}"
-        unique_entities[node_type].add(name)
-        
-        base_node = {"id": node_id, "name": name, "aliases": kwargs.get("aliases", "")}
-        # Kuzu COPY FROM is strictly column-order dependent! 
-        # We must align exactly with schema.py:
-        # id, name, description, prevent, cause, easy_get, cure_department, cure_way, cure_lasttime, cured_prob, aliases
-        if node_type == "Disease":
-            base_node.update({
-                "description": kwargs.get("desc", ""),
-                "prevent": kwargs.get("prevent", ""),
-                "cause": kwargs.get("cause", ""),
-                "easy_get": kwargs.get("easy_get", ""),
-                "cure_department": kwargs.get("cure_department", ""),
-                "cure_way": kwargs.get("cure_way", ""),
-                "cure_lasttime": kwargs.get("cure_lasttime", ""),
-                "cured_prob": kwargs.get("cured_prob", "")
-            })
-            # Ensure aliases is at the end to match schema
-            aliases = base_node.pop("aliases")
-            base_node["aliases"] = aliases
-        nodes[node_type].append(base_node)
+        if name not in nodes[node_type]:
+            base_node = {"id": node_id, "name": name, "aliases": kwargs.get("aliases", "")}
+            if node_type == "Disease":
+                base_node.update({
+                    "description": kwargs.get("desc", ""),
+                    "prevent": kwargs.get("prevent", ""),
+                    "cause": kwargs.get("cause", ""),
+                    "easy_get": kwargs.get("easy_get", ""),
+                    "cure_department": kwargs.get("cure_department", ""),
+                    "cure_way": kwargs.get("cure_way", ""),
+                    "cure_lasttime": kwargs.get("cure_lasttime", ""),
+                    "cured_prob": kwargs.get("cured_prob", "")
+                })
+                # Ensure aliases is at the end to match schema
+                aliases = base_node.pop("aliases")
+                base_node["aliases"] = aliases
+            nodes[node_type][name] = base_node
+        else:
+            # Merge logic for existing node to prevent data loss for placeholder nodes
+            existing = nodes[node_type][name]
+            if node_type == "Disease":
+                # Mapping from our internal key to the kwarg key
+                mapping = {
+                    "description": "desc", "prevent": "prevent", "cause": "cause", 
+                    "easy_get": "easy_get", "cure_department": "cure_department", 
+                    "cure_way": "cure_way", "cure_lasttime": "cure_lasttime", 
+                    "cured_prob": "cured_prob"
+                }
+                for target_key, kwarg_key in mapping.items():
+                    new_val = kwargs.get(kwarg_key, "")
+                    if new_val and not existing.get(target_key):
+                        existing[target_key] = new_val
+                
+                if kwargs.get("aliases") and not existing.get("aliases"):
+                    existing["aliases"] = kwargs.get("aliases")
+                    
         return node_id
         
     def add_rel(rel_type: str, from_id: str, to_id: str):
@@ -85,13 +105,11 @@ def process_medical_json(json_path: str, output_dir: str):
             cured_prob=item.get("cured_prob", "")
         )
 
-        # Process relations (1-to-many)
         for sym in item.get("symptom", []):
             sym_id = add_node("Symptom", sym)
             add_rel("HAS_SYMPTOM", disease_id, sym_id)
             
         for acomp in item.get("acompany", []):
-            # Acompany is Disease to Disease. For simplicity in ETL, we create a basic Disease node if it doesn't exist
             acomp_id = add_node("Disease", acomp)
             add_rel("ACOMPANY_WITH", disease_id, acomp_id)
 
@@ -99,7 +117,7 @@ def process_medical_json(json_path: str, output_dir: str):
             drug_id = add_node("Drug", drug)
             add_rel("COMMON_DRUG", disease_id, drug_id)
             
-        for drug in item.get("recommand_drug", []): # Note spelling from original source
+        for drug in item.get("recommand_drug", []):
             drug_id = add_node("Drug", drug)
             add_rel("RECOMMEND_DRUG", disease_id, drug_id)
 
@@ -122,33 +140,25 @@ def process_medical_json(json_path: str, output_dir: str):
         for dept in item.get("cure_department", []):
             dept_id = add_node("Department", dept)
             add_rel("BELONGS_TO", disease_id, dept_id)
-            
-        # Handle producers (Drug -> Producer)
-        # Note: In the raw json, producers might just be a flat list on the disease or attached to specific drugs.
-        # Assuming the raw json structure maps producers broadly. 
-        # For precise mapping, we'd need to parse drug_detail if it exists. 
-        # Here we just map all drugs for this disease to all producers listed.
-        producers = item.get("drug_detail", []) 
-        # This is a simplification based on typical QASystemOnMedicalKG structure.
 
     logger.info("Converting to Polars DataFrames and exporting to CSV...")
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     
     # Export Nodes
-    for node_type, records in nodes.items():
-        if not records:
+    for node_type, records_dict in nodes.items():
+        if not records_dict:
             continue
-        df = pl.DataFrame(records)
+        df = pl.DataFrame(list(records_dict.values()))
         out_path = out_dir / f"nodes_{node_type.lower()}.csv"
         df.write_csv(out_path)
-        logger.debug(f"Exported {len(records)} {node_type} nodes to {out_path.name}")
+        logger.debug(f"Exported {len(records_dict)} {node_type} nodes to {out_path.name}")
 
     # Export Rels
     for rel_type, records in rels.items():
         if not records:
             continue
-        df = pl.DataFrame(records).unique() # Deduplicate relationships
+        df = pl.DataFrame(records).unique()
         out_path = out_dir / f"rel_{rel_type.lower()}.csv"
         df.write_csv(out_path)
         logger.debug(f"Exported {len(df)} {rel_type} relations to {out_path.name}")

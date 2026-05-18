@@ -65,7 +65,7 @@ class QueryPlanner:
                 "entity_type": "Disease"
             },
             "disease_cureprob": {
-                "cypher": "MATCH (d:Disease) WHERE d.name = $name RETURN d.name, d.cured_prob LIMIT $limit",
+                "cypher": "MATCH (d:Disease) WHERE d.name = $name RETURN d.name, d.description, d.cure_way, d.cure_lasttime, d.cured_prob, d.cure_department LIMIT $limit",
                 "entity_type": "Disease"
             },
             "disease_easyget": {
