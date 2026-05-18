@@ -8,9 +8,10 @@ class AnswerGenerator:
     """
     def __init__(self):
         self.disclaimer = "以上内容仅供健康科普参考，不能替代专业医疗建议。"
-        
+        self.high_risk_disclaimer = "⚠️ 【高风险提示】以上为资料提取的用药与治疗信息，仅供学术与科普参考，绝对不构成个体化用药或治疗建议。请务必在医生或药师的指导下用药，切勿自行购药服用或更改剂量。"
+
         self.intent_templates = {
-            "disease_symptom": "关于“{entity}”的症状表现，知识图谱中查询到以下信息：\n{evidence_list}\n\n如有不适，请及时就医。{disclaimer}",
+            "disease_symptom": "关于“{entity}”的症状表现，知识图谱中查询到以下信息：\n{evidence_list}\n\n如 有不适，请及时就医。{disclaimer}",
             "symptom_disease": "表现为“{entity}”的常见疾病可能包括：\n{evidence_list}\n\n症状原因复杂，{disclaimer}",
             "disease_drug": "关于“{entity}”的用药信息，知识图谱中查询到常用药物包括：\n{evidence_list}\n\n具体用药需要结合年龄、症状、过敏史和基础疾病情况，建议咨询医生或药师。{disclaimer}",
             "disease_cause": "“{entity}”的病因主要有：\n{evidence_list}\n\n{disclaimer}",
@@ -28,20 +29,26 @@ class AnswerGenerator:
             "disease_easyget": "“{entity}”的易感人群主要包括：\n{evidence_list}\n\n{disclaimer}",
             "disease_desc": "关于“{entity}”的简介：\n{evidence_list}\n\n{disclaimer}",
             "disease_acompany": "“{entity}”可能伴随或引发的并发症包括 ：\n{evidence_list}\n\n{disclaimer}",
-            "document_query": "根据文档资料，关于“{entity}”的相关内容如下：\n{evidence_list}\n\n{disclaimer}"
+            "document_query": "根据文档资料，关于“{entity}”的相关内容如下：\n{evidence_list}\n\n{disclaimer}",
+            "high_risk_fallback": "关于“{entity}”的医疗高风险信息（如剂量、禁忌等）：\n{evidence_list}\n\n{disclaimer}"
             }
+
+    def _check_high_risk(self, evidence: List[Dict[str, Any]]) -> bool:
+        return any(ev.get("risk_level") == "high_risk" for ev in evidence)
 
     def generate_template_answer(self, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
         """
         Generates a predefined template answer based on retrieved evidence.
         """
+        is_high_risk = self._check_high_risk(evidence)
+        current_disclaimer = self.high_risk_disclaimer if is_high_risk else self.disclaimer
+
         if not evidence:
-            return f"抱歉，关于“{entity_name}”的相关信息，当前知识库中暂无足够证据。{self.disclaimer}"
-            
+            return f"抱歉，关于“{entity_name}”的相关信息，当前知识库中暂无足够证据。{current_disclaimer}"
+
         template = self.intent_templates.get(intent_name)
         if not template:
-            # Fallback template
-            template = "查询到关于“{entity}”的相关信息如下：\n{evidence_list}\n\n{disclaimer}"
+            template = self.intent_templates["high_risk_fallback"] if is_high_risk else "查询到关于“{entity}”的相关信息如下：\n{evidence_list}\n\n{disclaimer}"
 
         # Format evidence list
         evidence_texts = []
@@ -51,66 +58,88 @@ class AnswerGenerator:
                  # Map predicate to a readable relation (simplification)
                 rel_map = {
                     "COMMON_DRUG": "常用药物", "RECOMMEND_DRUG": "推荐药物",
-                    "HAS_SYMPTOM": "症状", "DO_EAT": "适宜食用", "RECOMMEND_EAT": "推荐食谱"
+                    "HAS_SYMPTOM": "症状", "DO_EAT": "适宜食用", "RECOMMEND_EAT": "推荐食谱",
+                    "HAS_DOSAGE": "用法用量", "HAS_CONTRAINDICATION": "禁忌", "HAS_INTERACTION": "相互作用",
+                    "HAS_ADVERSE_REACTION": "不良反应", "HAS_PRECAUTION": "注意事项"
                 }
-                rel_text = rel_map.get(ev['predicate'], "相关")
+                rel_text = rel_map.get(ev['predicate'], ev['predicate'])
                 evidence_texts.append(f"- {rel_text}: {ev['object']}")
             elif "object" in ev:
                 evidence_texts.append(f"- {ev['object']}")
             else:
-                 # If it's something like disease_cause which just returns string directly
-                 evidence_texts.append(f"{ev}")
+                 # Filter out metadata keys like source, risk_level, confidence
+                 safe_ev = {k: v for k, v in ev.items() if k not in ["source", "risk_level", "normalized_relation", "confidence", "import_batch", "d.name"]}
+                 if safe_ev:
+                     parts = [f"{k}: {v}" for k, v in safe_ev.items() if v]
+                     evidence_texts.append(f"- {', '.join(parts)}")
 
         evidence_str = "\n".join(evidence_texts)
-        
+
         return template.format(
             entity=entity_name,
             evidence_list=evidence_str,
-            disclaimer=self.disclaimer
+            disclaimer=current_disclaimer
         )
 
     async def generate_llm_answer(self, question: str, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
         """
         Generates an answer using an LLM via the OpenAI compatible API.
         """
+        is_high_risk = self._check_high_risk(evidence)
+        current_disclaimer = self.high_risk_disclaimer if is_high_risk else self.disclaimer
+
         if not evidence:
-            return f"抱歉，关于“{entity_name}”的相关信息，当前知识库中暂无足够证据。{self.disclaimer}"
-            
+            return f"抱歉，关于“{entity_name}”的相关信息，当前知识库中暂无足够证据。{current_disclaimer}"
+
         evidence_texts = []
         for ev in evidence:
             if "predicate" in ev:
                 rel_map = {
                     "COMMON_DRUG": "常用药物", "RECOMMEND_DRUG": "推荐药物",
-                    "HAS_SYMPTOM": "症状", "DO_EAT": "适宜食用", "RECOMMEND_EAT": "推荐食谱"
+                    "HAS_SYMPTOM": "症状", "DO_EAT": "适宜食用", "RECOMMEND_EAT": "推荐食谱",
+                    "HAS_DOSAGE": "用法用量", "HAS_CONTRAINDICATION": "禁忌", "HAS_INTERACTION": "相互作用",
+                    "HAS_ADVERSE_REACTION": "不良反应", "HAS_PRECAUTION": "注意事项"
                 }
-                rel_text = rel_map.get(ev['predicate'], "相关")
-                evidence_texts.append(f"- {rel_text}: {ev['object']}")
+                rel_text = rel_map.get(ev['predicate'], ev['predicate'])
+                evidence_texts.append(f"- [{ev.get('source', 'KG')}] {rel_text}: {ev['object']}")
             elif "object" in ev:
-                evidence_texts.append(f"- {ev['object']}")
+                evidence_texts.append(f"- [{ev.get('source', 'KG')}] {ev['object']}")
             elif isinstance(ev, dict) and "subject" not in ev and "object" not in ev:
                 # Wide table dictionary
                 parts = []
                 for k, v in ev.items():
-                    if v and k != "d.name":
+                    if v and k not in ["source", "risk_level", "normalized_relation", "confidence", "import_batch", "d.name"]:
                         parts.append(f"{k}: {v}")
-                evidence_texts.append(f"- {', '.join(parts)}")
+                if parts:
+                    evidence_texts.append(f"- [{ev.get('source', 'KG')}] {', '.join(parts)}")
             else:
                  evidence_texts.append(f"{ev}")
 
         evidence_str = "\n".join(evidence_texts)
-        
+
+        high_risk_prompt_addition = ""
+        if is_high_risk:
+            high_risk_prompt_addition = """
+【高风险警告】
+当前查询涉及药物剂量、用法、禁忌或复杂治疗方案等高风险信息。
+你在回答时必须非常谨慎：
+1. 明确指出“以下是用药说明的资料提取，不作为您的个体化处方”。
+2. 严禁使用命令式语气建议用户吃多少药。
+3. 必须强烈建议用户在使用前咨询职业医师或药师。
+"""
+
         prompt = f"""你是 BenCao-Graph，一个医疗知识科普助手。
 
 请严格基于下方“知识库证据”回答用户问题，不要编造证据之外的医学结论。
 如果知识库证据不足，请明确说明“当前知识库中没有足够信息”。
-
+{high_risk_prompt_addition}
 【输出结构要求】
 请强制使用以下结构输出回答（如某项证据缺失可略过该项）：
 1. 简短结论：一句话直接回答用户核心关切。
 2. 疾病分型/注意事项提示：指出该疾病是否包含多种亚型（如白血病包含急性/慢性等），或者对特殊人群（老人/儿童）的注意事项。
 3. 图谱核心证据：总结本库中记录的疾病预后、治疗方式、周期、治愈率等核心信息。
 4. 就医建议：推荐挂号科室或必需的辅助检查项目。
-5. 免责声明：必须包含“以上内容仅供健康科普参考，不能替代专业医疗建议。”
+5. 免责声明：必须包含“{current_disclaimer}”
 
 安全要求：
 1. 你不能替代医生诊断。
@@ -146,8 +175,8 @@ class AnswerGenerator:
             )
             
             ans = response.choices[0].message.content
-            if self.disclaimer not in ans:
-                ans += f"\n\n{self.disclaimer}"
+            if current_disclaimer not in ans:
+                ans += f"\n\n{current_disclaimer}"
             return ans
             
         except Exception as e:

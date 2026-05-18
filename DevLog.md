@@ -910,136 +910,88 @@ You: 今天的科技新闻简报
 
 请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- 问题一：bencao-graph 的 /health 检测过于频繁
-- 问题二：对话中可以正确调用 vertex_ai；但是 /api/v1/llm/v1/chat/completions 报错如下：
+- 
 """
-INFO:LiteLLM:
-LiteLLM completion() model= gemini-3.1-pro-preview; provider = vertex_ai
+收到，这个修正很关键：**剂量、具体用法、复杂治疗路径不应该丢弃，应该导入，但要做“默认不召回、按需显式召回、强安全回答”的检索策略。**
 
-Give Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new
-LiteLLM.Info: If you need to debug this error, use `litellm._turn_on_debug()'.
+我整合后的判断是：
 
-2026-05-17 16:05:04 | ERROR    | nanomate.api | [LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
-  "error": {
-    "code": 403,
-    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
-    "status": "PERMISSION_DENIED",
-    "details": [
-      {
-        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-        "reason": "BILLING_DISABLED",
-        "domain": "googleapis.com",
-        "metadata": {
-          "service": "aiplatform.googleapis.com",
-          "containerInfo": "gen-lang-client-0889712773",
-          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
-          "consumer": "projects/gen-lang-client-0889712773"
-        }
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
-        "locale": "en-US",
-        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.Help",
-        "links": [
-          {
-            "description": "Google developers console billing",
-            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
-          }
-        ]
-      }
-    ]
-  }
-}
+**核心建议**
+当前场景下，**建议引入 CMeKG，但不要直接把 CMeKG 全量扁平合并进现有主图谱**。最佳路径是：
 
-2026-05-17 16:05:04 | ERROR    | nanomate.api | [LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
-  "error": {
-    "code": 403,
-    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
-    "status": "PERMISSION_DENIED",
-    "details": [
-      {
-        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-        "reason": "BILLING_DISABLED",
-        "domain": "googleapis.com",
-        "metadata": {
-          "service": "aiplatform.googleapis.com",
-          "containerInfo": "gen-lang-client-0889712773",
-          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
-          "consumer": "projects/gen-lang-client-0889712773"
-        }
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
-        "locale": "en-US",
-        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.Help",
-        "links": [
-          {
-            "description": "Google developers console billing",
-            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
-          }
-        ]
-      }
-    ]
-  }
-}
+**全量可入库，线上分层使用。**
 
-ERROR:nanomate.api:[LLM Proxy] Error calling provider: litellm.BadRequestError: Vertex_aiException BadRequestError - {
-  "error": {
-    "code": 403,
-    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",
-    "status": "PERMISSION_DENIED",
-    "details": [
-      {
-        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-        "reason": "BILLING_DISABLED",
-        "domain": "googleapis.com",
-        "metadata": {
-          "service": "aiplatform.googleapis.com",
-          "containerInfo": "gen-lang-client-0889712773",
-          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",
-          "consumer": "projects/gen-lang-client-0889712773"
-        }
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
-        "locale": "en-US",
-        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.Help",
-        "links": [
-          {
-            "description": "Google developers console billing",
-            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"
-          }
-        ]
-      }
-    ]
-  }
-}
+也就是：
+- 数据层可以完整保留 CMeKG 的疾病、症状、检查、药物、剂量、用法、禁忌、复杂治疗路径等知识。
+- 检索层默认只召回低风险科普关系，如疾病-症状、疾病-检查、疾病-科室、疾病-病因、疾病-并发症、疾病-治疗方式。
+- 只有用户明确问“某药怎么用”“剂量是多少”“有什么禁忌”“能不能和某药一起吃”时，才召回高风险关系。
+- 生成层必须把这类内容标记为“资料证据”，不能转成个体化处方建议。
 
-2026-05-17 16:05:04 | INFO     | nanomate | [HTTP] POST /api/v1/llm/v1/chat/completions - 500 (435.89ms)
-INFO:nanomate:[HTTP] POST /api/v1/llm/v1/chat/completions - 500 (435.89ms)
-2026-05-17 16:05:04.617 | ERROR    | app.pipeline.qa_pipeline:generate_llm_answer:141 - LLM generation failed: Error code: 500 - {'detail': 'litellm.BadRequestError: Vertex_aiException BadRequestError - {\n  "error": {\n    "code": 403,\n    "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry.",\n    "status": "PERMISSION_DENIED",\n    "details": [\n      {\n        "@type": "type.googleapis.com/google.rpc.ErrorInfo",\n        "reason": "BILLING_DISABLED",\n        "domain": "googleapis.com",\n        "metadata": {\n          "service": "aiplatform.googleapis.com",\n          "containerInfo": "gen-lang-client-0889712773",\n          "consoleUrl": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773",\n          "consumer": "projects/gen-lang-client-0889712773"\n        }\n      },\n      {\n        "@type": "type.googleapis.com/google.rpc.LocalizedMessage",\n        "locale": "en-US",\n        "message": "This API method requires billing to be enabled. Please enable billing on project #gen-lang-client-0889712773 by visiting https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773 then retry. If you enabled billing for this project recently, wait a few minutes for the action to propagate to our systems and retry."\n      },\n      {\n        "@type": "type.googleapis.com/google.rpc.Help",\n        "links": [\n          {\n            "description": "Google developers console billing",\n            "url": "https://console.developers.google.com/billing/enable?project=gen-lang-client-0889712773"\n          }\n        ]\n      }\n    ]\n  }\n}\n'}. Falling back to template.
-INFO:     127.0.0.1:53121 - "POST /api/v1/chat HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53121 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53155 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53155 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53172 - "GET /health HTTP/1.1" 200 OK
-2026-05-17 16:05:37.770 Python[3658:30056] _TIPropertyValueIsValid called with 11 on nil context!
-2026-05-17 16:05:37.770 Python[3658:30056] imkxpc_setApplicationProperty:value:reply: called with incorrect property value 11, bailing.
-2026-05-17 16:05:37.770 Python[3658:30056] _TIPropertyValueIsValid called with 12 on nil context!
-2026-05-17 16:05:37.770 Python[3658:30056] imkxpc_setApplicationProperty:value:reply: called with incorrect property value 12, bailing.
-INFO:     127.0.0.1:53180 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:53181 - "GET /health HTTP/1.1" 200 OK
+这样既避免以后二次处理 CMeKG，也不破坏当前项目“轻量、可解释、证据约束”的红线。
+
+**为什么值得导入**
+CMeKG 的价值很明显：它基于大规模中文医学文本，并参考 ICD、SNOMED、MeSH 等标准，实体和关系覆盖疾病、药物、症状、检查等医疗核心场景；公开资料也显示它有百万级概念关系规模，能显著补足当前 `medical.json` 知识密度不足、字段为空、关系粗糙的问题。citeturn1search3turn2search2
+
+但风险也很明确：当前实体识别依赖 `RapidFuzz` 全量词典匹配，面对 CMeKG 级别实体量会冲击内存和响应速度；当前 Schema 和 Query Planner 也偏扁平，不能直接承载 CMeKG 的复杂本体关系。
+
+**最佳实践**
+我建议采用四层设计：
+
+1. **CMeKG Sidecar 图谱**
+   CMeKG 独立导入为 sidecar 数据源，或在 Kùzu 中通过 `source/import_batch` 做命名空间隔离。不要一开始污染现有主图谱。
+
+2. **全量导入，关系分级**
+   关系按风险分层：
+   - `public_basic`：症状、检查、科室、病因、并发症、预防。
+   - `clinical_context`：治疗方式、药物适应症、鉴别诊断、分型。
+   - `high_risk`：剂量、用法、疗程、复杂治疗路径、药物相互作用、禁忌。
+
+3. **默认召回白名单**
+   普通问题默认只召回 `public_basic + clinical_context`。  
+   `high_risk` 只有在意图明确时召回，比如：
+   - “阿司匹林怎么吃”
+   - “某药剂量是多少”
+   - “这个药有什么禁忌”
+   - “两个药能不能一起用”
+
+4. **NLU 必须先升级**
+   引入 CMeKG 前，应先把实体识别从单纯 RapidFuzz 全量扫描升级为：
+   - SQLite FTS / Trie / FlashText 做候选召回
+   - RapidFuzz 只对 Top-K 候选做局部模糊匹配
+   - 别名、标准名、实体类型统一归一化
+
+**拟更新到 `docs/0_TASKLIST.md` 的 TODO**
+确认后我会追加这个 Phase：
+
+```md
+### Phase 11: CMeKG 可控引入与多源图谱增强
+
+- [ ] **Task 11.1: CMeKG 数据来源与授权确认**
+  - AC: 明确 CMeKG 数据获取方式、使用范围、再分发限制和引用要求；授权不清晰时不得写入默认仓库产物。
+
+- [ ] **Task 11.2: CMeKG Schema 探查与关系分级设计**
+  - AC: 输出关系映射与风险分级方案，区分 public_basic、clinical_context、high_risk 三类关系。
+
+- [ ] **Task 11.3: 多源 Provenance 机制设计**
+  - AC: evidence 返回中支持 source、source_relation、normalized_relation、confidence、risk_level、import_batch。
+
+- [ ] **Task 11.4: NLU 实体识别引擎升级**
+  - AC: 使用 SQLite FTS / Trie / FlashText 做候选召回，RapidFuzz 仅用于 Top-K 精排；支持 10 万级实体词典后仍保持低内存和快速响应。
+
+- [ ] **Task 11.5: CMeKG Sidecar 全量导入原型**
+  - AC: 支持完整导入 CMeKG 核心实体和关系，包括剂量、用法、禁忌、复杂治疗路径，但与主图谱隔离。
+
+- [ ] **Task 11.6: 关系映射与默认召回白名单**
+  - AC: 普通问答默认不召回 high_risk 关系；只有命中明确药品用法、剂量、禁忌、相互作用等意图时才召回。
+
+- [ ] **Task 11.7: 高风险医疗回答安全模板**
+  - AC: 涉及剂量、用法、治疗路径时，答案必须说明“仅为资料证据，不构成个体化用药或治疗建议”，并提示咨询医生/药师。
+
+- [ ] **Task 11.8: CMeKG 增强问答评测集**
+  - AC: 建立 30-50 个样例，对比原图谱、CMeKG 增强、文档 RAG fallback 的证据命中率、答案完整度和安全性。
+```
+
+我的建议执行顺序是：**先更新 TODO 和设计文档，再做 NLU 升级，最后做 CMeKG Sidecar 导入原型**。这样路走得稳，后面不会被实体规模和医疗安全策略反噬。
 
 """
 
@@ -1052,12 +1004,18 @@ INFO:     127.0.0.1:53181 - "GET /health HTTP/1.1" 200 OK
 
 
 
-请仔细阅读 NanoMate/docs/ 和 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+请仔细阅读 bencao-graph/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
 # 分析下面问题：
-- NanoMate master分支的 Phase86及之后的修改，是否可以同步到win分支？如果可以，麻烦先分析一下改动内容和影响范围，确认没有问题后再进行同步并注意自驱验证
+- 当前场景下是否导入  CMeKG (Chinese Medical Knowledge Graph) 的知识图谱，你的建议和分析？
+  - CMeKG (Chinese Medical Knowledge Graph)
+    由人机结合构建的中文医学知识图谱，基于大规模医学文本，参考 ICD、SNOMED、MeSH 等标准。包含疾病、药物、症状、检查等实体及丰富关系（三元组超百万）。有工具包支持实体识别、关系抽取等。
+    官网/数据集：cmekg.pcl.ac.cn；GitHub 相关：king-yyf/CMeKG_tools。
 
 ## 注意
 - 如果你有不确定的问题，可以提问
 - 禁止直接开始编码，先输出，等我确认后再开始
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 docs/0_TASKLIST.md ，再开始执行
+
+
+把 开源医疗知识图谱 的选用方案分析 追加到 bencao-graph/docs/6_CMEKG_INTEGRATION.md 末尾

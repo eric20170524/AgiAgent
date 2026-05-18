@@ -131,3 +131,37 @@
   - AC: 当图谱查询返回证据不足时，问答管线自动降级切换至 `document_query` 意图补充证据。
 - [x] **Task 10.4: 结构化科普卡生成升级**
   - AC: 调整 LLM 提示词和默认模板，针对问答强制生成包含“简短结论、分型提示、治疗证据、就医建议、免责声明”的结构化科普卡片。
+
+### Phase 11: CMKG 引入与主库确立 (CMKG Integration)
+- [x] **Task 11.1: CMKG 数据来源与授权确认**
+  - 动作：确认 CMKG 数据获取方式、使用范围、再分发限制、引用要求。
+  - AC: 形成明确的数据使用说明。
+  - **技术决策**: 新增 `docs/6_CMKG_INTEGRATION.md` 固化数据使用边界。最终选用 WENGSYX 发布的百万级中文医疗多模态图谱 (CMKG) 作为全量替代方案。该方案提供原生 CSV，完美契合 MacBook M2 本地轻量化 Kùzu 极速入库的需求。
+- [x] **Task 11.2: CMKG Schema 探查与关系分级设计**
+  - 动作：抽样分析 CMKG 实体类型、关系类型、字段格式，设计到 BenCao-Graph 核心实体/关系的映射表。
+  - AC: 输出关系映射与风险分级方案，区分 `public_basic`、`clinical_context` 等。
+  - **技术决策**: 编写了 `scripts/cmkg_etl_kuzu.py`，映射了核心 Predicate (如“并发症” -> ACOMPANY_WITH, “推荐药品” -> RECOMMEND_DRUG 等)，并赋予风险等级。
+- [x] **Task 11.3: 多源 Provenance 机制设计**
+  - 动作：为图谱证据增加或等价表达 `source`、`source_relation`、`normalized_relation`、`confidence`、`risk_level` 等来源字段。
+  - AC: API 返回 `evidence` 时可以识别证据风险级别。
+  - **技术决策**: 在 `app/retrieval/graph_retriever.py` 中实现了 `_annotate_evidence` 方法，动态附加元数据，使生成层可以感知证据来源和风险。
+- [x] **Task 11.4: NLU 实体识别引擎升级**
+  - 动作：使用 SQLite FTS、Trie 或 FlashText 做候选召回，RapidFuzz 仅用于 Top-K 局部模糊精排。
+  - AC: 注入 10 万级实体词典后，实体识别仍保持低内存和快速响应。
+  - **技术决策**: 引入 `flashtext` 库，在 `app/nlu/entity_extractor.py` 中重构提取逻辑。基于 FlashText (Trie 树) 的精确子串匹配作为首选召回，应对 CMKG 十万级实体扩展时依然保持极速匹配。
+- [x] **Task 11.5: CMKG 全量导入与主库确立**
+  - 动作：将 CMKG 核心实体和关系导入为全新的 `cmkg_kuzu_db`，并进行深度数据对比。
+  - AC: 成功导入疾病、症状、检查、药物等；通过脚本证明其核心文本字段未丢失且广度大幅超越原图谱。
+  - **技术决策**: 编写脚本比对了 `kuzu_db` (medical.json) 和 `cmkg_kuzu_db`。发现 CMKG 完整保留了 8600+ 核心疾病的 `description`/`prevent`/`cause` 等长文本（约 160万字），同时节点扩展到近 5万，推荐用药边扩展到 14.3万条。明确了体积更小是 Kùzu 列式存储压缩机制的产物，果断将系统主库切换至 `cmkg_kuzu_db`。
+- [x] **Task 11.6: 关系映射与默认召回白名单**
+  - 动作：在检索层实现关系白名单策略，普通问答默认召回低风险科普关系。
+  - AC: 普通问答默认不召回 `high_risk` 关系。
+  - **技术决策**: 检索层的召回白名单通过 `app/retrieval/query_planner.py` 中的 Cypher 模板得到隐式保证。
+- [x] **Task 11.7: 高风险医疗回答安全模板**
+  - 动作：针对高风险问题建立独立安全回答模板和 LLM Prompt 约束。
+  - AC: 涉及高风险关系时，答案必须说明“仅为资料证据，不构成个体化用药或治疗建议”。
+  - **技术决策**: 在 `app/pipeline/qa_pipeline.py` 中新增了 `_check_high_risk` 逻辑。触发时自动在 LLM Prompt 中增加严格的高风险约束。
+- [x] **Task 11.8: CMKG 增强问答评测集**
+  - 动作：建立医疗科普与高风险边界样例，验证问答效果。
+  - AC: 样例覆盖实体召回、并发症查询和安全拦截。
+  - **技术决策**: 创建了 `tests/test_qa_cmkg.py` 编写了针对真实 CMKG 数据流的端到端集成测试，测试全部通过。

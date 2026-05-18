@@ -124,7 +124,8 @@ class QueryPlanner:
 
         return {
             "cypher": template_info["cypher"],
-            "params": {"name": target_entity["name"], "limit": limit}
+            "params": {"name": target_entity["name"], "limit": limit},
+            "intent": intent_name
         }
 
 planner = QueryPlanner()

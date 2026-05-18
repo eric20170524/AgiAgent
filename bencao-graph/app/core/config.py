@@ -7,7 +7,8 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = Field(default=18010, alias="PORT")
 
-    kuzu_db_path: str = "./data/kuzu_db"
+    kuzu_db_path: str = "./data/cmkg_kuzu_db"
+    legacy_kuzu_db_path: str = "./data/kuzu_db"
 
     entity_index_path: str = "./data/processed/entity_aliases.jsonl"
     intent_template_path: str = "./data/intent/intent_templates.json"
