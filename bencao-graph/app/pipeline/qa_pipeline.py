@@ -221,7 +221,8 @@ class QAPipeline:
         intent = self.classifier.classify(question, extracted_entities=entities)
         
         nlu_result = {"entities": entities, "intent": intent}
-        logger.debug(f"NLU Result: {nlu_result}")
+        logger.info(f"NLU Match -> Intent: {intent.get('name')} (conf: {intent.get('confidence', 0):.2f}) | Entities: {[e.get('name') for e in entities]}")
+
 
         # 2. Planning & Retrieval
         plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items)

@@ -1,6 +1,9 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List
+import time
+from loguru import logger
+
 from app.pipeline.qa_pipeline import pipeline
 from app.api.v1 import docs_management
 
@@ -25,6 +28,8 @@ async def chat(request: ChatRequest):
     """
     Main endpoint for Q&A. Takes a natural language question and returns an answer based on the medical knowledge graph.
     """
+    start_time = time.time()
+    logger.info(f"Received question: '{request.question}' | mode: {request.mode}")
     try:
         result = await pipeline.run(request.question, mode=request.mode)
         
@@ -35,8 +40,14 @@ async def chat(request: ChatRequest):
             "mode": result.get("mode", "template"),
             "disclaimer": "以上内容仅供健康科普参考，不能替代专业医疗建议。"
         }
+        
+        latency = (time.time() - start_time) * 1000
+        logger.info(f"Query processed successfully in {latency:.2f}ms | intent: {result.get('nlu', {}).get('intent', {}).get('name')}")
+        
         return response
     except Exception as e:
+        latency = (time.time() - start_time) * 1000
+        logger.error(f"Error processing query after {latency:.2f}ms: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
 
 @router.get("/entities/search")

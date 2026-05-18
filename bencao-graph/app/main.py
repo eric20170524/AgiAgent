@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
+import os
 import sys
 import logging
 from contextlib import asynccontextmanager
@@ -17,7 +18,21 @@ logging.getLogger("uvicorn.access").addFilter(EndpointFilter())
 
 # Configure loguru to intercept standard logging
 logger.remove()
-logger.add(sys.stderr, level=settings.log_level)
+log_format = "{time:YYYY-MM-DD HH:mm:ss} - {name} - {level} - {message}"
+logger.add(sys.stderr, level=settings.log_level, format=log_format)
+
+# Add file logger for NanoMate ecosystem
+log_dir = os.path.expanduser("~/.nanobot/logs")
+os.makedirs(log_dir, exist_ok=True)
+log_file = os.path.join(log_dir, "bencao_graph.log")
+logger.add(
+    log_file, 
+    level=settings.log_level, 
+    format=log_format, 
+    rotation="10 MB", 
+    retention="7 days", 
+    encoding="utf-8"
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

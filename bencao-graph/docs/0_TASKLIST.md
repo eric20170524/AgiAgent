@@ -165,3 +165,11 @@
   - 动作：建立医疗科普与高风险边界样例，验证问答效果。
   - AC: 样例覆盖实体召回、并发症查询和安全拦截。
   - **技术决策**: 创建了 `tests/test_qa_cmkg.py` 编写了针对真实 CMKG 数据流的端到端集成测试，测试全部通过。
+
+### Phase 12: 日志与可观测性 (Observability)
+- [x] **Task 12.1: 配置全局文件日志**
+  - 动作：修改 `app/main.py`，配置 Loguru 输出日志到 `~/.nanobot/logs/bencao_graph.log`。
+  - AC: 系统日志能按 `时间 - 模块名 - 级别 - 消息` 格式自动写入文件，强制使用 `UTF-8` 编码，支持 10MB 轮转与 7 天保留。
+- [x] **Task 12.2: 补充关键节点的耗时与请求日志跟踪**
+  - 动作：在 `/api/v1/endpoints.py` 添加请求耗时拦截，并在 `app/pipeline/qa_pipeline.py` 补充 NLU 的关键输出日志。
+  - AC: 能够在日志中清晰追踪到单次查询的总耗时（Latency），以及 NLU 匹配的意图与置信度。
