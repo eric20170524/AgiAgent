@@ -6,7 +6,7 @@ from app.core.config import settings
 class GraphRetriever:
     def __init__(self, db_path: str = settings.kuzu_db_path, legacy_db_path: str = settings.legacy_kuzu_db_path):
         logger.info(f"GraphRetriever connecting to Primary Kùzu at {db_path}")
-        self.db = kuzu.Database(db_path)
+        self.db = kuzu.Database(db_path, read_only=True)
         self.conn = kuzu.Connection(self.db)
         
         self.legacy_conn = None
@@ -14,7 +14,7 @@ class GraphRetriever:
             from pathlib import Path
             if Path(legacy_db_path).exists():
                 logger.info(f"Connecting to Legacy Kùzu at {legacy_db_path} as fallback")
-                self.legacy_db = kuzu.Database(legacy_db_path)
+                self.legacy_db = kuzu.Database(legacy_db_path, read_only=True)
                 self.legacy_conn = kuzu.Connection(self.legacy_db)
         except Exception as e:
             logger.warning(f"Could not connect to legacy DB, fallback disabled: {e}")
