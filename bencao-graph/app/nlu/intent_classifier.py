@@ -46,7 +46,7 @@ class IntentClassifier:
             
         logger.info(f"Loading SentenceTransformer model: {settings.embedding_model}")
         try:
-            self.model = SentenceTransformer(settings.embedding_model)
+            self.model = SentenceTransformer(settings.embedding_model, local_files_only=True)
             logger.info("Computing embeddings for templates...")
             # We encode the templates once and keep them in memory
             self.template_embeddings = self.model.encode(self.templates, convert_to_tensor=True)
@@ -62,6 +62,36 @@ class IntentClassifier:
         """
         if not self.templates:
             return {"name": "unknown", "confidence": 0.0}
+            
+        # Rule-based fallback for common intents before attempting embeddings
+        # This prevents unnecessary model loading and works without embeddings
+        rules = {
+            "吃什么药": "disease_drug",
+            "用什么药": "disease_drug",
+            "药": "disease_drug",
+            "症状": "disease_symptom",
+            "表现": "disease_symptom",
+            "挂什么科": "disease_department",
+            "科室": "disease_department",
+            "怎么治": "disease_cureway",
+            "治疗": "disease_cureway",
+            "检查": "disease_check",
+            "并发症": "disease_acompany"
+        }
+        
+        clean_text = text
+        if extracted_entities:
+            for ent in extracted_entities:
+                clean_text = clean_text.replace(ent["name"], "")
+                
+        for keyword, intent_name in rules.items():
+            if keyword in clean_text:
+                return {"name": intent_name, "confidence": 0.9}
+
+        # If no entities were extracted and rules didn't match, it's likely not a valid graph query
+        # Return unknown to prevent triggering embedding model loading for chat/meta queries
+        if not extracted_entities:
+             return {"name": "unknown", "confidence": 0.0}
 
         if settings.enable_embedding and self.model is None:
             # Lazy load
@@ -70,13 +100,6 @@ class IntentClassifier:
         if self.model is None or self.template_embeddings is None:
             logger.warning("Model not available, falling back to unknown intent.")
             return {"name": "unknown", "confidence": 0.0}
-
-        # Preprocessing: Remove extracted entity names from the query
-        # Example: "感冒吃什么药" -> "吃什么药" (focuses purely on the intent pattern)
-        clean_text = text
-        if extracted_entities:
-            for ent in extracted_entities:
-                clean_text = clean_text.replace(ent["name"], "")
 
         # Encode query
         query_embedding = self.model.encode(clean_text, convert_to_tensor=True)

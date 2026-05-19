@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     intent_template_path: str = "./data/intent/intent_templates.json"
     intent_embedding_path: str = "./data/intent/intent_embeddings.npy"
 
-    enable_embedding: bool = True
+    enable_embedding: bool = False
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
     embedding_lazy_load: bool = True
     embedding_backend: str = "sentence-transformers"

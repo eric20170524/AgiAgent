@@ -174,13 +174,18 @@
   - 动作：在 `/api/v1/endpoints.py` 添加请求耗时拦截，并在 `app/pipeline/qa_pipeline.py` 补充 NLU 的关键输出日志。
   - AC: 能够在日志中清晰追踪到单次查询的总耗时（Latency），以及 NLU 匹配的意图与置信度。
 
-### Phase 8: RAG 上下文与会话管理 (Context & Session Management)
-- [x] **Task 8.1:** 前端上下文透传与会话重置 (UI / KnowledgeBaseChat)
-  - 动作：在输入框旁增加“新会话”按钮。点击时清空客户端状态中的 `messages` 数组。
-  - AC：发送请求时，截取当前 `messages` 数组最后的 5~6 条（只包含 user/assistant 内容，不包含庞大的图谱证据数据）作为 `history` 参数，随 `question` 一起 POST 给后端。
-- [x] **Task 8.2:** 后端无状态接口兼容 (Backend / API)
-  - 动作：修改 `ChatRequest` 模型，增加可选的 `history: List[Dict] = []` 字段，抛弃任何内部数据库状态存储方案。
-  - AC：API 能够接收携带历史记录的 JSON 请求且不出错。
-- [x] **Task 8.3:** 意图重写机制 (Backend / Pipeline)
-  - 动作：在 `qa_pipeline.py` 前置链路中拦截。如果存在历史对话，并且配置启用了大模型（`mode`为 auto 或 llm），则使用 LLM Prompt 根据 `history` 将当前的用户输入进行指代消解和完整性重写（Query Rewriting）。
-  - AC：在多轮对话中（例如上文提到“百日咳”，本轮问“它怎么治疗？”），重写模块能准确输出“百日咳怎么治疗？”并送入图谱进行抽取，返回准确结果。
+### Phase 8: RAG 上下文与会话管理 (Context & Session Management) - 【架构重构 (Architectural Refactoring) 待执行】
+> **⚠️ 架构红线更新:** 经过架构审查，`bencao-graph` 作为一个底层知识图谱查询工具，严禁在其内部管理会话上下文或调用 LLM 进行 Query Rewriting。这些职责（Context Management / LLM generation）必须上浮至 NanoMate (Agent) 层级。
+
+- [x] **Task 8.1: 移除后端上下文重写机制 (Remove `context_manager.py`)**
+  - 动作：删除 `bencao-graph/app/pipeline/context_manager.py`。
+  - AC：`bencao-graph` 完全不再依赖历史对话来进行问题重写（Query Rewriting）。
+  - **技术决策**: 已删除 `context_manager.py`。
+- [x] **Task 8.2: 精简 API 层与 Pipeline (Enforce Stateless API)**
+  - 动作：从 `ChatRequest` 和 `QAPipeline.run()` 中移除 `history` 参数。
+  - AC：API 层完全是无状态的（Stateless），只接受明确的 `question` 输入。
+  - **技术决策**: 在 `endpoints.py` 中移除了 `Message` model，去掉了 `ChatRequest.history`；在 `qa_pipeline.py` 中移除了相关逻辑，确保每次查询独立处理。
+- [x] **Task 8.3: 迁移答案生成层 (Optional / Future)**
+  - 动作：将 LLM 包装答案的逻辑 (`AnswerGenerator` 的大模型润色部分) 逐步剥离，让 API 倾向于仅返回 JSON 格式的知识图谱 `evidence` 列表。
+  - AC：NanoMate 作为顶层大脑，直接消费纯净的图谱 JSON 数据。
+  - **技术决策**: 已从 `qa_pipeline.py` 中删除 `generate_llm_answer` 和大模型相关的依赖逻辑。`bencao-graph` 现在作为纯无状态查询引擎，仅返回图谱 JSON 及 fallback 模板。

@@ -10,22 +10,19 @@ from app.api.v1 import docs_management
 router = APIRouter()
 router.include_router(docs_management.router, prefix="/docs", tags=["Knowledge Base"])
 
-class Message(BaseModel):
-    role: str = Field(..., description="Message role, either 'user' or 'assistant'")
-    content: str = Field(..., description="Message content")
-
 class ChatRequest(BaseModel):
     question: str = Field(..., description="The user's medical question.")
-    history: List[Message] = Field(default_factory=list, description="Optional conversation history for context.")
     mode: str = Field("auto", description="Generation mode: template, llm, auto.")
     top_k: int = Field(10, description="Max evidence items to retrieve.")
     return_evidence: bool = Field(True, description="Whether to include raw graph evidence in response.")
 
 class ChatResponse(BaseModel):
-    answer: str
-    nlu: Dict[str, Any]
-    evidence: List[Dict[str, Any]]
-    mode: str
+    template_answer: str = ""
+    nlu: Dict[str, Any] = Field(default_factory=dict)
+    plan: Dict[str, Any] = Field(default_factory=dict)
+    evidence: List[Dict[str, Any]] = Field(default_factory=list)
+    risk_level: str = "low_risk"
+    mode: str = "template"
     disclaimer: str = "以上内容仅供健康科普参考，不能替代专业医疗建议。"
 
 @router.post("/chat", response_model=ChatResponse)
@@ -36,23 +33,24 @@ async def chat(request: ChatRequest):
     start_time = time.time()
     logger.info(f"Received question: '{request.question}' | mode: {request.mode}")
     try:
-        history_dicts = [{"role": msg.role, "content": msg.content} for msg in request.history]
-        result = await pipeline.run(request.question, mode=request.mode, history=history_dicts)
-        
+        result = await pipeline.run(request.question, mode=request.mode)
+
         response = {
-            "answer": result["answer"],
+            "template_answer": result.get("template_answer", ""),
             "nlu": result.get("nlu", {}),
+            "plan": result.get("plan", {}),
             "evidence": result.get("evidence", []) if request.return_evidence else [],
+            "risk_level": result.get("risk_level", "low_risk"),
             "mode": result.get("mode", "template"),
             "disclaimer": "以上内容仅供健康科普参考，不能替代专业医疗建议。"
         }
-        
-        latency = (time.time() - start_time) * 1000
-        logger.info(f"Query processed successfully in {latency:.2f}ms | intent: {result.get('nlu', {}).get('intent', {}).get('name')}")
-        
+
+        elapsed_time = time.time() - start_time
+        logger.info(f"Answer generated in {elapsed_time:.3f}s. NLU Intent: {response['nlu'].get('intent', {}).get('name')}")
         return response
     except Exception as e:
-        latency = (time.time() - start_time) * 1000
+        logger.exception(f"Error processing query: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
         logger.error(f"Error processing query after {latency:.2f}ms: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
 
