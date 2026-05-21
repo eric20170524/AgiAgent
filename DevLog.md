@@ -983,4 +983,4 @@ terminal.write(new Uint8Array(buffer));
 
 把 开源医疗知识图谱 的选用方案分析 追加到 bencao-graph/docs/6_CMEKG_INTEGRATION.md 末尾
 
-- 核查 bencao-graph 的 `Phase 8: RAG 上下文与会话管理`  和 NanoMate 的 `新增：架构重构 - 上下文与状态收口` 的实现情况；现在问题是 知识库页面 进行对话不通
+- task.md 更新到 NanoMate/docs/0_TASKLIST.md 进行任务记录（中文），以便回顾
