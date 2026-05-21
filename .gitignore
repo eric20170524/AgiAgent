@@ -243,3 +243,4 @@ docker-compose.yml
 *.omg/
 *.venv/
 /docs/CM3KG.zip
+/docs/medical/CM3KG.zip
