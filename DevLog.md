@@ -984,3 +984,16 @@ terminal.write(new Uint8Array(buffer));
 把 开源医疗知识图谱 的选用方案分析 追加到 bencao-graph/docs/6_CMEKG_INTEGRATION.md 末尾
 
 - task.md 更新到 NanoMate/docs/0_TASKLIST.md 进行任务记录（中文），以便回顾
+
+---
+# 5.22
+请仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后我们开始开发。
+# 分析下面问题：
+- 对话 页面右侧边栏，文件树增加支持右键功能：
+  - 打开文件管理跳转到目录路径。或者打开终端切换到目录路径
+  - 我的目录是可以到指定目录下执行终端命令，比如：运行 npm run dev。你看看是否有更好的实现方案
+
+## 注意
+- 如果你有不确定的问题，可以提问
+
+任务完成后本次执行的 task.md 更新到 NanoMate/docs/0_TASKLIST.md 进行记录
