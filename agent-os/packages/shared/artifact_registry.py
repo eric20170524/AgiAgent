@@ -133,7 +133,12 @@ class ArtifactRegistry:
     def get_artifacts_for_task(self, task_id: str) -> List[Artifact]:
         """
         Retrieves all registered artifacts for a given task ID.
+        Supports both exact match and prefix (DAG ID) lookup.
         """
         self._load_registry()
-        task_entries = self.data.get(task_id, {})
-        return [Artifact(**val) for val in task_entries.values()]
+        artifacts = []
+        for key, entries in self.data.items():
+            if key == task_id or key.startswith(task_id + ":"):
+                for val in entries.values():
+                    artifacts.append(Artifact(**val))
+        return artifacts
