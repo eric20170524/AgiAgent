@@ -14,11 +14,12 @@ import redis
 # Set up paths to import packages
 backend_dir = os.path.dirname(os.path.abspath(__file__))
 agent_os_root = os.path.abspath(os.path.join(backend_dir, ".."))
-sys.path.insert(0, agent_os_root)
+if agent_os_root not in sys.path:
+    sys.path.insert(0, agent_os_root)
 
 base_dir = os.path.abspath(os.path.join(agent_os_root, "../NanoMate"))
-sys.path.insert(0, base_dir)
-sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+sys.path.append(base_dir)
+sys.path.append(os.path.join(base_dir, "nanobot_core"))
 
 from packages.shared.models import TaskDAG, DAGNode, DAGNodeStatus, WorkerTask, WorkerResult, TaskStatus, ArtifactType
 from packages.shared.orchestrator import Orchestrator

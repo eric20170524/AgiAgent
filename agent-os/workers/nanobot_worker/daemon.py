@@ -12,11 +12,12 @@ from typing import Optional, Dict, Any, List
 
 # Add agent-os root and base_dir/nanobot_core to sys.path for importing local packages
 agent_os_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-sys.path.insert(0, agent_os_root)
+if agent_os_root not in sys.path:
+    sys.path.insert(0, agent_os_root)
 
 base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../NanoMate"))
-sys.path.insert(0, base_dir)
-sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+sys.path.append(base_dir)
+sys.path.append(os.path.join(base_dir, "nanobot_core"))
 
 from packages.shared.models import WorkerTask, WorkerResult, TaskStatus, Artifact, ArtifactType
 from packages.shared.event_bus import EventBusManager
