@@ -580,7 +580,12 @@ export default function App() {
             )
           ) : (
             <div className="w-full h-full p-6">
-              <ArtifactExplorer taskId={selectedDagId || undefined} refreshTrigger={refreshTrigger} lang={lang} />
+              <ArtifactExplorer 
+                taskId={selectedDagId || undefined} 
+                refreshTrigger={refreshTrigger} 
+                lang={lang} 
+                dagNodes={selectedDag?.nodes}
+              />
             </div>
           )}
         </div>

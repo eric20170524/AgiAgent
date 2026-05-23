@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, GitCommit, FileCode, RefreshCw } from 'lucide-react';
+import { FileText, Download, GitCommit, FileCode, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface Artifact {
   id: string;
@@ -15,6 +15,15 @@ interface ArtifactExplorerProps {
   taskId?: string;
   refreshTrigger: number;
   lang?: 'zh' | 'en';
+  dagNodes?: {
+    [key: string]: {
+      status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+      task?: {
+        task_id: string;
+        goal: string;
+      };
+    };
+  };
 }
 
 const translations = {
@@ -34,13 +43,14 @@ const translations = {
   }
 };
 
-export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refreshTrigger, lang = 'zh' }) => {
+export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refreshTrigger, lang = 'zh', dagNodes }) => {
   const t = translations[lang];
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedArtifact, setSelectedArtifact] = useState<Artifact | null>(null);
   const [content, setContent] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     fetchArtifacts();
@@ -135,6 +145,78 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
     return path.split('/').pop() || path;
   };
 
+  // Group artifacts by task_id
+  const groupedArtifacts = React.useMemo(() => {
+    const groups: { [taskId: string]: Artifact[] } = {};
+    artifacts.forEach((art) => {
+      const tid = art.task_id || 'global';
+      if (!groups[tid]) {
+        groups[tid] = [];
+      }
+      groups[tid].push(art);
+    });
+    return groups;
+  }, [artifacts]);
+
+  // Keep track of collapsed/expanded groups
+  useEffect(() => {
+    if (artifacts.length > 0) {
+      setExpandedGroups(prev => {
+        const next = { ...prev };
+        artifacts.forEach(art => {
+          const tid = art.task_id || 'global';
+          if (next[tid] === undefined) {
+            next[tid] = true; // expanded by default
+          }
+        });
+        return next;
+      });
+    }
+  }, [artifacts]);
+
+  const toggleGroup = (tid: string) => {
+    setExpandedGroups(prev => ({
+      ...prev,
+      [tid]: !prev[tid]
+    }));
+  };
+
+  const getStatusDot = (status?: string) => {
+    switch (status) {
+      case 'SUCCESS':
+        return <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />;
+      case 'FAILED':
+        return <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(239,68,68,0.5)]" />;
+      case 'RUNNING':
+        return (
+          <span className="relative flex h-1.5 w-1.5">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-500"></span>
+          </span>
+        );
+      case 'CANCELLED':
+        return <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />;
+      default:
+        return <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />;
+    }
+  };
+
+  const formatTaskId = (tid: string) => {
+    if (tid === 'global') return lang === 'zh' ? '全局 / 其他' : 'Global / Other';
+    return tid.split(':').pop() || tid;
+  };
+
+  // Sort groups chronologically by the earliest created_at in each group
+  const sortedTaskIds = React.useMemo(() => {
+    return Object.keys(groupedArtifacts).sort((a, b) => {
+      if (a === 'global') return 1;
+      if (b === 'global') return -1;
+      const minA = Math.min(...groupedArtifacts[a].map(art => art.created_at || 0));
+      const minB = Math.min(...groupedArtifacts[b].map(art => art.created_at || 0));
+      return minA - minB;
+    });
+  }, [groupedArtifacts]);
+
   return (
     <div className="flex h-full bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
       {/* Sidebar List */}
@@ -148,29 +230,67 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 overflow-y-auto p-2 space-y-3">
           {artifacts.length === 0 ? (
             <div className="text-center py-8 text-xs text-slate-600 italic font-mono">
               {t.noArtifacts}
             </div>
           ) : (
-            artifacts.map((art) => (
-              <button
-                key={art.id}
-                onClick={() => setSelectedArtifact(art)}
-                className={`w-full text-left p-2.5 rounded-md flex items-start gap-2.5 transition border text-xs font-mono ${
-                  selectedArtifact?.id === art.id
-                    ? 'bg-slate-900 border-slate-700 text-slate-100 shadow-sm'
-                    : 'bg-transparent border-transparent text-slate-400 hover:bg-slate-900/40 hover:text-slate-300'
-                }`}
-              >
-                <div className="mt-0.5">{getArtifactIcon(art.type)}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold truncate text-[11px]">{getFileName(art.path)}</div>
-                  <div className="text-[9px] text-slate-500 truncate mt-0.5">{art.id.split('/').pop()}</div>
+            sortedTaskIds.map((tid) => {
+              const groupArts = groupedArtifacts[tid] || [];
+              const isExpanded = !!expandedGroups[tid];
+              const nodeStatus = dagNodes && dagNodes[tid] ? dagNodes[tid].status : undefined;
+
+              return (
+                <div key={tid} className="space-y-1">
+                  {/* Group Header */}
+                  <button
+                    onClick={() => toggleGroup(tid)}
+                    className="w-full flex items-center justify-between p-1.5 hover:bg-slate-900/60 rounded transition text-left font-mono text-[11px] text-slate-400 hover:text-slate-200 border border-transparent hover:border-slate-800/40"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isExpanded ? (
+                        <ChevronDown className="w-3 h-3 shrink-0 text-slate-500" />
+                      ) : (
+                        <ChevronRight className="w-3 h-3 shrink-0 text-slate-500" />
+                      )}
+                      {getStatusDot(nodeStatus)}
+                      <span className="font-bold truncate text-slate-300">
+                        {formatTaskId(tid)}
+                      </span>
+                    </div>
+                    <span className="text-[9px] text-slate-600 font-semibold px-1 bg-slate-900 rounded-sm">
+                      {groupArts.length}
+                    </span>
+                  </button>
+
+                  {/* Group Items */}
+                  {isExpanded && (
+                    <div className="pl-3.5 space-y-1 border-l border-slate-900/60 ml-2">
+                      {groupArts.map((art) => (
+                        <button
+                          key={art.id}
+                          onClick={() => setSelectedArtifact(art)}
+                          className={`w-full text-left p-2 rounded flex items-start gap-2 transition border text-xs font-mono ${
+                            selectedArtifact?.id === art.id
+                              ? 'bg-slate-900 border-slate-700/80 text-slate-100 shadow-sm'
+                              : 'bg-transparent border-transparent text-slate-400 hover:bg-slate-900/40 hover:text-slate-300'
+                          }`}
+                        >
+                          <div className="mt-0.5 shrink-0">{getArtifactIcon(art.type)}</div>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-semibold truncate text-[11px]">{getFileName(art.path)}</div>
+                            <div className="text-[8px] text-slate-500/80 truncate mt-0.5">
+                              {art.id.split('/').pop()}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </button>
-            ))
+              );
+            })
           )}
         </div>
       </div>
