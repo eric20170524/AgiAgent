@@ -95,6 +95,8 @@ class Orchestrator:
 
         logger.info(f"Planning DAG for goal: {goal}")
         response = await self.llm_provider.chat_with_retry(messages=messages, temperature=0.2)
+        if response.finish_reason == "error":
+            raise RuntimeError(f"DAG planning failed due to LLM error: {response.content}")
         content = response.content or ""
         
         try:
@@ -409,6 +411,8 @@ class Orchestrator:
         logger.info(f"Querying OTAR healing strategy for {task.task_id}...")
         try:
             response = await self.llm_provider.chat_with_retry(messages=messages, temperature=0.2)
+            if response.finish_reason == "error":
+                raise RuntimeError(f"OTAR failed due to LLM error: {response.content}")
             return self._parse_json_response(response.content or "")
         except Exception as e:
             logger.error(f"Error querying OTAR model: {e}")
