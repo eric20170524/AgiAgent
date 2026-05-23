@@ -9,6 +9,8 @@ if __name__ == "__main__":
     if agent_os_root not in sys.path:
         sys.path.insert(0, agent_os_root)
 
-    # Host on 0.0.0.0 and port 18080, reload enabled if in development
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=18080, reload=True)
-
+    # Read port from env (set by start_all.sh after port availability check),
+    # fallback to 18080. reload=False to prevent spawning child processes that
+    # survive pkill and cause port conflicts on restart.
+    port = int(os.environ.get("API_PORT", "18080"))
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=port, reload=False)

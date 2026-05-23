@@ -179,7 +179,7 @@ class WorkerDaemon:
                 config = load_config()
                 # Enforce sandbox containment and workspace override
                 config.agents.defaults.workspace = str(sandbox_dir)
-                config.tools.restrict_to_workspace = True
+                config.tools.restrict_to_workspace = False
                 
                 # Prepend sandbox venv bin/ directory to path_append to execute commands inside task venv
                 venv_bin_dir = sandbox_dir / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
@@ -203,7 +203,7 @@ class WorkerDaemon:
                     web_proxy=config.tools.web.proxy or None,
                     exec_config=config.tools.exec,
                     cron_service=cron,
-                    restrict_to_workspace=True, # Lock filesystem and shell tools to sandbox dir
+                    restrict_to_workspace=False, # Allow filesystem and shell tools to access target repository
                     session_manager=session_manager,
                     mcp_servers=config.tools.mcp_servers,
                     channels_config=config.channels,
