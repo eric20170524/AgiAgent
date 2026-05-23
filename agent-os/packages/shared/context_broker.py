@@ -94,13 +94,24 @@ class ContextBroker:
             except Exception as e:
                 self.global_rules = f"Error loading global rules: {e}"
         else:
-            # Check default NanoMate docs rules
-            default_docs_rules = Path(base_dir) / "docs" / "5_AGENT_RULES.md"
-            if default_docs_rules.exists():
+            # Check default agent-os config rules first
+            shared_dir = Path(__file__).resolve().parent
+            agent_os_root = shared_dir.parent.parent
+            agent_os_config_rules = agent_os_root / "config" / "5_AGENT_RULES.md"
+            if agent_os_config_rules.exists():
                 try:
-                    self.global_rules = default_docs_rules.read_text(encoding="utf-8")
+                    self.global_rules = agent_os_config_rules.read_text(encoding="utf-8")
                 except Exception:
                     pass
+
+            if not self.global_rules:
+                # Check default NanoMate docs rules as fallback
+                default_docs_rules = Path(base_dir) / "docs" / "5_AGENT_RULES.md"
+                if default_docs_rules.exists():
+                    try:
+                        self.global_rules = default_docs_rules.read_text(encoding="utf-8")
+                    except Exception:
+                        pass
             
             if not self.global_rules:
                 # Fallback default rules
@@ -210,7 +221,12 @@ class ContextBroker:
                 context_parts.append(match["text"])
                 context_parts.append("")
         
-        # 3. Task Context details
+        # 3. Task Goal
+        context_parts.append("# === TASK GOAL ===")
+        context_parts.append(task_goal)
+        context_parts.append("")
+
+        # 4. Task Context details
         if context_refs and "files" in context_refs:
             context_parts.append("# === SPECIFIC TASK FILES ===")
             for f in context_refs["files"]:
