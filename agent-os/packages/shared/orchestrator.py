@@ -199,6 +199,9 @@ class Orchestrator:
             # 2. Check and consume results
             await self._poll_results(dag)
             
+            # 3. Poll for orchestrator-level HITL responses
+            await self._poll_hitl_responses_for_failures(dag)
+            
             await asyncio.sleep(poll_interval_s)
             
         success = all(node.status == DAGNodeStatus.SUCCESS for node in dag.nodes.values())
@@ -214,8 +217,8 @@ class Orchestrator:
         if all_terminal:
             return True
             
-        # Check if there are active running tasks or runnable tasks
-        has_running = any(node.status == DAGNodeStatus.RUNNING for node in dag.nodes.values())
+        # Check if there are active running/suspended tasks or runnable tasks
+        has_running = any(node.status in (DAGNodeStatus.RUNNING, DAGNodeStatus.SUSPENDED) for node in dag.nodes.values())
         has_runnable = len(self._get_runnable_nodes(dag)) > 0
         
         # If no tasks are running and none can be run, we are stuck (failed dependencies)
@@ -275,6 +278,13 @@ class Orchestrator:
                     if node.status == DAGNodeStatus.RUNNING:
                         # Process completion
                         if result.status == TaskStatus.SUCCESS:
+                            # Enforce artifact constraints
+                            if not result.artifacts:
+                                logger.warning(f"Task {node_id} succeeded but returned empty artifacts!")
+                            else:
+                                for art in result.artifacts:
+                                    if not art.id.startswith("artifact://"):
+                                        logger.warning(f"Task {node_id} returned invalid artifact ID format: {art.id}")
                             node.status = DAGNodeStatus.SUCCESS
                             node.result = result
                             logger.info(f"Task {node_id} completed successfully in {result.duration_ms:.1f}ms.")
@@ -346,12 +356,77 @@ class Orchestrator:
                     # Fallback to normal retry if compensate details are missing
                     node.status = DAGNodeStatus.PENDING
             else: # abort or invalid action
-                node.status = DAGNodeStatus.FAILED
-                self._propagate_cancellation(dag, node_id)
+                logger.warn(f"OTAR planned abort/invalid action for task {node_id}. Suspending task for human intervention.")
+                await self._suspend_task_for_hitl(dag, node_id, f"OTAR planned abort. Reason: {result.error}")
         else:
-            logger.error(f"Task {node_id} exceeded maximum retries. Aborting task and downstream dependencies.")
-            node.status = DAGNodeStatus.FAILED
-            self._propagate_cancellation(dag, node_id)
+            logger.error(f"Task {node_id} exceeded maximum retries. Suspending task for human intervention.")
+            await self._suspend_task_for_hitl(dag, node_id, f"Exceeded maximum retries ({self.max_retries}). Error: {result.error}")
+
+    async def _suspend_task_for_hitl(self, dag: TaskDAG, node_id: str, reason: str):
+        node = dag.nodes[node_id]
+        node.status = DAGNodeStatus.SUSPENDED
+        
+        # Publish request to Redis Stream 'agent-os:hitl_requests'
+        payload = {
+            "task_id": node_id,
+            "worker_id": "orchestrator",
+            "reason": reason,
+            "command": "OTAR_RETRY_WITH_FEEDBACK",
+            "timestamp": str(time.time())
+        }
+        try:
+            self.event_bus.client.xadd("agent-os:hitl_requests", payload)
+            logger.info(f"Published orchestrator HITL suspension request for task {node_id}: {reason}")
+        except Exception as e:
+            logger.error(f"Failed to publish orchestrator HITL request: {e}")
+
+    async def _poll_hitl_responses_for_failures(self, dag: TaskDAG):
+        """
+        Polls the 'agent-os:hitl_responses' stream for decisions on suspended tasks.
+        """
+        suspended_nodes = [node_id for node_id, node in dag.nodes.items() if node.status == DAGNodeStatus.SUSPENDED]
+        if not suspended_nodes:
+            return
+            
+        try:
+            responses = self.event_bus.client.xrange("agent-os:hitl_responses")
+            
+            decisions = {}
+            for msg_id, fields in responses:
+                tid = fields.get("task_id")
+                if tid in suspended_nodes:
+                    decisions[tid] = (msg_id, fields)
+                    
+            for node_id in suspended_nodes:
+                if node_id in decisions:
+                    msg_id, fields = decisions[node_id]
+                    decision = fields.get("decision", "").strip().lower()
+                    
+                    logger.info(f"Orchestrator received HITL response for suspended task {node_id}: decision='{decision}'")
+                    node = dag.nodes[node_id]
+                    
+                    if decision in ("reject", "abort"):
+                        node.status = DAGNodeStatus.FAILED
+                        logger.error(f"User rejected/aborted recovery for task {node_id}.")
+                        self._propagate_cancellation(dag, node_id)
+                    else:
+                        logger.info(f"User approved retry for task {node_id}. Resetting retry count and scheduling.")
+                        node.retry_count = 0
+                        original_goal = node.task.goal
+                        if "[HUMAN RECOVERY FEEDBACK]" in original_goal:
+                            parts = original_goal.split("[HUMAN RECOVERY FEEDBACK]")
+                            original_goal = parts[0].strip()
+                            
+                        user_feedback = decision if decision not in ("approve", "retry") else "Retry execution."
+                        node.task.goal = f"{original_goal}\n\n[HUMAN RECOVERY FEEDBACK]:\n{user_feedback}"
+                        node.status = DAGNodeStatus.PENDING
+                        
+                    try:
+                        self.event_bus.client.xdel("agent-os:hitl_responses", msg_id)
+                    except Exception as e:
+                        logger.error(f"Failed to delete response message: {e}")
+        except Exception as e:
+            logger.error(f"Error polling HITL responses in orchestrator: {e}")
 
     def _propagate_cancellation(self, dag: TaskDAG, failed_node_id: str):
         """

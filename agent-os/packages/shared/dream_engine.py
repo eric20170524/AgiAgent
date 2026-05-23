@@ -166,6 +166,43 @@ class DreamEngine:
             history_entry += "Rules Extracted:\n" + "\n".join(f"- {r}" for r in rules) + "\n"
             
         self.append_history(history_entry)
+
+        # Write knowledge_reflection.md log entry to workspace root docs directory
+        try:
+            workspace_root = os.path.abspath(os.path.join(base_dir, ".."))
+            reflection_dir = Path(workspace_root) / "docs"
+            reflection_dir.mkdir(parents=True, exist_ok=True)
+            reflection_file = reflection_dir / "knowledge_reflection.md"
+            
+            entry_parts = [
+                f"## Task Recovery & Execution Reflection: {task.task_id}",
+                f"- **Date**: {ts}",
+                f"- **Status**: {result.status.value}",
+                f"- **Goal**: {task.goal.strip()}",
+                f"- **Summary**: {summary}"
+            ]
+            if facts:
+                entry_parts.append("- **Facts Learned**:")
+                entry_parts.extend(f"  - {f}" for f in facts)
+            if rules:
+                entry_parts.append("- **Rules and Guidelines Enforced**:")
+                entry_parts.extend(f"  - {r}" for r in rules)
+            
+            entry_parts.append("\n---\n")
+            reflection_entry = "\n".join(entry_parts)
+            
+            existing_content = ""
+            if reflection_file.exists():
+                existing_content = reflection_file.read_text(encoding="utf-8")
+                
+            if not existing_content.strip():
+                existing_content = "# Agent OS - Knowledge Reflection Log\n\nThis document accumulates facts, lessons learned, and guidelines enforced during task executions across runs.\n\n"
+                
+            new_content = existing_content + reflection_entry + "\n"
+            reflection_file.write_text(new_content, encoding="utf-8")
+            logger.info(f"Successfully updated knowledge_reflection.md at {reflection_file}")
+        except Exception as e:
+            logger.error(f"Failed to write knowledge_reflection.md: {e}")
         
         return parsed
 

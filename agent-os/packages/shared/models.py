@@ -7,6 +7,7 @@ class TaskStatus(str, Enum):
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
+    SUSPENDED = "SUSPENDED"
 
 class ArtifactType(str, Enum):
     CODE_PATCH = "code_patch"
@@ -57,6 +58,7 @@ class DAGNodeStatus(str, Enum):
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
+    SUSPENDED = "SUSPENDED"
 
 
 class DAGNode(BaseModel):

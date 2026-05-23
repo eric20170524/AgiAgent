@@ -76,7 +76,7 @@ interface DAGNode {
     artifacts_out: string;
   };
   dependencies: string[];
-  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'SUSPENDED';
   result?: {
     task_id: string;
     worker_id: string;
@@ -97,12 +97,13 @@ interface TaskDAG {
 interface DAGSummary {
   dag_id: string;
   goal: string;
-  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'COMPLETED_WITH_WARNINGS';
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'COMPLETED_WITH_WARNINGS' | 'SUSPENDED';
   nodes_count: number;
   progress: {
     success: number;
     failed: number;
     running: number;
+    suspended?: number;
     pending: number;
   };
 }
@@ -218,6 +219,8 @@ export default function App() {
               strokeColor = '#ef4444'; // rose-500
             } else if (nodeData.status === 'RUNNING') {
               strokeColor = '#3b82f6'; // blue-500
+            } else if (nodeData.status === 'SUSPENDED') {
+              strokeColor = '#f59e0b'; // amber-500
             }
 
             rfEdges.push({
@@ -362,6 +365,8 @@ export default function App() {
         return 'text-rose-400 border-rose-500/20 bg-rose-950/20';
       case 'RUNNING':
         return 'text-blue-400 border-blue-500/20 bg-blue-950/20 shadow-[0_0_10px_rgba(59,130,246,0.1)]';
+      case 'SUSPENDED':
+        return 'text-amber-400 border-amber-500/30 bg-amber-950/20 shadow-[0_0_10px_rgba(245,158,11,0.15)] animate-pulse';
       default:
         return 'text-slate-400 border-slate-700 bg-slate-900/40';
     }
@@ -564,6 +569,7 @@ export default function App() {
                         case 'SUCCESS': return '#10b981';
                         case 'FAILED': return '#ef4444';
                         case 'RUNNING': return '#3b82f6';
+                        case 'SUSPENDED': return '#f59e0b';
                         default: return '#334155';
                       }
                     }}

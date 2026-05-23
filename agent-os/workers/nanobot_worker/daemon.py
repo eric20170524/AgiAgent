@@ -307,7 +307,15 @@ class WorkerDaemon:
                                 last_id = "0"
                                 
                             log_event(f"Task suspended. Awaiting HITL response for task: {task.task_id}...")
+                            hitl_start_time = time.time()
+                            hitl_timeout_s = 300.0 # 5 minutes
+                            
                             while self.running and not decision:
+                                if time.time() - hitl_start_time > hitl_timeout_s:
+                                    log_event(f"HITL approval timed out after {hitl_timeout_s} seconds. Defaulting to REJECT.")
+                                    decision = "reject"
+                                    break
+                                    
                                 if self.event_bus.is_cancelled(task.task_id):
                                     log_event("Task cancelled while waiting for HITL approval.")
                                     status = TaskStatus.CANCELLED

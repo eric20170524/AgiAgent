@@ -6,7 +6,7 @@ interface CustomNodeProps {
   data: {
     label: string;
     goal: string;
-    status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+    status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'SUSPENDED';
     retry_count: number;
     duration_ms?: number;
     error?: string;
@@ -23,6 +23,7 @@ const translations = {
     success: '已成功',
     failed: '已失败',
     cancelled: '已取消',
+    suspended: '等待指令',
   },
   en: {
     retry: 'Retry',
@@ -32,6 +33,7 @@ const translations = {
     success: 'SUCCESS',
     failed: 'FAILED',
     cancelled: 'CANCELLED',
+    suspended: 'AWAITING HITL',
   }
 };
 
@@ -48,6 +50,14 @@ export const CustomNode: React.FC<CustomNodeProps> = ({ data }) => {
           icon: <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />,
           badge: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
           statusText: t.running,
+        };
+      case 'SUSPENDED':
+        return {
+          border: 'border-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.5)] animate-pulse-glow',
+          headerBg: 'bg-amber-950/80 text-amber-400 border-amber-500/30',
+          icon: <AlertTriangle className="w-4 h-4 text-amber-400 animate-pulse" />,
+          badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          statusText: t.suspended,
         };
       case 'SUCCESS':
         return {

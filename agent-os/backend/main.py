@@ -106,6 +106,7 @@ async def run_dag_background(dag_id: str, goal: str):
         while not orchestrator._is_dag_complete(dag):
             await orchestrator._dispatch_runnable_tasks(dag)
             await orchestrator._poll_results(dag)
+            await orchestrator._poll_hitl_responses_for_failures(dag)
             save_dag_to_redis(dag)
             await asyncio.sleep(1.0)
             
@@ -161,6 +162,7 @@ def list_dags():
             success_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.SUCCESS)
             failed_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.FAILED)
             running_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.RUNNING)
+            suspended_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.SUSPENDED)
             
             # Simple heuristic for main goal
             main_goal = "Unknown goal"
@@ -172,7 +174,9 @@ def list_dags():
                 main_goal = list(dag.nodes.values())[0].task.goal
             
             # Determine overall status
-            if running_count > 0 or f"{dag_id}:planning" in dag.nodes and dag.nodes[f"{dag_id}:planning"].status == DAGNodeStatus.RUNNING:
+            if suspended_count > 0:
+                status = "SUSPENDED"
+            elif running_count > 0 or f"{dag_id}:planning" in dag.nodes and dag.nodes[f"{dag_id}:planning"].status == DAGNodeStatus.RUNNING:
                 status = "RUNNING"
             elif failed_count > 0:
                 status = "FAILED"
@@ -190,7 +194,8 @@ def list_dags():
                     "success": success_count,
                     "failed": failed_count,
                     "running": running_count,
-                    "pending": nodes_count - (success_count + failed_count + running_count)
+                    "suspended": suspended_count,
+                    "pending": nodes_count - (success_count + failed_count + running_count + suspended_count)
                 }
             })
     return dags_summary
