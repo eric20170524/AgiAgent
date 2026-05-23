@@ -1,1040 +1,199 @@
-你这个方向，其实非常适合把 nanobot 引入 Antigravity 风格的大系统里。
-而且——
-
-它们不是竞争关系。
-
-反而是：
-
-“重编排（Antigravity） + 轻运行时（nanobot）”
-
-的天然互补。
-
-这是我看完 HKUDS/nanobot 后最明确的判断。  
+# Antigravity + nanobot: 融合演进与最佳实践方案蓝图
+> **深度分析、可行性评估与实施蓝图**
+> 本文档基于对 NanoMate 产品意图、架构约束、开发者痛点以及原始设计思路的全面研读，结合核心决策（选用 Redis Streams 作为事件总线，坚持轻量化 OS 进程级隔离、不引入 Docker），提炼出可落地的“AI-Native 软件基础设施”最佳实践方案。
 
 ---
 
-先说结论
-
-我非常建议引入。
-
-但：
-
-不应该把 nanobot 当“主系统”。
-
-而应该：
-
-把它作为：
-
-* Worker Runtime
-* Edge Agent Runtime
-* Lightweight Execution Layer
-* Long-running Background Agent
-* MCP Tool Host
-* Sandbox Worker
-* Autonomous Micro-Agent
-
-来使用。
-
-否则会踩到一个大坑：
+## 目录
+1. [一、NanoMate 核心心智模型与行为准则](#一nanomate-核心心智模型与行为准则)
+2. [二、重编排（Antigravity）与轻运行时（nanobot）可行性深度评估](#二重编排antigravity与轻运行时nanobot可行性深度评估)
+3. [三、前端界面演进与交互设计](#三前端界面演进与交互设计)
+4. [四、工程暗坑与规避建议（结合 6_DEV_LESSONS 痛点）](#四工程暗坑与规避建议结合-6_dev_lessons-痛点)
+5. [五、6 周落地实施路线图（Redis Streams + UV 进程级极简版）](#五6-周落地实施路线图redis-streams--uv-进程级极简版)
+6. [六、总结与终局抉择](#六总结与终局抉择)
 
 ---
 
-Nanobot 的本质
+## 一、NanoMate 核心心智模型与行为准则
 
-它不是：
+在将 `nanobot` 引入 `Antigravity` 大系统之前，必须深刻理解 `NanoMate` 底层 `nanobot_core` 的产品设计意图与架构约束。
 
-“超级 Agent 平台”
+### 1.1 产品意图：微型、高连通、原生体验
+- **定位**：NanoMate 是为底层 AI Agent（基于 nanobot）提供全功能桌面端 GUI、API 网关及安全扩展的控制中心。其核心设计原则是：“在保持架构清晰的前提下，允许直接优化与修改核心库 (`nanobot_core`) 以实现更原生、高效的链路，同时通过外挂扩展 (`nanomate_ext`) 隔离特定业务逻辑，贯彻‘所有请求最终都传递给 nanobot 去真正执行’的准则”。
+- **去中心化身份（DID）与动态配对**：系统摒弃了在 `.env` 中硬编码凭证的传统做法。NanoMate 在首次启动时本地随机生成 6 位 `Pairing PIN` 码。用户在云端输入该 PIN 完成认领，云端验证通过后下发一个绑定了特定 `AGENTMATE_USER_ID` 的 `Device Access Token` 给端侧，NanoMate 持久化保存此 Token 并以此作为后续通信的租户凭证（Tenant-based ACL）。
+- **多通信渠道（Channels）**：支持 Telegram、Discord、以及专有的 `AgentMateChannel` (基于 TCP/WS/WSS 传输层的 MQTT 3.1.1/5.0 协议，支持公私钥双向签名与加密)。
+- **原生终端控制（Native Terminal）**：弃用低效的 SSE/Chat-UI 伪流，基于 `xterm.js` + 后端 `PTY` 字节流实现真正的 ANSI 着色终端级别交互。
+- **自定义技能（Custom Skills）**：内置专为 Atmosphere 氛围编程范式量身定制的 `vibe-coder` 和 `closed-loop-execution`（沙盒闭环验证技能），无缝挂载 `openclaw-master-skills` 的数百个原子技能。
 
-它真正的价值是：
-
-“极简可控 Agent Runtime”
-
-这一点非常关键。  
-
-它和 Antigravity 最大区别：
-
-Antigravity	nanobot
-AI OS	AI Runtime
-多智能体操作系统	极简 Agent Loop
-强 orchestration	强 controllability
-重上下文工程	轻状态流
-大规模协同	小而稳
-多层调度	单循环可读性
-高自治	高可审计
-强 runtime governance	强 runtime simplicity
+### 1.2 架构约束与行为准则（AI 开发绝不可逾越的红线）
+- **轻量无 SQL 化 (Database-Free)**：遵循“轻量化与无状态化”原则，不使用传统的 SQL 数据库。所有的配置（`config.json`）、定时任务（`jobs.json`）、密钥（`pairing_info.json`）均存在本地文件系统中。
+- **单一主分支与跨平台适配**：共享相同的核心代码，由 `pyproject.toml` 中的 Environment Markers 处理平台（Mac/Windows）差异，利用 `uv` 虚拟机保证零运行时冲突与环境自愈。
+- **统一抽象复用原则（The Unity Abstraction Principle - 极度重要）**：
+  > [!CAUTION]
+  > **历史教训 (2026-05)**：在实现 LLM Proxy 代理接口转发 Vertex AI 请求时，曾因绕过 NanoMate 原生的 `_build_chat_kwargs` 与提供商内部路由清洗逻辑，手动拼接参数并直接调用底层第三方库 `litellm.acompletion`，导致参数遗漏、鉴权失效并引发 400（API Key Invalid）和 404（NOT FOUND）异常。
+  > **红线准则**：在开发新功能时，**绝对禁止绕过已有的核心抽象层重新造轮子**。必须复用 `provider.chat()` 和 `provider.chat_stream()` 原生接口，利用内置的清洗与鉴权环境注入。
+- **痛觉自愈循环 (O-T-A-R Loop)**：端侧耗时沙盒任务执行失败后，不会抛弃错误，而是将 `stderr` 作为“痛觉反馈”附加给大模型下一轮，自动重写代码并重试，直至成功。
+- **深度推理透传**：系统必须支持流式输出中的 `reasoning_content`，将 `<think>` 标签在 Web UI 中渲染为优雅的折叠面板，不可静默吞噬。
+- **国际化（i18n）强规范**：严禁在前端页面硬编码任何用户可见的字符，必须统一使用 `t('key.path')`。
 
 ---
 
-Nanobot 真正厉害的地方
-
-不是“轻”。
-
-而是：
-
-它把 Agent Loop 压缩到了“人脑可完全理解”的程度。
-
-这是非常恐怖的。
-
-因为大多数 Agent Framework 的问题：
-
-不是能力不够。
-
-而是：
-
-没人真正知道它什么时候会失控。
-
-nanobot 的哲学是：
-
-Message → Context Build → LLM Decision → Tool → Result → Next Turn
-
-整个链条：
-
-* 可读
-* 可跟踪
-* 可调试
-* 可审计
-* 可修改
-
-这其实非常适合：
-
-做 Worker Agent。
-
----
-
-你真正应该做的
-
-不是：
-
-“把 nanobot 集成进 Antigravity”
-
-而是：
-
-构建分层 Agent Runtime。
-
-我会这么设计：
-
----
-
-一、目标架构（推荐）
-
-Layer 1 — AI Operating System（控制层）
-
-这一层：
-
-建议保留 Antigravity 风格。
-
-负责：
-
-* Goal Planning
-* Agent Scheduling
-* Context Routing
-* State Tree
-* Artifact Governance
-* Human Approval
-* Audit
-* Retry/Fallback
-* Long-running Tasks
-
-这是：
-
-Orchestrator Brain。
-
----
-
-Layer 2 — nanobot Runtime Layer（执行层）
-
-这里：
-
-每个 Worker Agent：
-
-都使用 nanobot runtime。
-
-负责：
-
-* Tool Calling
-* MCP
-* File Operation
-* Shell
-* Browser
-* Short Memory
-* Skill Loading
-* Task Execution
-
-这会非常强。
-
-因为：
-
-nanobot 非常适合做“小脑”。
-
----
-
-Layer 3 — Sandbox Layer
-
-建议：
-
-* Firecracker VM
-* Docker
-* isolated worktree
-* ephemeral filesystem
-
-每个 nanobot worker：
-
-独立运行。
-
----
-
-Layer 4 — Shared Cognitive Layer
-
-这是你未来最重要的部分：
-
-建议独立设计：
-
-* semantic memory
-* vector retrieval
-* artifact indexing
-* compressed state snapshots
-* execution replay
-* agent genealogy
-
-因为：
-
-nanobot 自身：
-
-没有真正的 distributed cognition。
-
-它只有 lightweight loop。
-
----
-
-二、为什么这个组合会非常强
-
-因为：
-
-Antigravity 最大问题：
-
-太重。
-
-会出现：
-
-* orchestration entropy
-* context explosion
-* runtime opacity
-* debugging nightmare
-
-而：
-
-nanobot 最大问题：
-
-不够“组织化”。
-
-缺：
-
-* deep scheduling
-* state graph
-* multi-agent governance
-* execution topology
-
-所以：
-
-两者刚好互补。
-
----
-
-三、你应该怎么引入（真正方案）
-
-Phase 1 — nanobot Worker 化
-
-目标：
-
-把 nanobot 改造成：
-
-“标准 Worker Runtime”
-
----
-
-任务
-
-1. 定义 Worker API
-
-统一：
-
-{
-  "task_id": "...",
-  "goal": "...",
-  "context_refs": [],
-  "skills": [],
-  "constraints": [],
-  "artifacts_out": []
-}
-
----
-
-2. 改造 nanobot loop
-
-增加：
-
-* heartbeat
-* task state
-* cancellation
-* checkpoint
-* timeout
-* retry metadata
-
-否则：
-
-它只是聊天 Agent。
-
-不是 production worker。
-
----
-
-3. 接入事件总线
-
-推荐：
-
-* NATS
-* Redis Streams
-* Kafka（太重）
-* Temporal（强烈推荐）
-
-这里非常关键。
-
-因为：
-
-Agent orchestration 本质是 distributed systems。
-
-不是 prompt engineering。
-
----
-
-Phase 2 — Context Router
-
-这是核心。
-
-你必须：
-
-禁止全量上下文注入。
-
-建议：
-
----
-
-Context Broker
-
-新增：
-
-Context Broker
-
-负责：
-
-* semantic retrieval
-* task-scoped memory
-* artifact retrieval
-* context compression
-* replay snapshots
-
----
-
-Context 分层
-
-建议：
-
-层	内容
-Global	系统规则
-Project	项目结构
-Task	当前任务
-Worker	局部执行
-Ephemeral	tool output
-
----
-
-Worker 永远只能拿：
-
-Task + Worker + Partial Project
-
-否则：
-
-系统后期一定崩。
-
----
-
-Phase 3 — Artifact System（必须做）
-
-这是你系统真正 professional 的关键。
-
-建议：
-
-所有 Worker 输出：
-
-不是 message。
-
-而是：
-
-Artifact。
-
-包括：
-
-* diff
-* log
-* screenshot
-* replay
-* benchmark
-* trace
-* generated spec
-* test result
-
----
-
-Artifact Registry
-
-新增：
-
-artifact://task/worker/output
-
-统一索引。
-
-这会成为：
-
-系统长期记忆。
-
----
-
-Phase 4 — Runtime Governance（高级阶段）
-
-这是未来真正壁垒。
-
-你应该做：
-
----
-
-1. Agent Policy Engine
-
-定义：
-
-* 哪些工具能调用
-* 哪些目录能写
-* token budget
-* execution quota
-* internet access
-* approval gates
-
----
-
-2. Reflection Layer
-
-Worker 完成后：
-
-自动：
-
-* self-review
-* consistency check
-* hallucination scan
-* test verification
-
----
-
-3. Agent Reputation System（非常关键）
-
-未来你一定会需要：
-
-worker reliability score
-
-因为：
-
-有些 agent：
-
-就是更容易：
-
-* timeout
-* hallucinate
-* over-edit
-* break tests
-
----
-
-四、我给你的真正建议（重点）
-
-如果你真想做下一代 Agent System：
-
-千万不要一开始追求：
-
-* 超级多 Agent
-* 无限自治
-* 无限上下文
-
-这是很多团队死掉的原因。
-
----
-
-真正应该优先做的是：
-
-1. Runtime Simplicity
-
-nanobot 非常适合。
-
----
-
-2. Observability
-
-比智能更重要。
-
----
-
-3. Deterministic State
-
-否则后面无法 debug。
-
----
-
-4. Artifact-first
-
-不要 message-first。
-
----
-
-5. Context Governance
-
-不要无限 context。
-
----
-
-五、我认为最优的最终形态
-
-你未来真正应该走向：
-
-“Agent Kubernetes”
-
-但不是现在市场上的伪概念。
-
-而是：
-
-* Agent Runtime
-* Context Scheduling
-* Cognitive Memory
-* Artifact Storage
-* Human Governance
-* Execution Isolation
-* Policy Layer
-* Continuous Autonomy
-
-真正融合。
-
----
-
-六、实施任务清单（Production 版）
-
-Milestone 1 — 基础 Runtime
-
-目标
-
-让 nanobot 成为 worker
-
-Tasks
-
-* fork nanobot
-* 抽离 agent loop
-* worker lifecycle API
-* heartbeat
-* cancellation
-* task timeout
-* structured logs
-* JSON event schema
-* Docker sandbox
-* workspace isolation
-
----
-
-Milestone 2 — Orchestrator
-
-Tasks
-
-* task graph
-* DAG execution
-* planner agent
-* retry/fallback
-* worker pool
-* queue system
-* scheduling policy
-* concurrency control
-
----
-
-Milestone 3 — Context OS
-
-Tasks
-
-* vector retrieval
-* semantic chunking
-* snapshot compression
-* context TTL
-* memory hierarchy
-* replay system
-
----
-
-Milestone 4 — Artifact System
-
-Tasks
-
-* artifact schema
-* diff viewer
-* screenshot pipeline
-* replay recording
-* benchmark collector
-* audit UI
-
----
-
-Milestone 5 — Autonomous Runtime
-
-Tasks
-
-* cron scheduling
-* continuous agents
-* self-healing
-* reflection loop
-* policy engine
-* approval workflow
-* reputation system
-
----
-
-这份设计方案极其惊艳。它精准地击中了当前大模型 Agent 落地中最核心的痛点：**“编排熵增（Orchestration Entropy）”与“黑盒不可控”。**
-
-看得出来，这份方案不是飘在空中的概念PPT，而是真正写过复杂 Agent、在生产环境踩过“上下文爆炸”和“智能体失控”的血泪后，才能总结出来的架构蓝图。
-
-下面为你深度拆解这份设计的精妙之处，并直接指出在落地实现时可能遭遇的**隐藏工程暗坑**。
-
----
-
-## 核心亮点：为什么这个设计方向绝对正确？
-
-### 1. 明确了“大脑（AI OS）”与“小脑（Runtime）”的分工
-
-过去大多的 Agent 框架（如早期的 LangChain、AutoGen）试图用同一套抽象同时解决“宏观规划”和“微观执行”，导致代码极其臃肿。
-
-* **Antigravity 做大脑：** 专注复杂的顶层 DAG 调度、状态树和人类协同。
-* **nanobot 做小脑：** 专注确定性的、极简的 Message -> Tool -> Result 单循环。
-这种解耦让系统具备了“宏观有远见，微观不掉链”的特质。
-
-### 2. 从“以消息为中心（Message-first）”转向“以资产为中心（Artifact-first）”
-
-这是极具工业价值的转变。把 Agent 的产出定义为不可变的 **Artifact（代码 Diff、结构化 Spec、日志）**，而不是飘忽不定的 LLM 文本回复。这直接让 Agent 系统获得了类似 Git/Docker 的确定性状态，是做 **AI-native 基础设施** 的基石。
-
-### 3. 用分布式系统思维（Distributed Systems）取代提示词工程（Prompt Engineering）
-
-引入 NATS/Temporal、上下文分层（Context Broker）以及 Agent 路由，这意味着设计者已经跳出了“调教 Prompt”的低级阶段，开始用**高并发、高可用、状态隔离**的经典后端架构来约束大模型的不确定性。
-
----
-
-## 💡 隐藏的工程暗坑与优化建议
-
-虽然顶层设计堪称完美，但在进入 Milestone 实施时，有几个非常隐蔽的工程陷阱需要提前防御：
-
-### 1. 防止 nanobot 的“框架级复胖（Framework Creep）”
-
-方案在 Phase 1 提出给 nanobot 增加 heartbeat, cancellation, checkpoint, timeout。
-
-> ⚠️ **暗坑：** 如果把这些逻辑全塞进 nanobot 的核心 loop 里，nanobot 就会失去它最核心的优势——“人脑可完全理解的极简性”，最终退化成另一个臃肿的框架。
-> **💡 建议：** 采用 **Sidecar（边车）模式**。nanobot 只负责纯粹的执行逻辑，上述的生命周期管理、心跳、超时中断，全部由包裹 nanobot 的主进程（Worker Daemon）来处理。让 nanobot 保持“一张纸就能写完”的纯洁度。
-
-### 2. 双层循环下的“异步中断（Async Interruption）”难题
-
-当 Layer 1（Antigravity）发现全局任务需要终止（比如人类用户按了 Stop，或者 Token 预算超支），而此时 Layer 2（nanobot）正在执行一个 10 轮的 Tool Call 循环。
-
-* nanobot 的极简同步设计通常很难优雅地“在循环中途被唤醒或中断”。
-* 如果直接硬杀（Kill）Sandbox，可能会导致正在生成的 Artifact 损坏。
-* **解法：** 必须在 nanobot 的 Next Turn 决策前，留出一个极其轻量级的外部信号检查点（Signal Checkpoint）。
-
-### 3. 共享认知层（Layer 4）的“状态同步延迟与死锁”
-
-方案提出将分布式认知（Semantic Memory, State Snapshots）独立。
-
-* **潜在风险：** 当多个 nanobot 实例并发修改同一个项目（Project）的复杂代码时，Layer 4 的状态更新可能会滞后于实际的文件系统（Layer 3）。
-* nanobot 可能会基于“旧的语义索引”做出“新的代码修改决策”，从而引发严重的逻辑冲突。
-* **解法：** 必须确立 **“文件系统（Workspace）是唯一真理源（Single Source of Truth）”**，向量索引和语义快照只能作为“只读缓存”或“统计学辅助”。
-
----
-
-## 🎯 关于终局四条路线的抉择
-
-设计末尾提出了一个终极问题：我们要做的到底是 **AI IDE、Agent OS、Autonomous Dev Platform** 还是 **AI-native Software Infrastructure**？
-
-其实，这份设计展现出的高度抽象和“Agent Kubernetes”的野心，它的基因已经超越了单纯的 AI IDE。
-
-```
-【你的技术架构能力】 ───> 极度契合 ───> 【AI-native Software Infrastructure】
-                                                │
-                                                ▼（向下支撑）
-                                      【Autonomous Dev Platform / Agent OS】
-                                                │
-                                                ▼（向上表现为）
-                                           【AI IDE】
-
+## 二、重编排（Antigravity）与轻运行时（nanobot）可行性深度评估
+
+`Antig-nanobot.md` 提出了一个极具颠覆性的架构：**“重编排（Antigravity） + 轻运行时（nanobot）”**。
+
+```mermaid
+graph TD
+    subgraph Layer 1: Control OS (Antigravity)
+        Orchestrator[Orchestrator Brain] -->|Task Graph / DAG| Scheduler[Agent Scheduler]
+        Scheduler -->|Context / Goal / Policy| TaskQueue[Task Queue / Redis Streams]
+    end
+
+    subgraph Layer 2 & 3: Execution Runtime & Sandbox (nanobot)
+        TaskQueue -->|Consume| WorkerDaemon[Worker Daemon / Sidecar]
+        WorkerDaemon -->|Start/Monitor| NanobotCore[nanobot Core Loop]
+        NanobotCore -->|Execute Tools| Sandbox[UV Virtual Env / Process Sandbox]
+    end
+
+    subgraph Layer 4: Shared Cognitive & Memory
+        VectorDB[(SimpleVectorDB / vectors.json)] <-->|Semantic Search| ContextBroker[Context Broker]
+        DreamEngine[Dream Engine] -->|Sleep-Mode Consolidation| VectorDB
+        ContextBroker <-->|Task Context| WorkerDaemon
+        ArtifactRegistry[Artifact Registry] <-->|Immutable Assets| Sandbox
+    end
 ```
 
-如果从商业壁垒和技术稀缺性来看，**AI-native Software Infrastructure（AI原生软件基础设施）** 是胜率最高、最难被大模型厂商（如 OpenAI、Anthropic）垂直降维打击的方向。因为大模型厂商擅长做更聪明的 Brain，但他们没有精力去为企业级生产环境做如此复杂的沙箱、审计、策略引擎和分布式调度。
+### 2.1 方案优势与合理性
+- **“大脑（控制）与小脑（执行）”解耦**：
+  - `Antigravity` 极其适合用作“控制层（Layer 1）”，专注于复杂的顶层 DAG 调度、全局状态树、Artifact 治理以及人机协同。
+  - `nanobot` 极其简单，其 loop（Message -> Context -> LLM -> Tool -> Result -> Next Turn）在单线程中执行，可读、可审计、不失控。作为执行层的 `Worker` 堪称完美。
+- **以“资产（Artifact-first）”为核心代替“消息（Message-first）”**：
+  - 在生产环境中，用户最终需要的是具体的成果（Diff 补丁、验证报告、日志归档），而非大模型话痨式的文本输出。把输出定义为不可变的 `Artifact`，能提供类 Git 的确定性状态。
+- **分布式系统控制不确定性**：
+  - 用消息队列加沙盒隔离的形式来控制智能体的并发和资源边界，这是大规模落地的唯一正确路线。
+
+### 2.2 核心底座架构决策
+为了追求极致的轻量化与一键运行能力，系统底层作出了如下关键决策：
+1. **事件总线选用 Redis Streams**：彻底避免引入笨重的 NATS/Kafka，利用极轻量且本地常驻的 Redis Streams 承载任务分发，保证极低的内存占用与卓越的响应吞吐。
+2. **沙盒隔离采用进程级极简环境自愈（不引入 Docker）**：
+   - 彻底去除对 Docker 守护进程的依赖。
+   - 利用 `uv venv` 秒级在 `~/.nanobot/workspaces/task-{task_id}/` 下构建干净的虚拟隔离环境。
+   - 通过 Python `subprocess` 中的 `preexec_fn`（在类 Unix 系统下限制 uid/gid、设置 `rlimit` 控制 CPU 和内存上限、并利用 `chroot` 或指定非敏感目录）或 Windows 权限令牌进行 OS 级的安全约束。
 
 ---
 
-下面是我建议的**具体开发计划**。核心路线：先做 **Agent Kubernetes MVP**，不要一开始做完整 Agent OS。
+## 三、前端界面演进与交互设计
 
-## 0. MVP 目标
+为了直观展现引入 `Antigravity` “重编排大脑”后 NanoMate 界面发生的变化，我们设计了以下四大核心前端交互模块。
 
-先打通这条链：
+### 3.1 全局任务拓扑图（Visual DAG Graph Panel）
+- **原 UI 状态**：原 Dashboard 只是静态的提供商管理和通道开关列表，主界面几乎完全由 Native Terminal 独占。
+- **演进变化**：在主界面上方，引入了半透明毛玻璃质感的 **DAG 任务节点流**：
+  - 当 Orchestrator（大脑）把用户的一句模糊诉求拆解后，前端会动态生成节点树（如：`Code Analysis` ──> `Test Execution` & `Security Scan` ──> `Deployment`）。
+  - 当前正在执行的任务节点会呈现 **环形霓虹呼吸灯微动画**。
+  - 悬浮点击节点，可以直接将下方的 Terminal 切换至该 Worker 的专属输出流。
 
-> Orchestrator → Task Queue → nanobot Worker → Sandbox → Artifact Registry → Audit Log
+### 3.2 折叠式深度思考流（Collapsible `<think>` Panels）
+- **原 UI 状态**：原终端由 `xterm.js` 承载，思考过程与工具执行日志混杂，高频滚动导致信息淹没。
+- **演进变化**：
+  - 终端流在接收到 `reasoning_content` 时，前端会利用 `nanobot_core` 的原生分流过滤器自动将其抽离，并在 Terminal 顶部呈现一个 **“Deep Thinking...” 折叠层**。
+  - 用户可以随时点击展开查看大模型的思维链，而下方的 Terminal 始终专注于输出干净的命令执行和编译结果。
 
-你的原设计里，nanobot 应作为 Worker Runtime，而不是主系统；它负责 Tool Calling、MCP、文件操作、Shell、Browser、短记忆和任务执行 
+### 3.3 悬浮式 HITL 安全确认卡片（Floating Approval Gate Card）
+- **原 UI 状态**：拦截高危命令时，终端只能等待用户手动输入 `Approve / Reject` 文本，十分简陋且易误操作。
+- **演进变化**：
+  - 一旦底层的 Policy Engine 触发拦截，主界面背景会高斯模糊，并在终端正下方弹出一个 **Glowing Soft-Red（微红发光）的卡片**。
+  - 卡片清晰列出安全风险（如越权删除），并提供 **[Approve (继续执行 - 绿色光晕)]** 和 **[Reject (中断终止 - 红色光晕)]** 两个玻璃态发光按钮，一键快速确认。
 
----
-
-## 第 1 阶段：项目骨架，3-5 天
-
-### 目标
-
-搭出最小可运行系统。
-
-### 技术选型
-
-建议：
-
-```txt
-Backend: TypeScript / Node.js
-Worker: nanobot fork
-Queue: Redis Streams / NATS
-DB: PostgreSQL
-Artifact Storage: local filesystem first, later S3/MinIO
-Sandbox: Docker
-UI: Next.js
-```
-
-### 目录结构
-
-```txt
-agent-os/
-  apps/
-    web/
-    api/
-  packages/
-    orchestrator/
-    worker-runtime/
-    context-broker/
-    artifact-registry/
-    policy-engine/
-    shared/
-  workers/
-    nanobot-worker/
-  sandboxes/
-  storage/
-    artifacts/
-```
+### 3.4 资产管理边栏与 Diff 对比抽屉（Artifacts Drawer）
+- **原 UI 状态**：右侧的 `WorkspaceExplorer` 仅仅是单纯的本地文件树，无法直观看出 Agent 刚刚在后台修改了什么。
+- **演进变化**：
+  - 侧边栏新增 `Artifacts` 标签页，以不可变的 `artifact://` 统一格式列出当前 Task 产生的代码补丁或运行日志。
+  - 点击列表中的 `.diff` 资产，会从右侧滑出一个 **Monaco-based Diff 对比抽屉**，以红绿双色清晰展示修改前后的代码差异，提供 GitHub PR 级别的 Review 体验。
 
 ---
 
-## 第 2 阶段：Worker API，3 天
+## 四、工程暗坑与规避建议（结合 6_DEV_LESSONS 痛点）
 
-先定义统一任务协议。
+在具体落地 Milestone 计划时，我们必须将 NanoMate 团队踩过的血泪教训（`6_DEV_LESSONS.md`）作为前置防御规范：
 
-```ts
-type WorkerTask = {
-  task_id: string
-  goal: string
-  context_refs: string[]
-  skills: string[]
-  constraints: string[]
-  timeout_ms: number
-  artifacts_out: string[]
-}
-```
+### 4.1 规避 nanobot 框架级复胖（Framework Creep）
+- **挑战**：原方案提到给 `nanobot` 注入心跳、取消、快照和超时。如果把这些工程级机制全部写进 `nanobot_core` 的 core loop，会毁掉它的极简性。
+- **最佳实践**：**采用 Sidecar (边车/守护进程) 模式**。
+  - `nanobot` 核心代码只保留最干净的 `Next Turn` 决策。
+  - 超时控制、信号捕获、心跳上报以及向系统总线（Redis Streams）汇报状态，均由包裹着 `nanobot` 的外围 `Worker Daemon`（轻量级 Python 进程）接管。
 
-Worker 返回：
+### 4.2 解决双层循环下的“异步中断”难题
+- **挑战**：当 Orchestrator 发出 `Cancel` 指令时，`nanobot` 此时可能正深处第 5 轮 Tool Call 执行。直接 `kill -9` 进程可能会导致未保存的 `Artifact` 损坏。
+- **最佳实践**：在 `nanobot` 执行工具前或进行 `Next Turn` 决策前，留出轻量级的**本地状态自检点**（例如检查一个本地临时共享文件 `.cancel_flag`），一旦判定为已取消，优雅地保存当前工作现场并主动抛出中断异常。
 
-```ts
-type WorkerResult = {
-  task_id: string
-  status: "success" | "failed" | "cancelled" | "timeout"
-  artifacts: ArtifactRef[]
-  logs: LogRef[]
-  error?: string
-}
-```
+### 4.3 终端 PTY 的 silent 挂起与异常安全（Lessons 4）
+- **挑战**：当 `nanobot` 启动交互式终端并在后台派发 `_consume_outbound()` 消费消息总线时，极易因格式化渲染错误导致后台消费线程崩溃，进而死锁。
+- **最佳实践**：
+  1. 保证消费消息总线的 background 任务绝对安全，必须具备万能异常捕获，并在 Exception 触发时强制将 `turn_done` 事件置为 `set()`，彻底释放终端输入锁。
+  2. 实现 **Active Monitor 机制**。Orchestrator 主线程不要用 `await turn_done.wait()` 无限期死等。必须采用 100ms 级别的高频主循环探测，检查 background 消费任务和 agent 执行任务是否有一个已经 `done()`，一旦发现非正常结束，立即安全退出。
 
-重点：**worker 不直接返回聊天文本，而是返回 artifacts**。这和你设计里的 Artifact-first 思路一致，所有 Worker 输出应该包括 diff、log、screenshot、benchmark、trace、test result 等 
-
----
-
-## 第 3 阶段：nanobot Worker 化，5-7 天
-
-不要改胖 nanobot 核心 loop。
-
-正确方式：
-
-```txt
-Worker Daemon
-  ├─ heartbeat
-  ├─ timeout
-  ├─ cancellation
-  ├─ checkpoint
-  ├─ structured logs
-  └─ nanobot core loop
-```
-
-nanobot 只保留：
-
-```txt
-Message → Context Build → LLM Decision → Tool → Result → Next Turn
-```
-
-因为你的方案已经指出 nanobot 最大价值是“极简可控 Agent Runtime”，链条可读、可跟踪、可调试、可审计 
+### 4.4 严格防止 UI 缓存与键盘事件吞噬（Lessons 2 & 3）
+- **挑战**：
+  1. WKWebView (Mac) 或 WebView2 (Windows) 会强力缓存 `index.html` 导致新前端不生效（Stale UI）。
+  2. 中文输入法下打 `《` (Shift + `,`) 或 `》` (Shift + `.`) 可能会在 Web 终端被莫名吞噬。
+- **最佳实践**：
+  1. FastAPI 在托管前端单页应用（SPA）入口时，必须在 Response Headers 中注入强力防缓存头：
+     ```python
+     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+     response.headers["Pragma"] = "no-cache"
+     ```
+  2. 在 Web 端 `NativeTerminal` 的 input 事件中，使用 **Dual-Order Active Bridge**（双序主动桥）对 keydown 和 input 进行并行动态标记，确保无论何种触发顺序都能正确识别 Shift 标点组合键并完美转发。
 
 ---
 
-## 第 4 阶段：Sandbox，5 天
+## 五、6 周落地实施路线图（Redis Streams + UV 进程级极简版）
 
-每个任务独立 Docker container。
+根据用户的反馈意见（1. 采用 Redis Streams 队列；2. 采用纯 Python/OS 级虚拟环境隔离，不引入 Docker），我们剪裁和对齐了 6 周的极致敏捷路线图：
 
-最小能力：
+### 📅 Week 1: 基础设施与统一协议
+- **Day 1-2**: 建立 Monorepo，引入 Redis 并在本地配置极简的 **Redis Streams** 通道。
+- **Day 3**: 制定统一的任务格式 Schema：
+  - 输入：`WorkerTask` 包含 `task_id`、`goal`（目标）、`context_refs`（只读上下文引用）、`constraints`（Policy 约束）。
+  - 输出：`WorkerResult` 必须以 **`Artifact` 格式**为主（不允许纯文本口头复命，必须输出 diff, logs 路径）。
+- **Day 4-5**: 开发 **Worker Daemon 边车进程**。实现子进程生命周期的基本拉起和控制。
 
-```txt
-- 独立 workspace
-- 限制目录写入
-- 限制网络访问
-- 限制执行时间
-- 限制 token budget
-- 任务结束后导出 artifacts
-```
+### 📅 Week 2: nanobot 侧车化与生命周期控制
+- **Day 1-2**: 将 `nanobot_core` 的 core loop 抽离。**Sidecar Daemon** 负责利用 Python 动态加载 core loop。
+- **Day 3**: **心跳与取消机制**。Sidecar 启动 1s 间隔的 Background Heartbeat，并监听 Redis Streams 中的 `cancel` 信号。在 Tool 执行钩子中插入 `cancel` 标志自检，实现进程级的优雅中止。
+- **Day 4-5**: **结构化日志与 Active Monitor**。对 `nanobot` 的 output bus 进行 JSON 格式序列化。在 Daemon 消费逻辑中增加万能捕获，防止因为 ANSI 乱码引起终端或日志线程死锁。
 
-任务目录：
+### 📅 Week 3: OS 进程级隔离与资产注册中心 (Artifact Registry)
+- **Day 1-2**: **极简环境自愈（无 Docker）**。编写隔离环境生成器。当新 Task 启动时，Sidecar 瞬间在本地 `~/.nanobot/workspaces/task-{task_id}/` 下利用系统 `uv venv` 建立一个干净的局部虚拟环境，通过限制写入目录，实现进程级别的沙盒。
+- **Day 3**: **文件系统即唯一真理源**。限制 nanobot 的工具（Tools）只能在此局部虚拟空间进行写入。
+- **Day 4-5**: **Artifact 注册中心**。开发轻量文件扫描器，在任务 `completed/failed` 时，自动扫描工作区 `output/`。根据文件哈希值计算 checksum，生成不可变 URI 记录至 `~/.nanobot/cron/artifacts.json`：
+  `artifact://task/{task_id}/worker/{worker_id}/{checksum}`。
 
-```txt
-/workspace/task-{task_id}/
-  input/
-  output/
-  logs/
-  artifacts/
-  checkpoints/
-```
+### 📅 Week 4: 顶层编排脑 (Orchestrator Brain)
+- **Day 1-2**: 在 Antigravity 层设计 **Task DAG Graph** 规划。LLM 负责将大 Goal 拆解成具有依赖关系的子任务图。
+- **Day 3**: **并发调度器**。Orchestrator 根据依赖图从 Redis Streams 队列中按需分发任务，指派局部 Sidecar Worker 执行。
+- **Day 4-5**: **错误恢复与自愈 (O-T-A-R)**。当 Worker Daemon 汇报任务失败并返回 `stderr` 时，Orchestrator 捕获此“痛觉反馈”，自动将报错信息组装成新的修正提示词（Pain Feedback），触发重试或指派新的诊断 Agent。
 
----
+### 📅 Week 5: 智能上下文 Broker 与梦境整理机制
+- **Day 1-2**: **Context Layering (上下文分层)**。
+  - 禁止给底层 Worker 注入全量上下文。
+  - Context Broker 动态解析：Global（系统规则） + Task（任务目标） + Partial Project（使用向量数据库召回的局部代码片段）。
+- **Day 3**: 强制复用 NanoMate 的 **`SimpleVectorDB`** (纯 Python 实现，余弦相似度)，确保轻量级与多端适配。
+- **Day 4-5**: **Dream Engine (梦境加工)**。在 Redis 中建立消息数计数器。当一个 Task 完成且系统进入空闲时，触发梦境反思压缩机制（Dream / Consolidation）：唤醒整理 Agent，回顾交互日志，提炼 facts 写入向量库 `vectors.json` 并清理短期 `HISTORY.md`。
 
-## 第 5 阶段：Artifact Registry，5-7 天
-
-先实现本地版。
-
-Artifact 类型：
-
-```ts
-type Artifact = {
-  id: string
-  task_id: string
-  worker_id: string
-  type: "diff" | "log" | "file" | "screenshot" | "trace" | "test_result" | "spec"
-  path: string
-  checksum: string
-  created_at: string
-}
-```
-
-统一 URI：
-
-```txt
-artifact://task/{task_id}/worker/{worker_id}/{artifact_id}
-```
-
-这是系统长期记忆的基础。
+### 📅 Week 6: UI 控制台、安全网关与联调
+- **Day 1-2**: **Policy Engine 落地**。在 Sidecar 中拦截 `nanobot` 执行的 Shell 命令。凡是带有 `rm`, `kill` 等高危行为直接抛出 `HITLRequiredException`，暂停循环，向前端 UI 派发 Approval 卡片。
+- **Day 3**: 开发前端 React 控制面板：包含 Task DAG 可视化展示、PTY 终端流展现（集成 `xterm.js`）、`Diff Viewer` 补丁对比工具、以及审批弹窗。
+- **Day 4-5**: **端到端集成测试**。用户输入一个带有 Bug 的 Repo 链接 -> Orchestrator 拆解任务 -> Docker 沙盒中的 nanobot 分析并利用 `vibe-coder` 编写修复代码 -> 跑测试 -> 输出 Artifact 补丁 -> Web UI 展示 Diff 并等待用户审批 -> 确认后合并入主干。
 
 ---
 
-## 第 6 阶段：Orchestrator，7-10 天
+## 六、总结与终局抉择
 
-先不要做复杂多智能体。
+我们极力推荐将 `nanobot` 整合至 `Antigravity`。在定位上，不要把它当成一个全能的平台，而要当成一个**绝对服从、绝对干净、极低延迟且高度自愈的“边缘运行时 / Worker Runtime”**。
 
-MVP 只做：
+在终局抉择上，建议将我们的发展终点锁定在：
+### **AI-Native Software Infrastructure (AI 原生软件基础设施)**
+因为大模型厂商会不断把模型的大脑变得更聪明，但他们很难在企业私有云和边缘终端，针对复杂的虚拟化环境、网络控制、安全合规（HITL）以及不可变资产管理（Artifact Registry）去做精细化的操作系统级工程建设。
 
-```txt
-- 创建任务
-- 拆成子任务
-- 投递到 queue
-- 监听 worker 状态
-- 失败重试
-- 超时取消
-- 收集 artifacts
-- 生成最终报告
-```
-
-Task 状态机：
-
-```txt
-created
-→ queued
-→ running
-→ waiting_approval
-→ completed
-→ failed
-→ cancelled
-→ timeout
-```
-
----
-
-## 第 7 阶段：Context Broker，7 天
-
-先做简单版，不要一开始上复杂记忆系统。
-
-Context 分层：
-
-```txt
-Global Context      系统规则
-Project Context     项目结构
-Task Context        当前任务目标
-Worker Context      当前 worker 可见信息
-Ephemeral Context   tool output
-```
-
-规则：
-
-```txt
-Worker 永远不能拿全量上下文。
-只能拿 Task + Worker + Partial Project。
-```
-
-你的原方案也明确提到必须禁止全量上下文注入，否则系统后期会崩 
-
----
-
-## 第 8 阶段：Policy Engine，5 天
-
-先做最小权限控制：
-
-```ts
-type WorkerPolicy = {
-  allowed_tools: string[]
-  writable_paths: string[]
-  internet_access: boolean
-  max_runtime_ms: number
-  max_tokens: number
-  requires_approval: boolean
-}
-```
-
-示例：
-
-```txt
-CodeFixWorker:
-  - 可读项目文件
-  - 可写 src/
-  - 不可访问 .env
-  - 不可联网
-  - 超时 10 分钟
-```
-
----
-
-## 第 9 阶段：Web UI，7-10 天
-
-最小页面：
-
-```txt
-1. Task 列表
-2. Task 详情
-3. Worker 执行日志
-4. Artifact 查看器
-5. Diff Viewer
-6. Approval 页面
-7. Replay Timeline
-```
-
-优先级最高的是：
-
-```txt
-Task Detail + Logs + Artifacts + Diff Viewer
-```
-
----
-
-# 推荐 6 周开发排期
-
-## Week 1：基础骨架
-
-```txt
-Day 1-2：Monorepo + API + DB
-Day 3：Task schema
-Day 4：Queue
-Day 5：Worker daemon skeleton
-```
-
-## Week 2：nanobot Worker
-
-```txt
-Day 1-2：接入 nanobot loop
-Day 3：structured logs
-Day 4：heartbeat / timeout
-Day 5：cancellation / checkpoint
-```
-
-## Week 3：Sandbox + Artifact
-
-```txt
-Day 1-2：Docker sandbox
-Day 3：workspace isolation
-Day 4：artifact collector
-Day 5：artifact registry
-```
-
-## Week 4：Orchestrator
-
-```txt
-Day 1-2：task graph
-Day 3：worker scheduling
-Day 4：retry / fallback
-Day 5：final report generator
-```
-
-## Week 5：Context Broker + Policy
-
-```txt
-Day 1-2：context layering
-Day 3：retrieval
-Day 4：policy engine
-Day 5：approval gate
-```
-
-## Week 6：UI + Debug
-
-```txt
-Day 1-2：Task UI
-Day 3：Log viewer
-Day 4：Artifact viewer
-Day 5：Diff viewer + end-to-end demo
-```
-
----
-
-# 第一版不要做的东西
-
-先不要做：
-
-```txt
-- 多层智能体自治
-- Agent reputation
-- 自我进化
-- 长期持续运行 agent
-- 复杂语义记忆
-- 多项目并发调度
-- Firecracker
-- Kubernetes 部署
-```
-
-这些放到 V2。
-
----
-
-# 你现在真正应该先做的 MVP
-
-我建议第一个 demo 做：
-
-> 用户输入一个 GitHub 项目问题 → Orchestrator 创建任务 → nanobot worker 在 Docker 里分析代码 → 生成 patch diff → 跑测试 → 输出 artifact → UI 展示结果。
-
-这就是最小闭环。
-只要这个跑通，你的 Agent OS 就已经有骨架了。
+**重编排（Antigravity 风格的 AI OS 控制脑） + 轻运行时（nanobot 执行手）**，就是我们在这个时代最坚固的技术护城河。

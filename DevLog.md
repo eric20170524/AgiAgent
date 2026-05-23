@@ -997,3 +997,10 @@ terminal.write(new Uint8Array(buffer));
 - 如果你有不确定的问题，可以提问
 
 任务完成后本次执行的 task.md 更新到 NanoMate/docs/0_TASKLIST.md 进行记录
+
+---
+
+请先仔细阅读 NanoMate/docs/ 下的所有 .md 文件，理解我们的产品意图、架构约束和你的行为准则。理解完毕后再分析:
+- `docs/Agent OS演进之路/claude code.md` 
+  - 内置的系统指令 很好是否可以吸收借鉴
+  - 像 NanoMate/nanobot_core/nanobot/skills/vibe-coder、NanoMate/nanobot_core/nanobot/skills/maci、NanoMate/nanobot_core/nanobot/skills/playwright-ui-automation、NanoMate/nanobot_core/nanobot/skills/new-app-builder、NanoMate/nanobot_core/nanobot/skills/web-app-development 等是否定义为内置工具，能更智能的使用

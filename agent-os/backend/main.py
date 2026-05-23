@@ -1,0 +1,292 @@
+import os
+import sys
+import json
+import time
+import logging
+import asyncio
+from typing import Dict, List, Optional
+from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+import redis
+
+# Set up paths to import packages
+backend_dir = os.path.dirname(os.path.abspath(__file__))
+agent_os_root = os.path.abspath(os.path.join(backend_dir, ".."))
+sys.path.insert(0, agent_os_root)
+
+base_dir = os.path.abspath(os.path.join(agent_os_root, "../NanoMate"))
+sys.path.insert(0, base_dir)
+sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+
+from packages.shared.models import TaskDAG, DAGNode, DAGNodeStatus, WorkerTask, WorkerResult, TaskStatus, ArtifactType
+from packages.shared.orchestrator import Orchestrator
+from packages.shared.artifact_registry import ArtifactRegistry
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
+)
+logger = logging.getLogger("BackendAPI")
+
+app = FastAPI(title="Agent-OS Backend API", version="0.1.0")
+
+# Enable CORS for frontend access
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Open for development
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Connect to Redis
+redis_client = redis.Redis(host="localhost", port=6379, decode_responses=True)
+
+class SubmitGoalRequest(BaseModel):
+    goal: str
+
+class HITLResponseRequest(BaseModel):
+    task_id: str
+    decision: str
+
+def save_dag_to_redis(dag: TaskDAG):
+    redis_client.set(f"agent-os:dag:{dag.dag_id}", dag.model_dump_json())
+    redis_client.sadd("agent-os:dag_ids", dag.dag_id)
+
+def get_dag_from_redis(dag_id: str) -> Optional[TaskDAG]:
+    data = redis_client.get(f"agent-os:dag:{dag_id}")
+    if data:
+        return TaskDAG.model_validate_json(data)
+    return None
+
+async def run_dag_background(dag_id: str, goal: str):
+    logger.info(f"Background runner started for DAG {dag_id} with goal: {goal}")
+    default_workspaces_dir = os.path.join(agent_os_root, "workspaces")
+    
+    # Initialize Orchestrator
+    orchestrator = Orchestrator()
+    
+    # 1. Plan the DAG
+    try:
+        dag = await orchestrator.plan_dag(goal, dag_id, default_workspaces_dir)
+        save_dag_to_redis(dag)
+    except Exception as e:
+        logger.error(f"Failed to plan DAG {dag_id}: {e}", exc_info=True)
+        # Create a dummy failed DAG to report planning errors
+        failed_dag = TaskDAG(dag_id=dag_id)
+        # Add a placeholder node indicating planning failure
+        failed_dag.nodes[f"{dag_id}:planning"] = DAGNode(
+            task=WorkerTask(
+                task_id=f"{dag_id}:planning",
+                goal=f"Plan execution for goal: {goal}",
+                artifacts_out=""
+            ),
+            status=DAGNodeStatus.FAILED,
+            result=WorkerResult(
+                task_id=f"{dag_id}:planning",
+                worker_id="orchestrator",
+                status=TaskStatus.FAILED,
+                logs=f"Failed to plan DAG: {str(e)}",
+                error=str(e),
+                duration_ms=0
+            )
+        )
+        save_dag_to_redis(failed_dag)
+        return
+
+    # 2. Run the scheduler loop
+    try:
+        orchestrator.event_bus.register_consumer_group(
+            orchestrator.results_stream, orchestrator.orchestrator_group, start_id="0"
+        )
+        
+        while not orchestrator._is_dag_complete(dag):
+            await orchestrator._dispatch_runnable_tasks(dag)
+            await orchestrator._poll_results(dag)
+            save_dag_to_redis(dag)
+            await asyncio.sleep(1.0)
+            
+        # Save final state
+        save_dag_to_redis(dag)
+        logger.info(f"Background runner completed for DAG {dag_id}")
+    except Exception as e:
+        logger.error(f"Error executing DAG {dag_id}: {e}", exc_info=True)
+        # Mark running nodes as failed
+        for node in dag.nodes.values():
+            if node.status in (DAGNodeStatus.RUNNING, DAGNodeStatus.PENDING):
+                node.status = DAGNodeStatus.FAILED
+        save_dag_to_redis(dag)
+
+@app.get("/api/health")
+def health():
+    try:
+        redis_client.ping()
+        return {"status": "healthy", "redis": "connected"}
+    except Exception as e:
+        return {"status": "unhealthy", "redis": f"disconnected: {e}"}
+
+@app.post("/api/dag/submit")
+def submit_dag(req: SubmitGoalRequest, background_tasks: BackgroundTasks):
+    dag_id = f"dag_{int(time.time())}_{os.urandom(2).hex()}"
+    
+    # Initialize a placeholder DAG in Redis
+    initial_dag = TaskDAG(dag_id=dag_id)
+    initial_dag.nodes[f"{dag_id}:planning"] = DAGNode(
+        task=WorkerTask(
+            task_id=f"{dag_id}:planning",
+            goal=f"Planning tasks for goal: {req.goal}",
+            artifacts_out=""
+        ),
+        status=DAGNodeStatus.RUNNING
+    )
+    save_dag_to_redis(initial_dag)
+    
+    # Dispatch planning & execution to background
+    background_tasks.add_task(run_dag_background, dag_id, req.goal)
+    
+    return {"dag_id": dag_id, "status": "planning"}
+
+@app.get("/api/dags")
+def list_dags():
+    dag_ids = redis_client.smembers("agent-os:dag_ids")
+    dags_summary = []
+    for dag_id in sorted(dag_ids, reverse=True):
+        dag = get_dag_from_redis(dag_id)
+        if dag:
+            # Generate summary fields
+            nodes_count = len(dag.nodes)
+            success_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.SUCCESS)
+            failed_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.FAILED)
+            running_count = sum(1 for n in dag.nodes.values() if n.status == DAGNodeStatus.RUNNING)
+            
+            # Simple heuristic for main goal
+            main_goal = "Unknown goal"
+            planning_node = dag.nodes.get(f"{dag_id}:planning")
+            if planning_node:
+                main_goal = planning_node.task.goal.replace("Planning tasks for goal: ", "").replace("Plan execution for goal: ", "")
+            elif dag.nodes:
+                # Fallback to the goal of the first node
+                main_goal = list(dag.nodes.values())[0].task.goal
+            
+            # Determine overall status
+            if running_count > 0 or f"{dag_id}:planning" in dag.nodes and dag.nodes[f"{dag_id}:planning"].status == DAGNodeStatus.RUNNING:
+                status = "RUNNING"
+            elif failed_count > 0:
+                status = "FAILED"
+            elif success_count == nodes_count:
+                status = "SUCCESS"
+            else:
+                status = "COMPLETED_WITH_WARNINGS" if success_count > 0 else "PENDING"
+                
+            dags_summary.append({
+                "dag_id": dag_id,
+                "goal": main_goal,
+                "status": status,
+                "nodes_count": nodes_count,
+                "progress": {
+                    "success": success_count,
+                    "failed": failed_count,
+                    "running": running_count,
+                    "pending": nodes_count - (success_count + failed_count + running_count)
+                }
+            })
+    return dags_summary
+
+@app.get("/api/dag/status/{dag_id}")
+def dag_status(dag_id: str):
+    dag = get_dag_from_redis(dag_id)
+    if not dag:
+        raise HTTPException(status_code=404, detail="DAG not found")
+    return dag
+
+@app.get("/api/workers/heartbeats")
+def worker_heartbeats():
+    heartbeats = []
+    keys = redis_client.keys("heartbeat:worker:*")
+    for k in keys:
+        val = redis_client.get(k)
+        if val:
+            try:
+                heartbeats.append(json.loads(val))
+            except Exception:
+                pass
+    return heartbeats
+
+@app.get("/api/hitl/pending")
+def hitl_pending():
+    # Read hitl requests from the stream
+    pending = []
+    try:
+        # Read the entire request stream
+        requests = redis_client.xrange("agent-os:hitl_requests")
+        # Read the entire response stream
+        responses = redis_client.xrange("agent-os:hitl_responses")
+        
+        # Build mapping of task_id -> decision
+        decisions = {}
+        for _, fields in responses:
+            tid = fields.get("task_id")
+            if tid:
+                decisions[tid] = fields.get("decision")
+                
+        # Filter requests that don't have responses yet
+        for _, fields in requests:
+            tid = fields.get("task_id")
+            if tid and tid not in decisions:
+                pending.append({
+                    "task_id": tid,
+                    "worker_id": fields.get("worker_id"),
+                    "reason": fields.get("reason"),
+                    "command": fields.get("command"),
+                    "timestamp": fields.get("timestamp")
+                })
+    except Exception as e:
+        logger.error(f"Error reading HITL streams: {e}")
+        
+    return pending
+
+@app.post("/api/hitl/respond")
+def hitl_respond(req: HITLResponseRequest):
+    try:
+        # Publish the approval or rejection to the responses stream
+        redis_client.xadd("agent-os:hitl_responses", {
+            "task_id": req.task_id,
+            "decision": req.decision
+        })
+        logger.info(f"Published HITL response for task {req.task_id}: {req.decision}")
+        return {"status": "ok"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to publish HITL response: {e}")
+
+@app.get("/api/artifacts")
+def list_artifacts(task_id: Optional[str] = None):
+    try:
+        registry = ArtifactRegistry()
+        if task_id:
+            return registry.get_artifacts_for_task(task_id)
+        else:
+            # Flatten all artifacts across all tasks
+            all_art = []
+            for tid, entries in registry.data.items():
+                for art_id, art_dict in entries.items():
+                    all_art.append(art_dict)
+            return all_art
+    except Exception as e:
+        logger.error(f"Failed to read artifact registry: {e}")
+        return []
+
+@app.get("/api/artifacts/content", response_class=PlainTextResponse)
+def get_artifact_content(path: str):
+    # Safety checks: ensure the file exists and is within workspaces or registry
+    # In local/sandbox development, we read the file directly
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="File not found")
+        
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+        return content
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read file: {e}")

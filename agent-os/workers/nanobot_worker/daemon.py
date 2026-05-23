@@ -1,0 +1,489 @@
+import os
+import sys
+import time
+import signal
+import uuid
+import logging
+import asyncio
+import json
+import traceback
+from pathlib import Path
+from typing import Optional, Dict, Any, List
+
+# Add agent-os root and base_dir/nanobot_core to sys.path for importing local packages
+agent_os_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+sys.path.insert(0, agent_os_root)
+
+base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../NanoMate"))
+sys.path.insert(0, base_dir)
+sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+
+from packages.shared.models import WorkerTask, WorkerResult, TaskStatus, Artifact, ArtifactType
+from packages.shared.event_bus import EventBusManager
+from packages.shared.sandbox import SandboxManager
+from packages.shared.artifact_registry import ArtifactRegistry
+from packages.shared.context_broker import ContextBroker
+from packages.shared.dream_engine import DreamEngine
+from packages.shared.policy_engine import PolicyEngine
+
+
+# Import nanobot core components
+from nanobot.config.loader import load_config
+from nanobot.cli.commands import _make_provider
+from nanobot.agent.loop import AgentLoop
+from nanobot.bus.queue import MessageBus
+from nanobot.cron.service import CronService
+from nanobot.session.manager import SessionManager
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
+logger = logging.getLogger("WorkerDaemon")
+
+class WorkerDaemon:
+    """
+    Worker Daemon sidecar process that consumes tasks from Redis Streams,
+    provisions OS-level sandbox venvs, executes nanobot_core AgentLoop restricted
+    to sandbox, registers immutable Artifacts via ArtifactRegistry, and manages
+    heartbeats and active cancellation monitoring.
+    """
+    def __init__(
+        self,
+        redis_url: str = "redis://localhost:6379/0",
+        tasks_stream: str = "agent-os:tasks",
+        results_stream: str = "agent-os:results",
+        group_name: str = "workers-group",
+        worker_id: Optional[str] = None,
+        workspaces_dir: Optional[str] = None,
+        registry_file: Optional[str] = None
+    ):
+        self.worker_id = worker_id or f"worker-{uuid.uuid4().hex[:8]}"
+        self.event_bus = EventBusManager(redis_url)
+        self.tasks_stream = tasks_stream
+        self.results_stream = results_stream
+        self.group_name = group_name
+        self.running = False
+        self._current_task_id: Optional[str] = None
+        
+        self.sandbox_manager = SandboxManager(workspaces_dir)
+        self.artifact_registry = ArtifactRegistry(registry_file)
+        
+        logger.info(f"Initialized WorkerDaemon with ID: {self.worker_id}")
+
+    def setup(self):
+        """
+        Sets up the consumer group on the tasks stream.
+        """
+        logger.info(f"Setting up consumer group {self.group_name} on stream {self.tasks_stream}")
+        self.event_bus.register_consumer_group(self.tasks_stream, self.group_name, start_id="0")
+
+    def run(self):
+        """
+        Runs the async loop using asyncio.run.
+        """
+        asyncio.run(self.run_async())
+
+    async def run_async(self):
+        """
+        Main worker execution loop (Async).
+        """
+        self.setup()
+        self.running = True
+        
+        # Setup signal handlers for graceful shutdown in async context
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, lambda s=sig: self.handle_shutdown_signal(s))
+            except NotImplementedError:
+                # signal.add_signal_handler not supported on Windows, handled by typical process management
+                pass
+
+        logger.info("WorkerDaemon is polling for tasks...")
+        while self.running:
+            try:
+                # Consume 1 task, block for up to 1000ms
+                tasks = await asyncio.to_thread(
+                    self.event_bus.consume_tasks,
+                    self.tasks_stream,
+                    self.group_name,
+                    self.worker_id,
+                    count=1,
+                    block_ms=1000
+                )
+                
+                if not tasks:
+                    await asyncio.sleep(0.1)
+                    continue
+
+                message_id, task = tasks[0]
+                logger.info(f"Received task {task.task_id} (Message ID: {message_id})")
+                
+                # Execute task (with active cancellation & heartbeat monitoring)
+                await self.execute_task_wrapper(message_id, task)
+
+            except Exception as e:
+                logger.error(f"Error in daemon polling loop: {e}", exc_info=True)
+                await asyncio.sleep(2)  # Avoid tight-looping on Redis connection errors
+
+        logger.info("WorkerDaemon stopped.")
+
+    def handle_shutdown_signal(self, sig):
+        logger.info(f"Signal {sig} received. Stopping worker daemon gracefully...")
+        self.running = False
+
+    async def execute_task_wrapper(self, message_id: str, task: WorkerTask):
+        """
+        Active Monitor wrapper that:
+        1. Dynamically creates the OS-level sandbox.
+        2. Configures the AgentLoop to be restricted to the sandbox workspace.
+        3. Prepend sandbox venv path to execute commands inside the sandboxed venv.
+        4. Actively monitors loop execution, updating heartbeats and checking cancellations.
+        5. Gathers logs and registers immutable Artifacts via ArtifactRegistry.
+        """
+        self._current_task_id = task.task_id
+        # Ensure self.running is True during task execution so that HITL loops can run.
+        # This is useful when executing a task directly without calling run_async (e.g. in tests).
+        was_running = self.running
+        self.running = True
+        start_time = time.time()
+        status = TaskStatus.SUCCESS
+        error_msg = None
+        logs: List[str] = []
+        artifacts: List[Artifact] = []
+
+        def log_event(msg: str):
+            logger.info(f"[{task.task_id}] {msg}")
+            logs.append(f"{time.strftime('%Y-%m-%d %H:%M:%S')} - {msg}")
+
+        # 1. Create Sandbox venv
+        log_event(f"Creating isolated sandbox environment for task {task.task_id}")
+        try:
+            sandbox_dir = self.sandbox_manager.create_sandbox(task.task_id)
+            log_event(f"Sandbox created successfully at {sandbox_dir}")
+        except Exception as e:
+            status = TaskStatus.FAILED
+            error_msg = f"Failed to initialize sandbox: {str(e)}"
+            log_event(error_msg)
+            # Create a fallback workspace dir to write logs
+            sandbox_dir = Path(task.artifacts_out).resolve()
+            sandbox_dir.mkdir(parents=True, exist_ok=True)
+
+        agent_loop_task = None
+        try:
+            if status != TaskStatus.FAILED:
+                # 2. Configure AgentLoop and LLM provider
+                config = load_config()
+                # Enforce sandbox containment and workspace override
+                config.agents.defaults.workspace = str(sandbox_dir)
+                config.tools.restrict_to_workspace = True
+                
+                # Prepend sandbox venv bin/ directory to path_append to execute commands inside task venv
+                venv_bin_dir = sandbox_dir / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
+                config.tools.exec.path_append = str(venv_bin_dir.resolve()) + os.pathsep + config.tools.exec.path_append
+
+                provider = _make_provider(config)
+                session_manager = SessionManager(sandbox_dir)
+                cron_store_path = sandbox_dir / "cron"
+                cron = CronService(cron_store_path)
+                
+                bus = MessageBus()
+                
+                agent = AgentLoop(
+                    bus=bus,
+                    provider=provider,
+                    workspace=sandbox_dir,
+                    model=config.agents.defaults.model,
+                    max_iterations=config.agents.defaults.max_tool_iterations,
+                    context_window_tokens=config.agents.defaults.context_window_tokens,
+                    web_search_config=config.tools.web.search,
+                    web_proxy=config.tools.web.proxy or None,
+                    exec_config=config.tools.exec,
+                    cron_service=cron,
+                    restrict_to_workspace=True, # Lock filesystem and shell tools to sandbox dir
+                    session_manager=session_manager,
+                    mcp_servers=config.tools.mcp_servers,
+                    channels_config=config.channels,
+                )
+                
+                # Register PolicyEngine as the HITL Manager in tool registry
+                agent.tools.hitl_manager = PolicyEngine()
+                
+                async def on_progress(text: str, *, tool_hint: bool = False):
+                    log_event(f"[Progress] {text}")
+                    
+                async def on_stream(delta: str):
+                    pass
+                    
+                # 3. Check cancellation before starting
+                if self.event_bus.is_cancelled(task.task_id):
+                    status = TaskStatus.CANCELLED
+                    log_event("Task cancelled before AgentLoop execution started.")
+                else:
+                    # Context Layering: build layered context from global rules, vector db and task refs
+                    broker = ContextBroker()
+                    enriched_goal = broker.build_layered_context(task.goal, task.context_refs)
+                    log_event(f"Context layering prepared. Enriched goal: {enriched_goal[:300]}...")
+                    
+                    loop_input = enriched_goal
+                    while status == TaskStatus.SUCCESS:
+                        if self.event_bus.is_cancelled(task.task_id):
+                            status = TaskStatus.CANCELLED
+                            log_event("Task cancelled before starting AgentLoop turn.")
+                            break
+                            
+                        log_event(f"Launching AgentLoop task execution turn.")
+                        agent_loop_task = asyncio.create_task(
+                            agent.process_direct(
+                                content=loop_input,
+                                session_key=task.task_id,
+                                channel="system",
+                                chat_id=f"worker:{self.worker_id}",
+                                on_progress=on_progress,
+                                on_stream=on_stream
+                            )
+                        )
+                        
+                        # 4. Active Monitor Loop
+                        while not agent_loop_task.done():
+                            # Check cancellation
+                            if self.event_bus.is_cancelled(task.task_id):
+                                log_event("Cancellation request detected by Active Monitor! Cancelling AgentLoop...")
+                                agent_loop_task.cancel()
+                                status = TaskStatus.CANCELLED
+                                break
+                            
+                            # Update heartbeat
+                            self.update_heartbeat(task.task_id)
+                            await asyncio.sleep(0.5)
+
+                        if status == TaskStatus.CANCELLED:
+                            try:
+                                await agent_loop_task
+                            except asyncio.CancelledError:
+                                log_event("AgentLoop task has been successfully cancelled and cleaned up.")
+                            break
+                        
+                        outbound_msg = await agent_loop_task
+                        if not outbound_msg:
+                            log_event("AgentLoop executed but did not return any outbound message.")
+                            break
+                            
+                        # If the agent needs user approval (HITL safety gate triggered)
+                        if outbound_msg.metadata and outbound_msg.metadata.get("action_required"):
+                            reason = outbound_msg.content
+                            pending = agent._pending_approvals.get(task.task_id, {})
+                            tool_calls = pending.get("pending_tool_calls", [])
+                            command_details = ""
+                            if tool_calls:
+                                command_details = json.dumps([{"name": tc.name, "arguments": tc.arguments} for tc in tool_calls])
+                                
+                            # Publish request to Redis Stream 'agent-os:hitl_requests'
+                            payload = {
+                                "task_id": task.task_id,
+                                "worker_id": self.worker_id,
+                                "reason": reason,
+                                "command": command_details,
+                                "timestamp": str(time.time())
+                            }
+                            try:
+                                self.event_bus.client.xadd("agent-os:hitl_requests", payload)
+                                log_event(f"HITL safety interception published: {reason}")
+                            except Exception as e:
+                                logger.error(f"Failed to publish HITL request to Redis: {e}")
+                                status = TaskStatus.FAILED
+                                error_msg = f"Failed to publish HITL request to Redis: {e}"
+                                break
+                                
+                            # Suspended state: wait for a response in Redis Stream 'agent-os:hitl_responses'
+                            decision = None
+                            try:
+                                info = self.event_bus.client.xinfo_stream("agent-os:hitl_responses")
+                                last_id = info["last-generated-id"]
+                            except Exception:
+                                last_id = "0"
+                                
+                            log_event(f"Task suspended. Awaiting HITL response for task: {task.task_id}...")
+                            while self.running and not decision:
+                                if self.event_bus.is_cancelled(task.task_id):
+                                    log_event("Task cancelled while waiting for HITL approval.")
+                                    status = TaskStatus.CANCELLED
+                                    break
+                                    
+                                self.update_heartbeat(task.task_id)
+                                
+                                try:
+                                    response_data = await asyncio.to_thread(
+                                        self.event_bus.client.xread,
+                                        {"agent-os:hitl_responses": last_id},
+                                        count=10,
+                                        block=1000
+                                    )
+                                    if response_data:
+                                        for stream, messages in response_data:
+                                            for msg_id, fields in messages:
+                                                last_id = msg_id
+                                                if fields.get("task_id") == task.task_id:
+                                                    decision = fields.get("decision", "").strip().lower()
+                                                    log_event(f"Received HITL decision: {decision}")
+                                                    break
+                                    else:
+                                        await asyncio.sleep(0.1)
+                                except Exception as e:
+                                    logger.error(f"Error polling HITL responses: {e}")
+                                    await asyncio.sleep(1.0)
+                                    
+                            if status == TaskStatus.CANCELLED:
+                                break
+                                
+                            if decision not in ("approve", "reject"):
+                                status = TaskStatus.FAILED
+                                error_msg = f"No valid HITL decision received: {decision}"
+                                log_event(error_msg)
+                                break
+                                
+                            # Resume AgentLoop by feeding the decision
+                            loop_input = decision
+                        else:
+                            log_event("AgentLoop execution completed successfully.")
+                            log_event(f"Response: {outbound_msg.content}")
+                            break
+                            
+                # Trigger Dream Engine memory consolidation
+                if provider and status != TaskStatus.CANCELLED:
+                    try:
+                        log_event("Triggering Dream Engine memory consolidation...")
+                        dream_engine = DreamEngine()
+                        # Construct a temporary WorkerResult to pass to consolidate_task_run
+                        temp_res = WorkerResult(
+                            task_id=task.task_id,
+                            worker_id=self.worker_id,
+                            status=status,
+                            artifacts=[],
+                            logs="\n".join(logs),
+                            error=error_msg,
+                            duration_ms=(time.time() - start_time) * 1000
+                        )
+                        await dream_engine.consolidate_task_run(
+                            task=task,
+                            result=temp_res,
+                            provider=provider,
+                            model=config.agents.defaults.model
+                        )
+                        log_event("Dream Engine consolidation completed successfully.")
+                    except Exception as e:
+                        logger.error(f"Dream Engine consolidation failed: {e}", exc_info=True)
+                        log_event(f"Dream Engine consolidation failed: {e}")
+
+
+            # 5. Gather and Register Artifacts (Runs in SUCCESS, FAILED or CANCELLED status)
+            # Write execution log file
+            log_file = sandbox_dir / "execution.log"
+            log_file.write_text("\n".join(logs))
+            
+            # Register execution log file
+            try:
+                log_artifact = self.artifact_registry.register_file(
+                    task_id=task.task_id,
+                    worker_id=self.worker_id,
+                    file_path=log_file,
+                    artifact_type=ArtifactType.RUN_LOG
+                )
+                artifacts.append(log_artifact)
+            except Exception as e:
+                logger.error(f"Failed to register log artifact: {e}")
+
+            # Scan the sandbox directory for any new output files generated by the task (e.g. outputs, logs, patches)
+            try:
+                scanned = self.artifact_registry.scan_and_register_dir(
+                    task_id=task.task_id,
+                    worker_id=self.worker_id,
+                    dir_path=sandbox_dir
+                )
+                # Filter out the execution.log which is already registered
+                for art in scanned:
+                    if art.path != str(log_file.resolve()):
+                        artifacts.append(art)
+            except Exception as e:
+                logger.error(f"Failed to scan and register sandbox artifacts: {e}")
+
+        except Exception as e:
+            status = TaskStatus.FAILED
+            error_msg = f"AgentLoop execution crashed: {str(e)}\n{traceback.format_exc()}"
+            log_event(error_msg)
+            logger.error(f"Execution crashed on task {task.task_id}: {e}", exc_info=True)
+            
+            # Re-write log file with traceback
+            try:
+                log_file = sandbox_dir / "execution.log"
+                log_file.write_text("\n".join(logs))
+            except Exception:
+                pass
+        finally:
+            self._current_task_id = None
+            self.clear_heartbeat()
+            # If daemon was not originally running in a loop, restore its state
+            # unless a shutdown signal changed self.running to False.
+            if not was_running and self.running:
+                self.running = False
+            if agent_loop_task and not agent_loop_task.done():
+                agent_loop_task.cancel()
+                try:
+                    await agent_loop_task
+                except Exception:
+                    pass
+
+        duration_ms = (time.time() - start_time) * 1000
+        
+        # Build WorkerResult
+        result = WorkerResult(
+            task_id=task.task_id,
+            worker_id=self.worker_id,
+            status=status,
+            artifacts=artifacts,
+            logs="\n".join(logs),
+            error=error_msg,
+            duration_ms=duration_ms
+        )
+        
+        # Publish result to Redis Stream
+        try:
+            self.event_bus.publish_result(self.results_stream, result)
+            self.event_bus.ack_message(self.tasks_stream, self.group_name, message_id)
+            self.event_bus.delete_message(self.tasks_stream, message_id)
+            logger.info(f"Task {task.task_id} execution result published. Stream message ACKed & Cleaned.")
+        except Exception as e:
+            logger.error(f"Failed to publish result or ACK message for task {task.task_id}: {e}")
+
+    def update_heartbeat(self, task_id: str):
+        """
+        Updates worker heartbeat in Redis with a 5s expiration.
+        """
+        try:
+            heartbeat_key = f"heartbeat:worker:{self.worker_id}"
+            payload = {
+                "worker_id": self.worker_id,
+                "task_id": task_id,
+                "timestamp": time.time(),
+                "status": "RUNNING"
+            }
+            self.event_bus.client.setex(heartbeat_key, 5, json.dumps(payload))
+            logger.debug(f"Heartbeat updated for worker {self.worker_id} on task {task_id}")
+        except Exception as e:
+            logger.warning(f"Failed to update heartbeat in Redis: {e}")
+
+    def clear_heartbeat(self):
+        """
+        Clears worker heartbeat from Redis.
+        """
+        try:
+            heartbeat_key = f"heartbeat:worker:{self.worker_id}"
+            self.event_bus.client.delete(heartbeat_key)
+        except Exception as e:
+            logger.warning(f"Failed to clear heartbeat in Redis: {e}")
+
+if __name__ == "__main__":
+    daemon = WorkerDaemon()
+    daemon.run()
