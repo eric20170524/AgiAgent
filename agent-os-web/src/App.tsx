@@ -157,7 +157,7 @@ export default function App() {
   }, [selectedDagId]);
 
   // Handle clicking on DAG nodes to show execution results
-  const onNodeClick = useCallback((event: React.MouseEvent, node: any) => {
+  const onNodeClick = useCallback((_event: React.MouseEvent, node: any) => {
     const nodeStatus = node.data?.status;
     if (['SUCCESS', 'FAILED', 'RUNNING', 'SUSPENDED'].includes(nodeStatus)) {
       setSelectedNodeId(node.id);
@@ -277,7 +277,7 @@ export default function App() {
   const fetchData = useCallback(async () => {
     try {
       // 1. Fetch DAG summaries
-      const dagsRes = await fetch('http://localhost:18080/api/dags');
+      const dagsRes = await fetch('/api/dags');
       if (dagsRes.ok) {
         const dagsData = await dagsRes.json();
         setDags(dagsData);
@@ -287,14 +287,14 @@ export default function App() {
       }
 
       // 2. Fetch worker heartbeats
-      const workersRes = await fetch('http://localhost:18080/api/workers/heartbeats');
+      const workersRes = await fetch('/api/workers/heartbeats');
       if (workersRes.ok) {
         const workersData = await workersRes.json();
         setWorkers(workersData);
       }
 
       // 3. Fetch pending HITL
-      const hitlRes = await fetch('http://localhost:18080/api/hitl/pending');
+      const hitlRes = await fetch('/api/hitl/pending');
       if (hitlRes.ok) {
         const hitlData = await hitlRes.json();
         setHitlRequests(hitlData);
@@ -308,7 +308,7 @@ export default function App() {
   const fetchSelectedDagStatus = useCallback(async () => {
     if (!selectedDagId) return;
     try {
-      const res = await fetch(`http://localhost:18080/api/dag/status/${selectedDagId}`);
+      const res = await fetch(`/api/dag/status/${selectedDagId}`);
       if (res.ok) {
         const dagData: TaskDAG = await res.json();
         setSelectedDag(dagData);
@@ -343,7 +343,7 @@ export default function App() {
     if (!goalInput.trim()) return;
     setSubmitting(true);
     try {
-      const res = await fetch('http://localhost:18080/api/dag/submit', {
+      const res = await fetch('/api/dag/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ goal: goalInput }),
@@ -362,9 +362,9 @@ export default function App() {
   };
 
   // Respond to HITL Gate
-  const handleHITLResponse = async (taskId: string, decision: 'approve' | 'reject') => {
+  const handleHITLResponse = async (taskId: string, decision: string) => {
     try {
-      const res = await fetch('http://localhost:18080/api/hitl/respond', {
+      const res = await fetch('/api/hitl/respond', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ task_id: taskId, decision }),

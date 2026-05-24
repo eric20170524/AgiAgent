@@ -4,11 +4,13 @@ import json
 import time
 import logging
 import asyncio
+from pathlib import Path
 from typing import Dict, List, Optional
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 import redis
 
 # Set up paths to import packages
@@ -296,3 +298,54 @@ def get_artifact_content(path: str):
         return content
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read file: {e}")
+
+
+# ============================================================
+# Static file serving for agent-os-web frontend
+# Must be mounted AFTER all /api/* routes to avoid conflicts
+# ============================================================
+_backend_dir = os.path.dirname(os.path.abspath(__file__))
+_agent_os_root = os.path.abspath(os.path.join(_backend_dir, ".."))
+_project_root = os.path.abspath(os.path.join(_agent_os_root, ".."))
+
+# Look for agent-os-web/dist relative to project root
+_web_dist = os.path.join(_project_root, "agent-os-web", "dist")
+
+if os.path.exists(_web_dist) and os.path.isdir(_web_dist):
+    # Serve static assets (js/css bundles)
+    _assets_dir = os.path.join(_web_dist, "assets")
+    if os.path.exists(_assets_dir):
+        app.mount("/assets", StaticFiles(directory=_assets_dir), name="agentos-assets")
+
+    # SPA catch-all: serve index.html for any unmatched non-/api path
+    @app.get("/")
+    async def serve_agentos_root():
+        return FileResponse(os.path.join(_web_dist, "index.html"))
+
+    @app.get("/{full_path:path}")
+    async def serve_agentos_spa(full_path: str):
+        # Let /api/* routes be handled by their own routers
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        # Serve specific file if it exists
+        file_path = os.path.join(_web_dist, full_path)
+        if os.path.isfile(file_path):
+            return FileResponse(file_path)
+        # Fall back to SPA index
+        return FileResponse(os.path.join(_web_dist, "index.html"))
+
+    logger.info(f"Agent-OS web UI serving from: {_web_dist}")
+else:
+    logger.warning(
+        f"agent-os-web dist not found at {_web_dist}. "
+        "Run 'cd agent-os-web && npm run build' to enable the web UI."
+    )
+
+    @app.get("/")
+    async def serve_agentos_no_dist():
+        return HTMLResponse(
+            content="<html><body style='background:#0a0b0e;color:#64748b;font-family:monospace;padding:2rem'>"
+            "<h2>Agent-OS API is running</h2>"
+            "<p>Web UI not found. Run <code>cd agent-os-web &amp;&amp; npm run build</code> first.</p>"
+            "</body></html>"
+        )

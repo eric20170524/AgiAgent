@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgiAgent Unified Dashboard</title>
+  <style>
+    :root {
+      --bg-darker: #08090c;
+      --bg-dark: #0f111a;
+      --sidebar-bg: linear-gradient(180deg, #0d0f16 0%, #07080c 100%);
+      --border-color: rgba(255, 255, 255, 0.06);
+      
+      --nanomate-theme: #6366f1; /* Indigo-500 */
+      --agentos-theme: #3b82f6; /* Blue-500 */
+      
+      --text-active: #f8fafc;
+      --text-inactive: #475569;
+      --text-hover: #94a3b8;
+      
+      --transition-speed: 0.3s;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-darker);
+      color: #cbd5e1;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* Activity Bar (Sidebar) */
+    .activity-bar {
+      width: 72px;
+      height: 100vh;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 20px 0;
+      z-index: 10;
+      flex-shrink: 0;
+    }
+
+    .brand-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 24px;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--nanomate-theme) 0%, var(--agentos-theme) 100%);
+      box-shadow: 0 0 15px rgba(99, 102, 241, 0.3);
+      position: relative;
+    }
+
+    .brand-logo::after {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      background: #0d0f16;
+      border-radius: 9px;
+      z-index: 1;
+    }
+
+    .brand-logo svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: url(#brand-grad);
+      stroke-width: 2;
+      z-index: 2;
+    }
+
+    .nav-items {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .nav-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: all var(--transition-speed) cubic-bezier(0.4, 0, 0.2, 1);
+      color: var(--text-inactive);
+    }
+
+    .nav-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: currentColor;
+      transition: transform var(--transition-speed) ease, color var(--transition-speed) ease;
+    }
+
+    .nav-btn:hover {
+      color: var(--text-hover);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .nav-btn:hover svg {
+      transform: scale(1.1);
+    }
+
+    /* Active Indicator Line & State */
+    .nav-btn::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 15%;
+      height: 70%;
+      width: 3px;
+      border-radius: 0 4px 4px 0;
+      background-color: transparent;
+      transition: background-color var(--transition-speed) ease, height var(--transition-speed) ease;
+    }
+
+    /* NanoMate Active */
+    .nav-btn.active.nanomate-btn {
+      color: var(--text-active);
+      background: rgba(99, 102, 241, 0.12);
+      box-shadow: inset 0 0 10px rgba(99, 102, 241, 0.05);
+    }
+    .nav-btn.active.nanomate-btn::before {
+      background-color: var(--nanomate-theme);
+      height: 70%;
+    }
+
+    /* Agent-OS Active */
+    .nav-btn.active.agentos-btn {
+      color: var(--text-active);
+      background: rgba(59, 130, 246, 0.12);
+      box-shadow: inset 0 0 10px rgba(59, 130, 246, 0.05);
+    }
+    .nav-btn.active.agentos-btn::before {
+      background-color: var(--agentos-theme);
+      height: 70%;
+    }
+
+    /* Bottom Section */
+    .bottom-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .status-indicator {
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: #ef4444; /* Default to Red/offline */
+      transition: background-color var(--transition-speed) ease, box-shadow var(--transition-speed) ease;
+    }
+
+    .status-dot.connecting {
+      background-color: #f59e0b; /* Amber */
+      box-shadow: 0 0 8px #f59e0b;
+      animation: pulse 1.5s infinite alternate;
+    }
+
+    .status-dot.online {
+      background-color: #10b981; /* Emerald */
+      box-shadow: 0 0 8px #10b981;
+    }
+
+    .status-dot.redis-error {
+      background-color: #f59e0b; /* Amber */
+      box-shadow: 0 0 8px #f59e0b;
+      animation: pulse-slow 2s infinite alternate;
+    }
+
+    /* Tooltip */
+    .tooltip {
+      position: absolute;
+      left: 80px;
+      background: #0f172a;
+      border: 1px solid var(--border-color);
+      color: #cbd5e1;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(-10px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+    }
+
+    .nav-btn:hover .tooltip,
+    .status-indicator:hover .tooltip {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    /* Main Content */
+    .content-area {
+      flex: 1;
+      height: 100vh;
+      position: relative;
+      background-color: var(--bg-darker);
+    }
+
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background-color: transparent;
+      display: none;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    iframe.active {
+      display: block;
+    }
+
+    /* Splash / Loading Screen */
+    .splash-screen {
+      position: fixed;
+      inset: 0;
+      background-color: var(--bg-darker);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    .splash-screen.fade-out {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .spinner-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .pulsing-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, var(--nanomate-theme) 0%, var(--agentos-theme) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: pulse-logo 2s infinite alternate;
+      box-shadow: 0 0 30px rgba(99, 102, 241, 0.4);
+      position: relative;
+    }
+
+    .pulsing-logo::after {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      background: #0d0f16;
+      border-radius: 16px;
+      z-index: 1;
+    }
+
+    .pulsing-logo svg {
+      width: 40px;
+      height: 40px;
+      fill: none;
+      stroke: url(#brand-grad-large);
+      stroke-width: 2;
+      z-index: 2;
+    }
+
+    .loading-text {
+      font-size: 14px;
+      font-weight: 500;
+      color: #94a3b8;
+      letter-spacing: 0.05em;
+      min-height: 20px;
+    }
+
+    @keyframes pulse {
+      0% { opacity: 0.6; box-shadow: 0 0 4px #f59e0b; }
+      100% { opacity: 1; box-shadow: 0 0 12px #f59e0b; }
+    }
+
+    @keyframes pulse-slow {
+      0% { opacity: 0.5; box-shadow: 0 0 4px #f59e0b; }
+      100% { opacity: 1; box-shadow: 0 0 12px #ef4444; }
+    }
+
+    @keyframes pulse-logo {
+      0% { transform: scale(0.95); box-shadow: 0 0 20px rgba(99, 102, 241, 0.2); }
+      100% { transform: scale(1.05); box-shadow: 0 0 40px rgba(99, 102, 241, 0.5); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Brand Gradients (Shared) -->
+  <svg style="width:0; height:0; position:absolute;">
+    <defs>
+      <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#6366f1" />
+        <stop offset="100%" stop-color="#3b82f6" />
+      </linearGradient>
+      <linearGradient id="brand-grad-large" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#6366f1" />
+        <stop offset="100%" stop-color="#3b82f6" />
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <!-- Splash / Loading Screen -->
+  <div id="splash" class="splash-screen">
+    <div class="spinner-container">
+      <div class="pulsing-logo">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 2L2 7v10l10 5 10-5V7L12 2zM12 6l6 3v6l-6 3-6-3V9l6-3z"/>
+        </svg>
+      </div>
+      <div class="loading-text" id="loading-msg">Initializing Agent Control Center...</div>
+    </div>
+  </div>
+
+  <!-- Activity Bar (Sidebar) -->
+  <div class="activity-bar">
+    <div class="brand-section">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 2L2 7v10l10 5 10-5V7L12 2zM12 6l6 3v6l-6 3-6-3V9l6-3z"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="nav-items">
+      <!-- Agent-OS Navigation Button -->
+      <button id="agentos-tab" class="nav-btn active agentos-btn" onclick="switchTab('agentos')">
+        <svg viewBox="0 0 24 24">
+          <!-- Network Node / Topology Grid Icon -->
+          <path d="M4 4h4v4H4V4zm6 2h4v2h-4V6zm0 6h4v2h-4v-2zm-6 2h4v4H4v-4zm12-8h4v4h-4V6zm-2 10h4v2h-4v-2zm2-4h4v2h-4v-2zm-6 4h4v4h-4v-4z"/>
+        </svg>
+        <span class="tooltip">Agent-OS Engine</span>
+      </button>
+
+      <!-- NanoMate Navigation Button -->
+      <button id="nanomate-tab" class="nav-btn nanomate-btn" onclick="switchTab('nanomate')">
+        <svg viewBox="0 0 24 24">
+          <!-- Robot / Bot Head Icon -->
+          <path d="M12 2a3 3 0 0 0-3 3v1H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4V5a3 3 0 0 0-3-3zm0 2a1 1 0 0 1 1 1v1h-2V5a1 1 0 0 1 1-1zM6 9h3v2H6V9zm9 0h3v2h-3V9zm-8 6h10v2H7v-2z"/>
+        </svg>
+        <span class="tooltip">NanoMate Control</span>
+      </button>
+    </div>
+
+    <div class="bottom-section">
+      <!-- Health / Connection Status Indicator -->
+      <div class="status-indicator">
+        <div id="status-dot" class="status-dot connecting"></div>
+        <span class="tooltip" id="status-text">Connecting to Backend...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content Area housing the two iframes -->
+  <div class="content-area">
+    <iframe id="os-frame" class="active"></iframe>
+    <iframe id="nm-frame"></iframe>
+  </div>
+
+  <script>
+    let nmPort = null;
+    let osPort = null;
+    let checkInterval = null;
+
+    // Check if pywebview is ready and load the ports
+    if (window.pywebview && window.pywebview.api) {
+      init();
+    } else {
+      window.addEventListener('pywebviewready', init);
+    }
+
+    async function init() {
+      const msgEl = document.getElementById('loading-msg');
+      try {
+        const api = window.pywebview.api;
+        
+        msgEl.innerText = "Connecting to NanoMate backend...";
+        nmPort = await api.get_backend_port();
+        
+        msgEl.innerText = "Connecting to Agent-OS backend...";
+        osPort = await api.get_agentos_port();
+        
+        console.log(`Ports retrieved: NanoMate=${nmPort}, Agent-OS=${osPort}`);
+        
+        // Load the iframes
+        document.getElementById('nm-frame').src = `http://127.0.0.1:${nmPort}/?_t=${Date.now()}`;
+        document.getElementById('os-frame').src = `http://127.0.0.1:${osPort}/`;
+        
+        msgEl.innerText = "Services started. Loading interface...";
+        
+        // Hide splash screen after iframes are given a small window to start rendering
+        setTimeout(() => {
+          document.getElementById('splash').classList.add('fade-out');
+        }, 800);
+
+        // Start checking health status of Agent-OS & Redis
+        startHealthCheck();
+      } catch (err) {
+        console.error("Initialization failed:", err);
+        msgEl.innerText = "Error: Failed to fetch service ports from Python API.";
+        msgEl.style.color = "#ef4444";
+      }
+    }
+
+    // Tab switching logic (preserves state by toggling display)
+    function switchTab(tabId) {
+      const nmTab = document.getElementById('nanomate-tab');
+      const osTab = document.getElementById('agentos-tab');
+      const nmFrame = document.getElementById('nm-frame');
+      const osFrame = document.getElementById('os-frame');
+
+      if (tabId === 'nanomate') {
+        nmTab.classList.add('active');
+        osTab.classList.remove('active');
+        nmFrame.classList.add('active');
+        osFrame.classList.remove('active');
+      } else if (tabId === 'agentos') {
+        osTab.classList.add('active');
+        nmTab.classList.remove('active');
+        osFrame.classList.add('active');
+        nmFrame.classList.remove('active');
+      }
+    }
+
+    // Periodically verify the backend API & Redis status
+    function startHealthCheck() {
+      if (checkInterval) clearInterval(checkInterval);
+      
+      const check = async () => {
+        const dot = document.getElementById('status-dot');
+        const text = document.getElementById('status-text');
+        
+        if (!osPort) return;
+        
+        try {
+          // Fetch the health endpoint of the Agent-OS API
+          const response = await fetch(`http://127.0.0.1:${osPort}/api/health`, {
+            method: 'GET',
+            mode: 'cors',
+            cache: 'no-cache'
+          });
+          
+          if (!response.ok) {
+            throw new Error(`HTTP error status: ${response.status}`);
+          }
+          
+          const data = await response.json();
+          if (data.status === 'healthy') {
+            dot.className = 'status-dot online';
+            text.innerText = 'Connected: API & Redis OK';
+          } else {
+            dot.className = 'status-dot redis-error';
+            text.innerText = `Redis Down: ${data.redis || 'Disconnected'}`;
+          }
+        } catch (err) {
+          console.warn("Health check request failed:", err.message);
+          dot.className = 'status-dot connecting';
+          text.innerText = 'Connecting to API server...';
+        }
+      };
+
+      // Check immediately
+      check();
+      // Poll every 5 seconds
+      checkInterval = setInterval(check, 5000);
+    }
+
+    // Active same-origin pywebview injection inside iframes
+    function injectPyWebViewToIframes() {
+      if (!window.pywebview) return;
+      
+      const nmFrame = document.getElementById('nm-frame');
+      const osFrame = document.getElementById('os-frame');
+      
+      [nmFrame, osFrame].forEach(iframe => {
+        if (iframe && iframe.contentWindow) {
+          try {
+            if (!iframe.contentWindow.pywebview) {
+              iframe.contentWindow.pywebview = window.pywebview;
+              // Dispatch standard pywebviewready event inside iframe
+              const event = new iframe.contentWindow.CustomEvent('pywebviewready');
+              iframe.contentWindow.dispatchEvent(event);
+              console.log(`Injected pywebview into ${iframe.id} successfully`);
+            }
+          } catch (e) {
+            // Silence cross-origin warnings if frame has not loaded yet
+          }
+        }
+      });
+    }
+
+    // Fast-polling window injection to catch mounting components early
+    setInterval(injectPyWebViewToIframes, 50);
+  </script>
+</body>
+</html>

@@ -11,8 +11,7 @@ import {
   Download, 
   RefreshCw, 
   BookOpen, 
-  ShieldAlert,
-  ArrowRight
+  ShieldAlert
 } from 'lucide-react';
 
 interface Artifact {
@@ -147,7 +146,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
   const fetchArtifactContent = async (path: string) => {
     setArtifactLoading(true);
     try {
-      const res = await fetch(`http://localhost:18080/api/artifacts/content?path=${encodeURIComponent(path)}`);
+      const res = await fetch(`/api/artifacts/content?path=${encodeURIComponent(path)}`);
       if (res.ok) {
         const text = await res.text();
         setArtifactContent(text);
@@ -437,7 +436,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
                           {t.previewArtifact}
                         </button>
                         <a
-                          href={`http://localhost:18080/api/artifacts/content?path=${encodeURIComponent(art.path)}`}
+                          href={`/api/artifacts/content?path=${encodeURIComponent(art.path)}`}
                           download={getFileName(art.path)}
                           className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-850 rounded"
                         >

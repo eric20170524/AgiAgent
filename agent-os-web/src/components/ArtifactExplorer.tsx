@@ -17,7 +17,7 @@ interface ArtifactExplorerProps {
   lang?: 'zh' | 'en';
   dagNodes?: {
     [key: string]: {
-      status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+      status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'SUSPENDED';
       task?: {
         task_id: string;
         goal: string;
@@ -67,8 +67,8 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
   const fetchArtifacts = async () => {
     try {
       const url = taskId 
-        ? `http://localhost:18080/api/artifacts?task_id=${encodeURIComponent(taskId)}`
-        : 'http://localhost:18080/api/artifacts';
+        ? `/api/artifacts?task_id=${encodeURIComponent(taskId)}`
+        : '/api/artifacts';
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
@@ -87,7 +87,7 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`http://localhost:18080/api/artifacts/content?path=${encodeURIComponent(path)}`);
+      const res = await fetch(`/api/artifacts/content?path=${encodeURIComponent(path)}`);
       if (res.ok) {
         const text = await res.text();
         setContent(text);
@@ -310,7 +310,7 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
                 </span>
               </div>
               <a
-                href={`http://localhost:18080/api/artifacts/content?path=${encodeURIComponent(selectedArtifact.path)}`}
+                href={`/api/artifacts/content?path=${encodeURIComponent(selectedArtifact.path)}`}
                 download={getFileName(selectedArtifact.path)}
                 className="flex items-center gap-1 text-slate-400 hover:text-blue-400 transition"
               >
