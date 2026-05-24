@@ -10,7 +10,8 @@
 3. [三、前端界面演进与交互设计](#三前端界面演进与交互设计)
 4. [四、工程暗坑与规避建议（结合 6_DEV_LESSONS 痛点）](#四工程暗坑与规避建议结合-6_dev_lessons-痛点)
 5. [五、6 周落地实施路线图（Redis Streams + UV 进程级极简版）](#五6-周落地实施路线图redis-streams--uv-进程级极简版)
-6. [六、总结与终局抉择](#六总结与终局抉择)
+6. [六、核心执行流程对比与 WorkerDaemon 机制](#六核心执行流程对比与-workerdaemon-机制)
+7. [七、总结与终局抉择](#七总结与终局抉择)
 
 ---
 
@@ -188,7 +189,109 @@ graph TD
 
 ---
 
-## 六、总结与终局抉择
+## 六、核心执行流程对比与 WorkerDaemon 机制
+
+在 `Antigravity` + `nanobot` 的系统落地中，明确“编排脑”与“执行手”之间执行流的边界和实现细节至关重要。
+
+### 6.1 agent-os 子流程（Task DAG）执行流程
+`agent-os` 作为宏观控制脑（Layer 1），采用**前置规划与异步并发调度**模式。
+1. **接口接收**：后端 API（[submit_dag](file:///Users/lm/pyProj/AgiAgent/agent-os/backend/main.py#L263)）接收目标 Goal，生成 DAG 任务占位，并将执行委托给后台线程（[run_dag_background](file:///Users/lm/pyProj/AgiAgent/agent-os/backend/main.py#L124)）。
+2. **前置规划 (LLM Plan)**：[Orchestrator](file:///Users/lm/pyProj/AgiAgent/agent-os/packages/shared/orchestrator.py#L28) 调用大模型将任务静态分解为具有依赖关系的 `WorkerTask` 节点图。
+3. **调度循环**：编排器轮询状态，一旦某节点的全部依赖皆为 `SUCCESS`，则将其投递至 Redis Streams 队列 `agent-os:tasks`（由 `WorkerDaemon` 认领消费）。
+4. **痛觉自愈 (O-T-A-R)**：捕获子节点执行失败反馈，在重试限额内通过 LLM 进行自愈决策（`retry` 注入痛点反馈或 `compensate` 动态插入补救节点）。超限或无法自愈时挂起（`SUSPENDED`）并发布人机协同审批请求。
+
+### 6.2 NanoMate 对话（ReAct Loop）执行流程
+`NanoMate` 作为轻量运行时（Layer 2），采用**会话驱动的单线程 ReAct 推理环**模式。
+1. **消息接收**：通过 PTY 终端、WebSocket 或 MQTT 消费 InboundMessage（[process_direct](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/loop.py#L945)）。
+2. **上下文组装**：[ContextBuilder](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/context.py#L17) 自动载入 Session 历史、全局规范（`SOUL.md`）、局部工作目录 CLAUDE.md 规则等，生成 LLM 输入。
+3. **ReAct 迭代循环**：[_run_agent_loop](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/loop.py#L262) 中，大模型在迭代周期（最高 40 轮）内自主决策。如调用工具，则并发执行所有 Tool，结果喂回上下文；如触发高危指令拦截（`HITLRequiredException`），则阻断并等待用户手动确认（approve/reject）后再行推进。
+
+### 6.3 nanobot_worker daemon 详细流程
+[WorkerDaemon](file:///Users/lm/pyProj/AgiAgent/agent-os/workers/nanobot_worker/daemon.py#L46) 是将 `nanobot_core` 包装为分布式生产级 Worker 的关键。其执行管道如下：
+1. **沙箱隔离 (Sandbox)**：在 `~/.nanobot/workspaces/` 下秒级利用 `uv venv` 自动生成干净的隔离沙箱环境，隔离前序依赖污染。
+2. **环境覆盖注入**：强制将 `AgentLoop` 的工作路径限制在沙箱，并将 venv 的 `bin/` 目录前置追加到系统执行 PATH，使后续工具自动运行在此隔离环境中。
+3. **上下文分层加载**：利用 [ContextBroker](file:///Users/lm/pyProj/AgiAgent/agent-os/packages/shared/context_broker.py) 装载由 Global 规则、Vector DB 知识和 Task 参考构成的富文本上下文。
+4. **主动监控自检 (Active Monitor)**：主线程每 0.5s 轮询 Redis：
+   - 保持 5s 过期时间的 Worker 心跳状态。
+   - 持续探测 Cancellation 状态。一旦捕获取消信号，强制 Kill 正在运行 of AgentLoop 协程，防止失控。
+   - 处理 `HITLRequiredException`，将拦截细节发布至 `agent-os:hitl_requests` 流，并进入阻塞心跳环，直至读取到 `agent-os:hitl_responses` 的回复（超时则 reject）。
+5. **记忆整理与资产收割**：
+   - 唤醒 `DreamEngine` 进行大模型记忆提炼并写入向量库。
+   - 归档 `execution.log` 并扫描整个沙箱目录，生成哈希校验码，将所有生成物作为不可变资产（Artifacts）登记至 `ArtifactRegistry` 中，最后向 Redis 推送 `WorkerResult` 并 ACK 队列。
+
+### 6.4 两个流程的核心对比与互补
+
+| 对比维度 | agent-os 子流程 (Task DAG) | NanoMate 对话流程 (ReAct Loop) |
+| :--- | :--- | :--- |
+| **驱动源** | **Queue-Driven（队列驱动）**：Redis 任务认领。 | **Message-Driven（消息驱动）**：聊天窗口即时消息。 |
+| **设计定位** | **控制层分布式脑**：适合复杂、长耗时工程任务。 | **交互层即时响应小脑**：适合问答与敏捷探索。 |
+| **输出核心** | **不可变资产 (Artifacts)**：Diff、日志和验证结果。 | **对话文本回复**。 |
+| **沙箱防污染** | **进程级 venv 沙箱隔离**。 | **共享工作区**。 |
+| **取消控制** | **Active Monitor** 后台非阻塞取消。 | 线程阻断，无法中途停止。 |
+
+### 6.5 生产级最佳实践落体现状
+这套工程实践已在底层高度集成并得到验证：
+1. **内置工具链集成**：[Verify](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/tools/verify_project.py)、[Playwright](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/tools/playwright.py)、[Bootstrap](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/tools/app_builder.py)、[Glob](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/tools/glob_tool.py) 和 [Grep](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/tools/grep_tool.py) 已经在 core loop 中默认注册，供 `WorkerDaemon` 直接调度使用，单元测试覆盖率完备（参见 [test_new_tools.py](file:///Users/lm/pyProj/AgiAgent/NanoMate/tests/tools/test_new_tools.py)）。
+2. **系统提示词优化**：[ContextBuilder](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/context.py#L146) 系统指令中已固化 `Anti-Overengineering`（防过度工程）、`Caution-First`（安全拦截）和 `Tool Preference`（内置工具优先）三项红线准则。
+3. **本地规则与压缩**：实现了基于 CLAUDE.md 的局部规约分层近因加载加载，以及用于上下文提炼提纯的 `/compact` 机制。
+
+---
+
+在架构设计上，**`WorkerDaemon` 的任务执行流程**与 **`NanoMate` 原生的对话执行流程（ReAct Loop）**并不是“谁比谁更好”的替代关系，而是**针对完全不同的应用场景、处于不同系统层级的互补设计**。
+
+它们的关系类似于**“企业级后台异步任务系统”**与**“即时通讯聊天机器人”**的区别。以下是深入对比和各自的适用场景：
+
+---
+
+### 一、 两个流程的核心对比
+
+| 维度 | NanoMate 对话执行流程 (ReAct Loop) | WorkerDaemon 任务执行流程 (Sidecar) |
+| :--- | :--- | :--- |
+| **设计定位** | **轻量交互级小脑**（探索与即时回复） | **工程生产级执行器**（后台自治与隔离交付） |
+| **驱动模式** | **Message-Driven（消息驱动）**：收到一条消息，跑一次 ReAct，回一条消息。 | **Queue-Driven（队列驱动）**：从 Redis Streams 认领 Task，运行到结束。 |
+| **输出核心** | **回复文本**：大模型的话痨式答复。 | **不可变资产 (Artifacts)**：代码 Diff、执行日志、验证报告。 |
+| **安全沙箱** | 共享工作区，容易受前序运行遗留的依赖污染。 | **物理级别进程隔离**：自动利用 `uv venv` 秒级拉起干净隔离空间，避免环境污染。 |
+| **生命周期** | 无法被中途取消，高危拦截时会导致整个聊天 Session 锁死。 | **Active Monitor（主动心跳与取消监测）**：支持异步中断和后台守护。 |
+
+---
+
+### 二、 为什么 `WorkerDaemon` 的流程更适合“工程和任务执行”？
+
+对于**长耗时、高风险、需要修改代码并跑测试的开发任务**（例如自动化修 Bug、跑 E2E 测试），`WorkerDaemon` 明显更好：
+
+1. **环境防污染与自愈能力**：
+   - `NanoMate` 的 ReAct Loop 直接在主工作区运行。如果模型安装了错误的 pip 包或搞乱了依赖，会直接导致主进程后续任务崩溃。
+   - `WorkerDaemon` 每次都通过 `SandboxManager` 生成一个全新干净的 `.venv` 并修改 PATH。即使大模型在里面“玩坏了”环境，也只影响单次任务，具有极高的自愈与隔离性。
+2. **异步非阻塞与主动控制（Active Monitor）**：
+   - 跑测试或者编译可能需要几分钟。在 `NanoMate` 中，用户必须死等，且无法中途安全取消任务。
+   - `WorkerDaemon` 将 Agent 丢在后台，主守护线程每 0.5s 检查 Redis 中的 `cancel` 信号。用户随时可以中止运行，而不会导致系统僵死。
+3. **成果导向（Artifact-first）**：
+   - 我们最终要的是“修好的代码”和“测试报告”，而不是大模型打字输出的“我为您修改了某某行”。`WorkerDaemon` 强制在结束后扫描工作区，收割并登记 immutable artifact，使得结果天然可追溯、可审计。
+
+---
+
+### 三、 为什么 `NanoMate` 的对话流程更适合“用户交互”？
+
+对于**即时答疑、解释代码、轻量级探索**，`NanoMate` 原生的 ReAct Loop 更好：
+
+1. **极致的低延迟与流式体验**：
+   - `NanoMate` 的 Loop 支持 `chat_stream` 直出，配合流式 Strip 过滤器，用户能实时看到大模型的 `<think>` 思维链和终端输出，交互体验非常 premium。
+   - `WorkerDaemon` 由于经过了 Redis 队列中转和沙箱初始化，会有秒级的“冷启动”开销，不适合用于高频聊天。
+2. **Prompt Caching 友好**：
+   - 对话流利用持续的 `Session` 维持上下文历史。对于单用户交互，底层的大模型可以极高比例地命中 KV Cache（Prompt 缓存），响应速度极快且节省 Token。
+
+---
+
+### 总结：最优的结合方式
+
+正如系统蓝图（[反重力Mate.md](file:///Users/lm/pyProj/AgiAgent/docs/Agent%20OS%E6%BC%94%E8%BF%9B%E4%B9%8B%E8%B7%AF/%E5%8F%8D%E9%87%8D%E5%8A%9BMate.md#L8)）所阐述的终极形态：
+
+*   **NanoMate 对话流程 (ReAct)** 应当作为 **UI/网关入口**：负责接收用户模糊的自然语言输入，展示酷炫的思考流，在需要人机协作（HITL）时作为前端的审批操作台。
+*   **WorkerDaemon 执行流程 (Sidecar)** 应当作为 **底层执行核心**：当 Orchestrator 决定要去真正改文件、跑编译、部署项目时，将这些“脏活累活”包装成 `WorkerTask` 丢进 Redis Streams，由后台的 `WorkerDaemon` 在沙箱中静默、安全、可控地处理完毕，最后以 Artifact 形式交卷。
+
+---
+
+## 七、总结与终局抉择
 
 我们极力推荐将 `nanobot` 整合至 `Antigravity`。在定位上，不要把它当成一个全能的平台，而要当成一个**绝对服从、绝对干净、极低延迟且高度自愈的“边缘运行时 / Worker Runtime”**。
 
