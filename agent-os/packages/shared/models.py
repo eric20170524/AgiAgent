@@ -72,4 +72,5 @@ class DAGNode(BaseModel):
 class TaskDAG(BaseModel):
     dag_id: str
     nodes: Dict[str, DAGNode] = Field(default_factory=dict, description="Mapping from task_id to DAGNode")
+    project_id: Optional[str] = None
 

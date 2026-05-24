@@ -47,12 +47,69 @@ app.add_middleware(
 # Connect to Redis
 redis_client = redis.Redis(host="localhost", port=6379, decode_responses=True)
 
+class Project(BaseModel):
+    id: str
+    name: str
+    path: str
+    created_at: float
+
+class CreateProjectRequest(BaseModel):
+    path: str
+
 class SubmitGoalRequest(BaseModel):
     goal: str
+    project_id: Optional[str] = None
 
 class HITLResponseRequest(BaseModel):
     task_id: str
     decision: str
+
+def seed_projects():
+    try:
+        if redis_client.hlen("agent-os:projects") == 0:
+            logger.info("No projects found in Redis. Seeding default projects...")
+            # Seed home directory
+            home_dir = "/Users/lm"
+            home_proj = {
+                "id": "proj_home",
+                "name": home_dir,
+                "path": home_dir,
+                "created_at": time.time()
+            }
+            redis_client.hset("agent-os:projects", "proj_home", json.dumps(home_proj))
+            
+            # Sibling folders in pyProj
+            pyproj_dir = Path("/Users/lm/pyProj")
+            if pyproj_dir.exists() and pyproj_dir.is_dir():
+                for item in pyproj_dir.iterdir():
+                    if item.is_dir() and not item.name.startswith("."):
+                        proj_id = f"proj_{item.name.lower()}"
+                        proj = {
+                            "id": proj_id,
+                            "name": item.name,
+                            "path": str(item.resolve()),
+                            "created_at": time.time()
+                        }
+                        redis_client.hset("agent-os:projects", proj_id, json.dumps(proj))
+                        logger.info(f"Seeded project: {item.name} -> {item}")
+            else:
+                # Fallback to current workspace
+                current_proj_path = os.path.abspath(os.path.join(agent_os_root, ".."))
+                proj_name = os.path.basename(current_proj_path)
+                proj_id = f"proj_{proj_name.lower()}"
+                proj = {
+                    "id": proj_id,
+                    "name": proj_name,
+                    "path": current_proj_path,
+                    "created_at": time.time()
+                }
+                redis_client.hset("agent-os:projects", proj_id, json.dumps(proj))
+                logger.info(f"Seeded fallback project: {proj_name} -> {current_proj_path}")
+    except Exception as e:
+        logger.error(f"Failed to seed default projects: {e}")
+
+# Run seeding on startup
+seed_projects()
 
 def save_dag_to_redis(dag: TaskDAG):
     redis_client.set(f"agent-os:dag:{dag.dag_id}", dag.model_dump_json())
@@ -64,21 +121,34 @@ def get_dag_from_redis(dag_id: str) -> Optional[TaskDAG]:
         return TaskDAG.model_validate_json(data)
     return None
 
-async def run_dag_background(dag_id: str, goal: str):
-    logger.info(f"Background runner started for DAG {dag_id} with goal: {goal}")
+async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] = None):
+    logger.info(f"Background runner started for DAG {dag_id} with goal: {goal} and project_id: {project_id}")
     default_workspaces_dir = os.path.join(agent_os_root, "workspaces")
     
+    # Resolve project path if project_id is provided
+    project_path = default_workspaces_dir
+    if project_id:
+        try:
+            proj_data = redis_client.hget("agent-os:projects", project_id)
+            if proj_data:
+                proj = json.loads(proj_data)
+                project_path = proj["path"]
+                logger.info(f"Resolved project path: {project_path}")
+        except Exception as e:
+            logger.error(f"Failed to resolve project path for {project_id}: {e}")
+
     # Initialize Orchestrator
     orchestrator = Orchestrator()
     
     # 1. Plan the DAG
     try:
-        dag = await orchestrator.plan_dag(goal, dag_id, default_workspaces_dir)
+        dag = await orchestrator.plan_dag(goal, dag_id, project_path)
+        dag.project_id = project_id
         save_dag_to_redis(dag)
     except Exception as e:
         logger.error(f"Failed to plan DAG {dag_id}: {e}", exc_info=True)
         # Create a dummy failed DAG to report planning errors
-        failed_dag = TaskDAG(dag_id=dag_id)
+        failed_dag = TaskDAG(dag_id=dag_id, project_id=project_id)
         # Add a placeholder node indicating planning failure
         failed_dag.nodes[f"{dag_id}:planning"] = DAGNode(
             task=WorkerTask(
@@ -131,12 +201,70 @@ def health():
     except Exception as e:
         return {"status": "unhealthy", "redis": f"disconnected: {e}"}
 
+@app.get("/api/projects")
+def list_projects():
+    try:
+        data = redis_client.hgetall("agent-os:projects")
+        projects = []
+        for pid, pjson in data.items():
+            projects.append(json.loads(pjson))
+        projects.sort(key=lambda x: x["name"])
+        return projects
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list projects: {e}")
+
+@app.post("/api/projects")
+def create_project(req: CreateProjectRequest):
+    path_str = req.path.strip()
+    if not path_str:
+        raise HTTPException(status_code=400, detail="Path cannot be empty")
+    
+    path = Path(path_str).resolve()
+    # Create directory if it does not exist
+    if not path.exists():
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            logger.info(f"Created new project directory at: {path}")
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to create directory: {e}")
+    elif not path.is_dir():
+        raise HTTPException(status_code=400, detail="Specified path is not a directory")
+
+    name = path.name or str(path)
+    # Generate unique ID
+    project_id = f"proj_{name.lower().replace(' ', '_')}_{os.urandom(2).hex()}"
+    
+    proj = {
+        "id": project_id,
+        "name": name,
+        "path": str(path),
+        "created_at": time.time()
+    }
+    
+    try:
+        redis_client.hset("agent-os:projects", project_id, json.dumps(proj))
+        return proj
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save project: {e}")
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: str):
+    try:
+        res = redis_client.hdel("agent-os:projects", project_id)
+        if res == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return {"status": "ok"}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=500, detail=f"Failed to delete project: {e}")
+
 @app.post("/api/dag/submit")
 def submit_dag(req: SubmitGoalRequest, background_tasks: BackgroundTasks):
     dag_id = f"dag_{int(time.time())}_{os.urandom(2).hex()}"
     
     # Initialize a placeholder DAG in Redis
-    initial_dag = TaskDAG(dag_id=dag_id)
+    initial_dag = TaskDAG(dag_id=dag_id, project_id=req.project_id)
     initial_dag.nodes[f"{dag_id}:planning"] = DAGNode(
         task=WorkerTask(
             task_id=f"{dag_id}:planning",
@@ -148,7 +276,7 @@ def submit_dag(req: SubmitGoalRequest, background_tasks: BackgroundTasks):
     save_dag_to_redis(initial_dag)
     
     # Dispatch planning & execution to background
-    background_tasks.add_task(run_dag_background, dag_id, req.goal)
+    background_tasks.add_task(run_dag_background, dag_id, req.goal, req.project_id)
     
     return {"dag_id": dag_id, "status": "planning"}
 
@@ -198,9 +326,11 @@ def list_dags():
                     "running": running_count,
                     "suspended": suspended_count,
                     "pending": nodes_count - (success_count + failed_count + running_count + suspended_count)
-                }
+                },
+                "project_id": dag.project_id
             })
     return dags_summary
+
 
 @app.get("/api/dag/status/{dag_id}")
 def dag_status(dag_id: str):
