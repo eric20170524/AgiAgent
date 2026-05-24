@@ -153,8 +153,8 @@ echo "   ✅ Backend API is running (PID=$API_PID)."
 # ------------------------------------------------------------------------------
 echo ""
 echo "🚀 [Step 3] Launching Agent-OS Worker Daemon (log: $WORKER_LOG)..."
-cd "$BASE_DIR"
-PYTHONUNBUFFERED=1 uv run python agent-os/workers/nanobot_worker/daemon.py \
+cd "$BASE_DIR/agent-os"
+PYTHONUNBUFFERED=1 uv run python workers/nanobot_worker/daemon.py \
     > "$WORKER_LOG" 2>&1 &
 WORKER_PID=$!
 echo "$WORKER_PID" > "$WORKER_PID_FILE"

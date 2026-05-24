@@ -273,8 +273,8 @@ try {
     New-Item -ItemType File -Path $WorkerLog -Force | Out-Null
     
     # Start background process
-    Set-Location $ScriptDir
-    $WorkerProc = Start-Process -FilePath "uv" -ArgumentList "run python agent-os/workers/nanobot_worker/daemon.py" -NoNewWindow -PassThru -RedirectStandardOutput $WorkerLog -RedirectStandardError $WorkerLog
+    Set-Location (Join-Path $ScriptDir "agent-os")
+    $WorkerProc = Start-Process -FilePath "uv" -ArgumentList "run python workers/nanobot_worker/daemon.py" -NoNewWindow -PassThru -RedirectStandardOutput $WorkerLog -RedirectStandardError $WorkerLog
     $WorkerPid = $WorkerProc.Id
     $WorkerPid | Out-File -FilePath $WorkerPidFile -Encoding ascii -Force
     Write-Host "   PID=$WorkerPid saved to $WorkerPidFile"

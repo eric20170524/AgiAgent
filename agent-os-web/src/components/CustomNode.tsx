@@ -95,9 +95,10 @@ export const CustomNode: React.FC<CustomNodeProps> = ({ data }) => {
   };
 
   const styles = getStatusStyles();
+  const isClickable = ['SUCCESS', 'FAILED', 'RUNNING', 'SUSPENDED'].includes(data.status);
 
   return (
-    <div className={`w-80 rounded-lg border bg-slate-950/90 backdrop-blur-md text-slate-100 text-xs transition-all duration-300 ${styles.border}`}>
+    <div className={`w-80 rounded-lg border bg-slate-950/90 backdrop-blur-md text-slate-100 text-xs transition-all duration-300 ${styles.border} ${isClickable ? 'cursor-pointer hover:scale-[1.02] hover:border-blue-500/80 hover:shadow-[0_0_20px_rgba(59,130,246,0.15)] bg-slate-950/95' : ''}`}>
       {/* Handles for ReactFlow connections */}
       <Handle type="target" position={Position.Top} className="!bg-slate-700 !w-2.5 !h-2.5 !border-slate-900" />
       
@@ -142,9 +143,18 @@ export const CustomNode: React.FC<CustomNodeProps> = ({ data }) => {
             <strong>{t.error}:</strong> {data.error}
           </div>
         )}
+
+        {/* Click to inspect hint */}
+        {isClickable && (
+          <div className="text-[9px] text-slate-500/60 hover:text-blue-400/80 font-mono text-right pt-1 transition-colors flex items-center justify-end gap-1 select-none">
+            <span>{lang === 'zh' ? '查看详情' : 'Inspect'}</span>
+            <span>↗</span>
+          </div>
+        )}
       </div>
 
       <Handle type="source" position={Position.Bottom} className="!bg-slate-700 !w-2.5 !h-2.5 !border-slate-900" />
     </div>
   );
 };
+

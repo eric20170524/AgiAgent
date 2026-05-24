@@ -21,6 +21,8 @@ import {
 import { CustomNode } from './components/CustomNode';
 import { HITLGate } from './components/HITLGate';
 import { ArtifactExplorer } from './components/ArtifactExplorer';
+import { NodeResultPanel } from './components/NodeResultPanel';
+
 
 // Register custom node type
 const nodeTypes = {
@@ -137,9 +139,30 @@ export default function App() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
+  // Selected sub-process node for details panel
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  // Compute selectedNode from selectedDag dynamically to keep details updated during execution
+  const selectedNode = selectedNodeId && selectedDag?.nodes[selectedNodeId]
+    ? selectedDag.nodes[selectedNodeId]
+    : null;
+
   // ReactFlow state
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+
+  // Clear selected node when changing DAG
+  useEffect(() => {
+    setSelectedNodeId(null);
+  }, [selectedDagId]);
+
+  // Handle clicking on DAG nodes to show execution results
+  const onNodeClick = useCallback((event: React.MouseEvent, node: any) => {
+    const nodeStatus = node.data?.status;
+    if (['SUCCESS', 'FAILED', 'RUNNING', 'SUSPENDED'].includes(nodeStatus)) {
+      setSelectedNodeId(node.id);
+    }
+  }, []);
 
   // Helper to compute node depths recursively (to avoid cycles getting stuck)
   const getDepDepths = useCallback((
@@ -203,6 +226,7 @@ export default function App() {
             duration_ms: nodeData.result?.duration_ms,
             error: nodeData.result?.error,
             lang: lang,
+            nodeData: nodeData,
           }
         });
         
@@ -247,6 +271,7 @@ export default function App() {
     setNodes(rfNodes);
     setEdges(rfEdges);
   }, [lang, setNodes, setEdges, getDepDepths]);
+
 
   // Fetch lists of DAGs, heartbeats, and HITL requests
   const fetchData = useCallback(async () => {
@@ -555,6 +580,7 @@ export default function App() {
                   edges={edges}
                   onNodesChange={onNodesChange}
                   onEdgesChange={onEdgesChange}
+                  onNodeClick={onNodeClick}
                   nodeTypes={nodeTypes}
                   fitView
                   minZoom={0.2}
@@ -601,6 +627,15 @@ export default function App() {
       {/* Floating HITL Security Gate Alert */}
       <HITLGate requests={hitlRequests} onRespond={handleHITLResponse} lang={lang} />
 
+      {/* Node Execution Result Drawer */}
+      <NodeResultPanel 
+        nodeId={selectedNodeId} 
+        node={selectedNode} 
+        onClose={() => setSelectedNodeId(null)} 
+        lang={lang} 
+      />
+
     </div>
   );
 }
+
