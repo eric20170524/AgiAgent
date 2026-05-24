@@ -403,6 +403,15 @@ def on_closing():
         return False
 
 def run_tray_process(port, base_dir):
+    import sys
+    if sys.platform == 'darwin':
+        try:
+            from AppKit import NSApplication
+            # Hide the Dock icon for the tray process on macOS
+            app = NSApplication.sharedApplication()
+            app.setActivationPolicy_(2) # NSApplicationActivationPolicyProhibited = 2
+        except Exception as e:
+            print(f"Failed to hide dock icon for tray process: {e}")
     try:
         import pystray
         from pystray import MenuItem as item
