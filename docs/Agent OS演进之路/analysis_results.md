@@ -180,3 +180,44 @@ NanoMate 当前将 `vibe-coder`、`maci`、`playwright-ui-automation`、`new-app
 ### 4.2 实现“目录级局部规约加载 (CLAUDE.md 启发)”
 *   **现状**：目前 `ContextBuilder` 启动时只加载全局级的 `SOUL.md`、`USER.md` 和 `TOOLS.md`。如果我们在项目多个子模块中定义了详细的前后端、数据库开发规约，它们全部作为全局 Prompt 加载会导致上下文迅速膨胀。
 *   **建议方案**：升级 [ContextBuilder](file:///Users/lm/pyProj/AgiAgent/NanoMate/nanobot_core/nanobot/agent/context.py) 的上下文组装机制。支持在工作区目录下动态遍历：如果当前操作的文件在某个子目录（如 `web/` 或 `backend/`）下，会自动识别并在当前的 System Prompt / User Reminder 中动态载入该子目录下的局部开发规约（如 `web/CLAUDE.md` 或 `backend/CLAUDE.md`）。这体现了 Claude Code 的“分层近因加载哲学”，在保障高精度的同时实现了极致的 Token 节省。
+
+
+---
+
+Listed directory AgiAgent
+Listed directory docs
+Listed directory SystemInstructions
+Viewed SystemInstructions1.txt:1-53
+
+这三个关键环节（**Implementation Plan**、**Test/Verification**、**Walkthrough**）体现了**现代软件工程（SDLC）与智能体工作流（Agentic Workflow）深度结合**的核心思想。
+
+它们共同构建了一个**“高标准、守纪律、可预测且完全透明”**的协同开发生命周期，其背后的核心思想可以拆解为以下三点：
+
+---
+
+### 1. 对应「1. Implementation Plan（实现方案）」：**设计先行与共识对齐 (Design First & Alignment)**
+* **核心思想**：**在写下第一行代码前，必须先明确“做什么”和“怎么做”，并与人（用户）达成共识。**
+* **工程价值**：
+  * **降低返工风险**：避免盲目编码导致的方向性偏差，确保智能体（Agent）理解的需求与用户的真实意图完全一致。
+  * **边界与影响分析**：迫使 Agent 在设计阶段梳理依赖关系、潜在的破坏性变更及受影响的模块。
+  * **安全审计（Safety Gate）**：给用户提供一个“确认按键”，防止 Agent 擅自执行高风险或非预期的代码修改。
+
+### 2. 对应「2. Test/Verification（测试与验证）」：**测试驱动与数据说话 (Test-Driven & Empirical Verification)**
+* **核心思想**：**没有经过验证的代码是不安全的。代码的正确性必须由可重复运行的测试（如测试脚本、API 探测）来客观证明，而非主观臆断。**
+* **工程价值**：
+  * **质量闭环**：通过编写类似 `Test Artifact Lookup` 的独立验证脚本，确保问题被真正解决，且符合边界条件。
+  * **防退化（Regression Prevention）**：沉淀测试资产，防止未来引入新功能时破坏现有逻辑。
+  * **建立信任**：用真实的运行结果和日志（例如截图中的“成功读取并展示 66 个相关资产”）作为交付凭证，增强协同开发的信任感。
+
+### 3. 对应「3. Walkthrough（变更总结）」：**透明交付与可追溯性 (Transparency & Traceability)**
+* **核心思想**：**交付不仅是合并代码，更是清晰的信息同步。必须让团队（或未来的自己）能以最小的心智负担理解这次变更的影响。**
+* **工程价值**：
+  * **降低 Code Review 成本**：将复杂的 Git Diff 提炼为清晰易读的修改原理（如修改了哪个 registry 类的查询逻辑）、验证结果和效果展示。
+  * **文档化沉淀**：自动生成清晰的变更历史，方便后续维护者进行问题追溯和上下文还原。
+
+---
+
+### 💡 总结
+这三个环节组合起来，就是软件工程里经典的 **PDCA（计划 Plan -> 执行 Do -> 检查 Check -> 处理 Act）** 循环在 AI 编程时代的具象化体现。
+
+它改变了以往“人给一句提示词，AI 乱写一通代码”的黑盒模式，让 Agent 像一个受过专业训练的**高级研发工程师**一样规范作业。
