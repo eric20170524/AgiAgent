@@ -64,7 +64,7 @@ class GraphRetriever:
     def _execute_query(self, conn: kuzu.Connection, cypher: str, params: Dict[str, Any], query_plan: Dict[str, Any], source: str) -> List[Dict[str, Any]]:
         evidence = []
         try:
-            res = conn.execute(cypher, parameters=params)
+            res = conn.execute(cypher, parameters=self._cypher_params(cypher, params))
             if res.has_next():
                 col_names = res.get_column_names()
                 while res.has_next():
@@ -83,6 +83,10 @@ class GraphRetriever:
             logger.debug(f"Cypher execution failed on {source}: {e}") # Debug instead of error as schema might differ
         return evidence
 
+    def _cypher_params(self, cypher: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        param_names = set(re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", cypher or ""))
+        return {key: value for key, value in params.items() if key in param_names}
+
     def _extract_doc_terms(self, query_text: str, entity_name: str) -> List[str]:
         stopwords = {
             "请问", "关于", "当前", "知识库", "文档", "指南", "什么", "哪些", "如何", "是否",
@@ -94,6 +98,10 @@ class GraphRetriever:
         for token in re.findall(r"[\u4e00-\u9fffA-Za-z0-9]{2,}", query_text or ""):
             if token not in stopwords and token not in terms:
                 terms.append(token)
+        if any(marker in (query_text or "") for marker in ["是什么", "简介", "介绍", "定义", "概述"]):
+            for term in ["定义", "简介", "概述", "是一种", "临床表现"]:
+                if term not in terms:
+                    terms.append(term)
         for term in ["治疗", "用药", "药物", "手术", "疗程", "推荐", "指南", "诊断", "分型", "注意事项", "预后"]:
             if term in (query_text or "") and term not in terms:
                 terms.append(term)
@@ -101,6 +109,12 @@ class GraphRetriever:
 
     def _doc_key(self, ev: Dict[str, Any]) -> str:
         return f"{ev.get('source_file', '')}\n{ev.get('content', '')}"
+
+    def _doc_chunk_index(self, ev: Dict[str, Any]) -> int:
+        match = re.search(r"_(\d+)$", ev.get("id", "") or "")
+        if not match:
+            return 9999
+        return int(match.group(1))
 
     def _score_doc_evidence(self, ev: Dict[str, Any], terms: List[str], entity_name: str) -> int:
         content = ev.get("content", "") or ""
@@ -116,6 +130,11 @@ class GraphRetriever:
                 score += 12
             if term and term in filename:
                 score += 8
+        if any(marker in content for marker in ["是一种", "指", "定义", "简介", "概述", "临床表现"]):
+            score += 35
+        chunk_index = self._doc_chunk_index(ev)
+        if chunk_index < 20:
+            score += 20 - chunk_index
         return score
 
     def _execute_doc_query(self, query_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -134,6 +153,8 @@ class GraphRetriever:
                 while res.has_next():
                     row = res.get_next()
                     ev = dict(zip(col_names, row))
+                    if "c.id" in ev:
+                        ev["id"] = ev.pop("c.id")
                     if "c.source_file" in ev:
                         ev["source_file"] = ev.pop("c.source_file")
                     if "c.content" in ev:
@@ -149,20 +170,20 @@ class GraphRetriever:
 
         collect(
             "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->(e) "
-            "WHERE e.name = $name RETURN e.name, c.source_file, c.content LIMIT $limit",
+            "WHERE e.name = $name RETURN e.name, c.id, c.source_file, c.content LIMIT $limit",
             {"name": entity_name, "limit": limit},
             "document_link",
         )
         if entity_name:
             collect(
                 "MATCH (c:DocChunk) WHERE c.source_file CONTAINS $term "
-                "RETURN c.source_file, c.content LIMIT $limit",
+                "RETURN c.id, c.source_file, c.content LIMIT $limit",
                 {"term": entity_name, "limit": max(limit * 3, 20)},
                 "document_filename",
             )
             collect(
                 "MATCH (c:DocChunk) WHERE c.content CONTAINS $term "
-                "RETURN c.source_file, c.content LIMIT $limit",
+                "RETURN c.id, c.source_file, c.content LIMIT $limit",
                 {"term": entity_name, "limit": max(limit * 3, 20)},
                 "document_keyword",
             )
@@ -171,7 +192,7 @@ class GraphRetriever:
                 continue
             collect(
                 "MATCH (c:DocChunk) WHERE c.content CONTAINS $term "
-                "RETURN c.source_file, c.content LIMIT $limit",
+                "RETURN c.id, c.source_file, c.content LIMIT $limit",
                 {"term": term, "limit": limit},
                 "document_keyword",
             )

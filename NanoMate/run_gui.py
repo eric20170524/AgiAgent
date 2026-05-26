@@ -276,6 +276,10 @@ class API:
             logger.error(f"Error opening file {path}: {e}")
             return {"status": "error", "error": str(e)}
 
+    def open_local_file(self, path):
+        """Opens an arbitrary local file selected by the user during document import."""
+        return self.open_workspace_file(path)
+
     def open_in_file_manager(self, path):
         """Opens the directory or parent directory of a file in the system file manager."""
         path = os.path.abspath(path)

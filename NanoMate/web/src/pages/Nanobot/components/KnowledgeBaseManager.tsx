@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Upload, Trash2, Search, RefreshCw, File, Activity } from 'lucide-react';
+import { FileText, Upload, Trash2, Search, RefreshCw, File, Activity, Eye } from 'lucide-react';
 import axios from 'axios';
 
 interface DocMetadata {
     id: number;
     file_name: string;
     file_path: string;
+    source_exists?: boolean;
     status: string;
     chunk_count: number;
     progress?: number;
@@ -80,6 +81,45 @@ const KnowledgeBaseManager: React.FC<DocsManagerProps> = ({ bencaoApiUrl, isServ
         } catch (error) {
             console.error("Failed to delete document:", error);
             alert("删除失败，请检查服务日志。");
+        }
+    };
+
+    const handleReindex = async (id: number) => {
+        try {
+            await axios.post(`${bencaoApiUrl}/docs/${id}/reindex`);
+            fetchDocuments();
+        } catch (error) {
+            console.error("Failed to reindex document:", error);
+            alert("重建索引失败，请检查服务日志。");
+        }
+    };
+
+    const handleOpenSource = async (doc: DocMetadata) => {
+        if (doc.source_exists === false) {
+            alert(`源文件不存在或已被移动：\n${doc.file_path}`);
+            return;
+        }
+
+        const win = window as any;
+        const bridge = win.pywebview?.api;
+        const openFile = bridge?.open_local_file || bridge?.open_workspace_file;
+        if (!openFile) {
+            alert("查看原始文件需要在桌面客户端中使用。");
+            return;
+        }
+
+        try {
+            const res = bridge.open_local_file
+                ? await bridge.open_local_file(doc.file_path)
+                : await openFile(doc.file_path);
+            if (res?.status === 'error') {
+                alert(`无法打开源文件：\n${res.error || doc.file_path}`);
+                fetchDocuments();
+            }
+        } catch (error) {
+            console.error("Failed to open source file:", error);
+            alert("无法打开源文件，请检查文件是否仍在原路径。");
+            fetchDocuments();
         }
     };
 
@@ -171,16 +211,28 @@ const KnowledgeBaseManager: React.FC<DocsManagerProps> = ({ bencaoApiUrl, isServ
                                     <th className="p-4 font-medium">状态</th>
                                     <th className="p-4 font-medium">切片数</th>
                                     <th className="p-4 font-medium">最后更新</th>
-                                    <th className="p-4 font-medium text-right rounded-tr-lg w-20">操作</th>
+                                    <th className="p-4 font-medium text-right rounded-tr-lg w-36">操作</th>
                                 </tr>
                             </thead>
                             <tbody className="text-sm divide-y divide-slate-100">
                                 {filteredDocs.map((doc) => (
                                     <tr key={doc.id} className="hover:bg-slate-50 transition-colors group">
-                                        <td className="p-4 text-slate-800 font-medium truncate max-w-xs" title={doc.file_path}>
-                                            <div className="flex items-center gap-2">
-                                                <FileText size={16} className="text-slate-400 flex-shrink-0" />
-                                                <span className="truncate">{doc.file_name}</span>
+                                        <td className="p-4 text-slate-800 font-medium max-w-xs" title={doc.file_path}>
+                                            <div className="flex items-start gap-2 min-w-0">
+                                                <FileText size={16} className="text-slate-400 flex-shrink-0 mt-0.5" />
+                                                <div className="min-w-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenSource(doc)}
+                                                        className="block max-w-full truncate text-left hover:text-indigo-600 transition-colors"
+                                                        title={doc.source_exists === false ? '源文件不存在或已被移动' : '查看原始文件'}
+                                                    >
+                                                        {doc.file_name}
+                                                    </button>
+                                                    <div className={`mt-1 truncate text-xs font-normal ${doc.source_exists === false ? 'text-rose-500' : 'text-slate-400'}`}>
+                                                        {doc.source_exists === false ? '源文件不存在：' : ''}{doc.file_path}
+                                                    </div>
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="p-4 min-w-56">
@@ -224,13 +276,34 @@ const KnowledgeBaseManager: React.FC<DocsManagerProps> = ({ bencaoApiUrl, isServ
                                             {new Date(doc.last_updated).toLocaleString()}
                                         </td>
                                         <td className="p-4 text-right">
-                                            <button 
-                                                onClick={() => handleDelete(doc.id)}
-                                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                                title="移除文档及切片"
-                                            >
-                                                <Trash2 size={16} />
-                                            </button>
+                                            <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                                <button
+                                                    onClick={() => handleOpenSource(doc)}
+                                                    className={`p-1.5 rounded-md transition-colors ${
+                                                        doc.source_exists === false
+                                                            ? 'text-rose-400 hover:text-rose-600 hover:bg-rose-50'
+                                                            : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50'
+                                                    }`}
+                                                    title={doc.source_exists === false ? '源文件不存在或已被移动' : '查看原始文件'}
+                                                >
+                                                    <Eye size={16} />
+                                                </button>
+                                                <button
+                                                    onClick={() => handleReindex(doc.id)}
+                                                    disabled={!isServiceRunning || doc.status === 'Pending' || doc.status === 'Processing'}
+                                                    className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="重建文档索引"
+                                                >
+                                                    <RefreshCw size={16} />
+                                                </button>
+                                                <button 
+                                                    onClick={() => handleDelete(doc.id)}
+                                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                                                    title="移除文档及切片"
+                                                >
+                                                    <Trash2 size={16} />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}

@@ -15,6 +15,7 @@ class DocumentImportRequest(BaseModel):
 class DocumentResponse(BaseModel):
     id: int
     file_path: str
+    source_exists: bool = True
     status: str
     chunk_count: int
     progress: int = 0
@@ -35,6 +36,7 @@ async def list_documents():
     res = []
     for d in docs:
         d['file_name'] = get_file_name(d['file_path'])
+        d['source_exists'] = os.path.exists(d['file_path'])
         res.append(DocumentResponse(**d))
     return res
 
@@ -90,6 +92,33 @@ async def import_documents(request: DocumentImportRequest, background_tasks: Bac
         background_tasks.add_task(process_document, abs_path)
         
     return {"message": "Documents queued for processing", "documents": results}
+
+@router.post("/{doc_id}/reindex")
+async def reindex_document(doc_id: int, background_tasks: BackgroundTasks):
+    """
+    Rebuild one document's DocChunk nodes and relationships from its original file.
+    """
+    docs = docs_metadata_manager.get_all_documents()
+    target = next((d for d in docs if d["id"] == doc_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    file_path = target["file_path"]
+    if not os.path.exists(file_path):
+        docs_metadata_manager.update_document_status(
+            file_path,
+            "Failed",
+            progress=100,
+            stage="源文件不存在",
+            error_message=f"File not found: {file_path}",
+        )
+        raise HTTPException(status_code=404, detail=f"Source file not found: {file_path}")
+
+    docs_metadata_manager.update_document_status(
+        file_path, "Pending", progress=0, stage="等待重建索引", error_message=""
+    )
+    background_tasks.add_task(process_document, file_path)
+    return {"status": "queued", "message": f"Reindex queued for {os.path.basename(file_path)}"}
 
 @router.delete("/{doc_id}")
 async def delete_document(doc_id: int):
