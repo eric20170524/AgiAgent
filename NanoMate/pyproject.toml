@@ -1,0 +1,160 @@
+[project]
+name = "nanobot-ai"
+version = "1.1.0"
+description = "A lightweight personal AI assistant framework"
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.11, <3.14"
+license = {text = "MIT"}
+authors = [
+    {name = "nanobot contributors"}
+]
+keywords = ["ai", "agent", "chatbot"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+dependencies = [
+    "typer>=0.20.0,<1.0.0",
+    "litellm>=1.82.1,<2.0.0",
+    "pydantic>=2.12.0,<3.0.0",
+    "pydantic-settings>=2.12.0,<3.0.0",
+    "websockets>=16.0,<17.0",
+    "websocket-client>=1.9.0,<2.0.0",
+    "httpx>=0.28.0,<1.0.0",
+    "ddgs>=9.5.5,<10.0.0",
+    "oauth-cli-kit>=0.1.3,<1.0.0",
+    "loguru>=0.7.3,<1.0.0",
+    "readability-lxml>=0.8.4,<1.0.0",
+    "rich>=14.0.0,<15.0.0",
+    "croniter>=6.0.0,<7.0.0",
+    "dingtalk-stream>=0.24.0,<1.0.0",
+    "python-telegram-bot[socks]>=22.6,<23.0",
+    "lark-oapi>=1.5.0,<2.0.0",
+    "socksio>=1.0.0,<2.0.0",
+    "python-socketio>=5.16.0,<6.0.0",
+    "msgpack>=1.1.0,<2.0.0",
+    "slack-sdk>=3.39.0,<4.0.0",
+    "slackify-markdown>=0.2.0,<1.0.0",
+    "qq-botpy>=1.2.0,<2.0.0",
+    "python-socks[asyncio]>=2.8.0,<3.0.0",
+    "prompt-toolkit>=3.0.50,<4.0.0",
+    "questionary>=2.0.0,<3.0.0",
+    "mcp>=1.26.0,<2.0.0",
+    "json-repair>=0.57.0,<1.0.0",
+    "chardet>=3.0.2,<6.0.0",
+    "openai>=2.8.0",
+    "tiktoken>=0.12.0,<1.0.0",
+    "fastapi>=0.100.0",
+    "uvicorn>=0.23.0",
+    "paho-mqtt>=1.6.0,<2.0.0",
+    "playwright>=1.58.0",
+    "cryptography>=42.0.0",
+    "PyYAML>=6.0.0",
+    "requests>=2.31.0",
+    "Pillow>=10.0.0",
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.0.0",
+    "numpy>=1.26.0",
+    "pandas>=2.1.0",
+    "matplotlib>=3.8.0",
+    "yfinance>=0.2.35",
+    "pyautogui>=0.9.54",
+    "openpyxl>=3.1.0",
+    "pypdf>=4.0.0",
+    "pdf2image>=1.17.0",
+    "pdfplumber>=0.10.0",
+    "validators>=0.22.0",
+    "scrapling>=0.1.0",
+    "feedparser>=6.0.0",
+    "defusedxml>=0.7.0",
+    "tushare>=1.2.89",
+    "mplfinance>=0.12.10b0",
+    "plotille>=5.0.0",
+    "imageio>=2.33.0",
+    "aiohttp>=3.9.0",
+    "volcengine-python-sdk>=1.0.0",
+    "tqdm>=4.66.0",
+    "youtube-transcript-api>=0.6.0",
+    "albumentations>=1.3.0",
+    "pywebview>=6.1",
+    "pystray>=0.19.5",
+    "portpicker>=1.6.0",
+    "ptyprocess>=0.7.0 ; sys_platform != 'win32'",
+    "pywinpty>=2.0.10 ; sys_platform == 'win32'",
+    "google-auth>=2.49.2",
+]
+
+[project.optional-dependencies]
+wecom = [
+    "wecom-aibot-sdk-python>=0.1.5",
+]
+weixin = [
+    "qrcode[pil]>=8.0",
+    "pycryptodome>=3.20.0",
+]
+
+langsmith = [
+    "langsmith>=0.1.0",
+]
+dev = [
+    "pytest>=9.0.0,<10.0.0",
+    "pytest-asyncio>=1.3.0,<2.0.0",
+    "pytest-cov>=6.0.0,<7.0.0",
+    "ruff>=0.1.0",
+]
+
+[project.scripts]
+nanobot = "nanobot.cli.commands:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build]
+include = [
+    "nanobot_core/nanobot/**/*.py",
+    "nanobot_core/nanobot/templates/**/*.md",
+    "nanobot_core/nanobot/skills/**/*.md",
+    "nanobot_core/nanobot/skills/**/*.sh",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["nanobot_core/nanobot"]
+
+[tool.hatch.build.targets.wheel.sources]
+"nanobot_core/nanobot" = "nanobot"
+
+[tool.hatch.build.targets.wheel.force-include]
+"nanobot_core/bridge" = "nanobot/bridge"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "nanobot_core/nanobot/",
+    "nanobot_core/bridge/",
+    "README.md",
+    "LICENSE",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest-asyncio>=1.3.0",
+]

@@ -1,0 +1,44 @@
+#!/usr/bin/expect -f
+set timeout -1
+set zipfile [lindex $argv 0]
+
+set ip "66.42.50.92"
+set keyfile "doc/SSHKey/id_ed25519"
+
+puts "Uploading $zipfile..."
+spawn scp -i $keyfile -P 22 -o StrictHostKeyChecking=no $zipfile root@$ip:/opt/AgentMate_latest.zip
+expect eof
+
+puts "Connecting to remote server..."
+spawn ssh -i $keyfile -p 22 -o StrictHostKeyChecking=no root@$ip
+expect "#"
+
+send "apt-get update && apt-get install -y unzip ufw\r"
+expect "#"
+
+# Unzip to /opt instead of /root
+send "mkdir -p /opt && cd /opt && rm -rf AgentMate && unzip -o -q AgentMate_latest.zip -d AgentMate\r"
+expect "#"
+
+# Ensure live2D Model is copied
+send "if \[ -d /root/AgentMate/live2dModel \]; then cp -r /root/AgentMate/live2dModel /opt/AgentMate/; fi\r"
+expect "#"
+
+send "cd /opt/AgentMate\r"
+expect "#"
+
+send "sed -i 's/server_name www.neosoul.me localhost;/server_name www.neosoul.me 66.42.50.92 localhost;/g' doc/nginx_agentmate.conf\r"
+expect "#"
+
+send "sed -i 's/server_name www.neosoul.me;/server_name www.neosoul.me 66.42.50.92;/g' doc/nginx_agentmate.conf\r"
+expect "#"
+
+# Run deploy with yes to answer prompts automatically
+send "yes 'y' | python3 initial_deploy.py\r"
+expect "#"
+
+send "ufw allow 80/tcp && ufw allow 443/tcp && ufw reload\r"
+expect "#"
+
+send "exit\r"
+expect eof

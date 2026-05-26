@@ -1,0 +1,15 @@
+/node_modules/
+.idea
+/dist/
+__pycache__/
+.DS_Store
+agentmate.db
+*.log
+*/scripts/
+*package-lock.json
+/backend/test_fastapi.py
+/backend/test_fastapi2.py
+/backend/test_update.py
+*.sql
+*.omg/
+*.venv/
