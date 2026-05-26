@@ -452,6 +452,10 @@ def start_agentos_services(agentos_port, project_dir):
     global agentos_process, agentos_worker_process
     agentos_dir = os.path.abspath(os.path.join(project_dir, "agent-os"))
     
+    if not os.path.exists(agentos_dir):
+        logger.info("Agent-OS directory not found. Skipping Agent-OS services.")
+        return
+        
     check_and_start_redis()
     
     venv_python = os.path.join(agentos_dir, ".venv", "Scripts", "python.exe")
@@ -498,10 +502,17 @@ def main():
     AGENTOS_PORT = portpicker.pick_unused_port()
     
     logger.info(f"Starting NanoMate backend on {host}:{BACKEND_PORT}...")
-    logger.info(f"Starting Agent-OS backend on {host}:{AGENTOS_PORT}...")
-
-    # Start Agent-OS services in the background
-    start_agentos_services(AGENTOS_PORT, project_dir)
+    
+    has_agentos = os.path.exists(os.path.join(project_dir, "agent-os"))
+    if has_agentos:
+        logger.info(f"Starting Agent-OS backend on {host}:{AGENTOS_PORT}...")
+        start_agentos_services(AGENTOS_PORT, project_dir)
+        url = f"http://{host}:{BACKEND_PORT}/shell"
+        title = "AgiAgent Control Center"
+    else:
+        logger.info("Agent-OS directory not found. Running in standalone NanoMate mode.")
+        url = f"http://{host}:{BACKEND_PORT}/"
+        title = "NanoMate Control Center"
 
     # Start the NanoMate backend in a daemon thread
     server_thread = ServerThread(host, BACKEND_PORT)
@@ -512,11 +523,10 @@ def main():
 
     # Initialize PyWebView Window with unified JS API bridge
     api = API(BACKEND_PORT, AGENTOS_PORT)
-    url = f"http://{host}:{BACKEND_PORT}/shell"
     
-    logger.info(f"Opening Unified GUI window at {url}")
+    logger.info(f"Opening GUI window at {url}")
     gui_window = webview.create_window(
-        title="AgiAgent Control Center",
+        title=title,
         url=url,
         width=1366,
         height=850,
