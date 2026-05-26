@@ -8,6 +8,9 @@ interface DocMetadata {
     file_path: string;
     status: string;
     chunk_count: number;
+    progress?: number;
+    stage?: string;
+    error_message?: string;
     last_updated: string;
 }
 
@@ -81,6 +84,27 @@ const KnowledgeBaseManager: React.FC<DocsManagerProps> = ({ bencaoApiUrl, isServ
     };
 
     const filteredDocs = documents.filter(d => d.file_name.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    const getStatusLabel = (status: string) => {
+        switch (status) {
+            case 'Success':
+                return '已完成';
+            case 'Failed':
+                return '失败';
+            case 'Processing':
+                return '处理中';
+            case 'Pending':
+                return '排队中';
+            default:
+                return status;
+        }
+    };
+
+    const getProgress = (doc: DocMetadata) => {
+        if (doc.status === 'Success') return 100;
+        if (doc.status === 'Failed') return doc.progress ?? 0;
+        return Math.max(0, Math.min(100, doc.progress ?? 0));
+    };
 
     return (
         <div className="flex flex-col h-full bg-slate-50 p-6 overflow-hidden">
@@ -159,17 +183,42 @@ const KnowledgeBaseManager: React.FC<DocsManagerProps> = ({ bencaoApiUrl, isServ
                                                 <span className="truncate">{doc.file_name}</span>
                                             </div>
                                         </td>
-                                        <td className="p-4">
-                                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
-                                                doc.status === 'Success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                                doc.status === 'Failed' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                                                'bg-amber-50 text-amber-700 border-amber-200 animate-pulse'
-                                            }`}>
-                                                {doc.status}
-                                            </span>
+                                        <td className="p-4 min-w-56">
+                                            <div className="space-y-2">
+                                                <div className="flex items-center gap-2">
+                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
+                                                        doc.status === 'Success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                                        doc.status === 'Failed' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                                                        'bg-amber-50 text-amber-700 border-amber-200'
+                                                    }`}>
+                                                        {getStatusLabel(doc.status)}
+                                                    </span>
+                                                    {(doc.status === 'Pending' || doc.status === 'Processing') && (
+                                                        <span className="text-xs text-slate-500 tabular-nums">{getProgress(doc)}%</span>
+                                                    )}
+                                                </div>
+                                                {(doc.status === 'Pending' || doc.status === 'Processing') && (
+                                                    <div className="space-y-1">
+                                                        <div className="h-1.5 w-full max-w-64 overflow-hidden rounded-full bg-slate-200">
+                                                            <div
+                                                                className="h-full rounded-full bg-indigo-500 transition-all duration-500"
+                                                                style={{ width: `${getProgress(doc)}%` }}
+                                                            />
+                                                        </div>
+                                                        <div className="text-xs text-slate-500 truncate max-w-64" title={doc.stage || ''}>
+                                                            {doc.stage || '等待处理'}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                                {doc.status === 'Failed' && doc.error_message && (
+                                                    <div className="text-xs text-rose-600 truncate max-w-64" title={doc.error_message}>
+                                                        {doc.error_message}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="p-4 text-slate-600">
-                                            {doc.status === 'Success' ? doc.chunk_count : '-'}
+                                            {doc.chunk_count || '-'}
                                         </td>
                                         <td className="p-4 text-slate-500">
                                             {new Date(doc.last_updated).toLocaleString()}

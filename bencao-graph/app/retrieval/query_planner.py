@@ -1,3 +1,4 @@
+import re
 from typing import Dict, Any
 from loguru import logger
 
@@ -81,25 +82,28 @@ class QueryPlanner:
                 "entity_type": "Disease"
             },
             "document_query": {
-                # In Kuzu 0.11.3, vector search can be done via the QUERY_VECTOR_INDEX table function or using distance functions.
-                # Since we want hybrid, we can use the distance function in a WHERE clause with ORDER BY to utilize the HNSW index.
-                # Actually, according to Kuzu 0.11.3 docs, it's typically:
-                # MATCH (c:DocChunk)-[r]->(d:Disease) WHERE d.name = $name
-                # RETURN c.content, d.name ORDER BY array_cosine_similarity(c.embedding, $embedding) DESC LIMIT $limit
-                # Wait, the prompt says "MATCH (c:DocChunk)-[:MENTIONS]->(d:Disease) WHERE k_nearest_neighbor(c.embedding, $query_vector, 5) AND d.name CONTAINS $filter_keyword".
-                # Let's use `array_cosine_similarity` for safety and explicit sorting, or `QUERY_VECTOR_INDEX` table function.
-                # I will use a simple Cypher that fetches chunks linked to the entity. For real vector search I need the query embedding.
-                # If we don't have the query embedding in QueryPlanner, we can just do a standard match for now or update QueryPlanner to receive query_embedding.
                 "cypher": "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->(e) WHERE e.name = $name RETURN e.name, c.source_file, c.content LIMIT $limit",
                 "entity_type": "Disease" # Matches either Disease or Drug based on what NLU finds, but Disease is primary. 
             }
         }
 
-    def build_query(self, nlu_result: Dict[str, Any], limit: int = 20) -> Dict[str, Any]:
+    def _guess_document_entity(self, query_text: str) -> Dict[str, str]:
+        text = query_text or ""
+        for pattern in [
+            r"([\u4e00-\u9fff]{2,10}?(?:病|痛|炎|症|癌|瘤))",
+            r"([\u4e00-\u9fff]{2,12}?指南)",
+        ]:
+            match = re.search(pattern, text)
+            if match:
+                return {"name": match.group(1), "type": "Disease"}
+        tokens = re.findall(r"[\u4e00-\u9fffA-Za-z0-9]{2,}", text)
+        return {"name": tokens[0] if tokens else text, "type": "Document"}
+
+    def build_query(self, nlu_result: Dict[str, Any], limit: int = 20, query_text: str = "") -> Dict[str, Any]:
         intent_name = nlu_result.get("intent", {}).get("name", "unknown")
         entities = nlu_result.get("entities", [])
         
-        if intent_name == "unknown" or not entities:
+        if intent_name == "unknown":
             return {"cypher": "", "params": {}}
 
         template_info = self.templates.get(intent_name)
@@ -119,12 +123,15 @@ class QueryPlanner:
             target_entity = entities[0]
             logger.debug(f"Used fallback entity {target_entity['name']} for intent {intent_name}")
 
+        if not target_entity and intent_name == "document_query":
+            target_entity = self._guess_document_entity(query_text)
+
         if not target_entity:
             return {"cypher": "", "params": {}}
 
         return {
             "cypher": template_info["cypher"],
-            "params": {"name": target_entity["name"], "limit": limit},
+            "params": {"name": target_entity["name"], "limit": limit, "query_text": query_text},
             "intent": intent_name
         }
 

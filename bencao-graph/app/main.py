@@ -6,7 +6,10 @@ import sys
 import logging
 from contextlib import asynccontextmanager
 
-from app.core.config import settings
+from app.core.config import initialize_persistent_data, settings
+
+initialize_persistent_data()
+
 from app.api.v1.endpoints import router as api_v1_router
 
 # Filter out /health endpoint requests from uvicorn access logs

@@ -1,12 +1,16 @@
 import kuzu
+import os
+import re
 from typing import Dict, Any, List
 from loguru import logger
-from app.core.config import settings
+from app.core.config import initialize_persistent_data, settings
+from app.utils.ocr_processor import ocr_processor
 
 class GraphRetriever:
     def __init__(self, db_path: str = settings.kuzu_db_path, legacy_db_path: str = settings.legacy_kuzu_db_path):
+        initialize_persistent_data()
         logger.info(f"GraphRetriever connecting to Primary Kùzu at {db_path}")
-        self.db = kuzu.Database(db_path, read_only=True)
+        self.db = kuzu.Database(db_path, read_only=False)
         self.conn = kuzu.Connection(self.db)
         
         self.legacy_conn = None
@@ -79,12 +83,121 @@ class GraphRetriever:
             logger.debug(f"Cypher execution failed on {source}: {e}") # Debug instead of error as schema might differ
         return evidence
 
+    def _extract_doc_terms(self, query_text: str, entity_name: str) -> List[str]:
+        stopwords = {
+            "请问", "关于", "当前", "知识库", "文档", "指南", "什么", "哪些", "如何", "是否",
+            "有没有", "一下", "介绍", "说明", "详细", "具体", "相关", "信息"
+        }
+        terms = []
+        if entity_name:
+            terms.append(entity_name)
+        for token in re.findall(r"[\u4e00-\u9fffA-Za-z0-9]{2,}", query_text or ""):
+            if token not in stopwords and token not in terms:
+                terms.append(token)
+        for term in ["治疗", "用药", "药物", "手术", "疗程", "推荐", "指南", "诊断", "分型", "注意事项", "预后"]:
+            if term in (query_text or "") and term not in terms:
+                terms.append(term)
+        return terms[:12]
+
+    def _doc_key(self, ev: Dict[str, Any]) -> str:
+        return f"{ev.get('source_file', '')}\n{ev.get('content', '')}"
+
+    def _score_doc_evidence(self, ev: Dict[str, Any], terms: List[str], entity_name: str) -> int:
+        content = ev.get("content", "") or ""
+        source_file = ev.get("source_file", "") or ""
+        filename = os.path.basename(source_file)
+        score = 0
+        if entity_name and entity_name in filename:
+            score += 80
+        if entity_name and entity_name in content:
+            score += 60
+        for term in terms:
+            if term and term in content:
+                score += 12
+            if term and term in filename:
+                score += 8
+        return score
+
+    def _execute_doc_query(self, query_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        params = query_plan.get("params", {})
+        entity_name = params.get("name", "")
+        query_text = params.get("query_text", "")
+        limit = int(params.get("limit", settings.max_evidence_items))
+        terms = self._extract_doc_terms(query_text, entity_name)
+
+        candidates: List[Dict[str, Any]] = []
+
+        def collect(cypher: str, cypher_params: Dict[str, Any], source: str):
+            try:
+                res = self.conn.execute(cypher, parameters=cypher_params)
+                col_names = res.get_column_names()
+                while res.has_next():
+                    row = res.get_next()
+                    ev = dict(zip(col_names, row))
+                    if "c.source_file" in ev:
+                        ev["source_file"] = ev.pop("c.source_file")
+                    if "c.content" in ev:
+                        ev["content"] = ev.pop("c.content")
+                    if "e.name" in ev:
+                        ev["entity"] = ev.pop("e.name")
+                    if not ocr_processor.is_readable(ev.get("content", ""), min_score=0.02):
+                        continue
+                    ev = self._annotate_evidence(ev, query_plan, source)
+                    candidates.append(ev)
+            except Exception as e:
+                logger.debug(f"Document retrieval query failed on {source}: {e}")
+
+        collect(
+            "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->(e) "
+            "WHERE e.name = $name RETURN e.name, c.source_file, c.content LIMIT $limit",
+            {"name": entity_name, "limit": limit},
+            "document_link",
+        )
+        if entity_name:
+            collect(
+                "MATCH (c:DocChunk) WHERE c.source_file CONTAINS $term "
+                "RETURN c.source_file, c.content LIMIT $limit",
+                {"term": entity_name, "limit": max(limit * 3, 20)},
+                "document_filename",
+            )
+            collect(
+                "MATCH (c:DocChunk) WHERE c.content CONTAINS $term "
+                "RETURN c.source_file, c.content LIMIT $limit",
+                {"term": entity_name, "limit": max(limit * 3, 20)},
+                "document_keyword",
+            )
+        for term in terms:
+            if term == entity_name:
+                continue
+            collect(
+                "MATCH (c:DocChunk) WHERE c.content CONTAINS $term "
+                "RETURN c.source_file, c.content LIMIT $limit",
+                {"term": term, "limit": limit},
+                "document_keyword",
+            )
+
+        deduped: Dict[str, Dict[str, Any]] = {}
+        for ev in candidates:
+            key = self._doc_key(ev)
+            if key and key not in deduped:
+                deduped[key] = ev
+
+        ranked = sorted(
+            deduped.values(),
+            key=lambda ev: self._score_doc_evidence(ev, terms, entity_name),
+            reverse=True,
+        )
+        return ranked[:limit]
+
     def retrieve(self, query_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         cypher = query_plan.get("cypher")
         params = query_plan.get("params", {})
         
         if not cypher:
             return []
+
+        if query_plan.get("intent") == "document_query":
+            return self._execute_doc_query(query_plan)
 
         logger.debug(f"Executing Cypher: {cypher} with params {params}")
         

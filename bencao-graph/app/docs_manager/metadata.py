@@ -4,14 +4,17 @@ import hashlib
 from typing import List, Dict, Optional
 from datetime import datetime
 from loguru import logger
+from app.core.config import initialize_persistent_data, settings
 
 class DocsMetadataManager:
     """
     Manages the metadata of imported documents using SQLite.
     This corresponds to the requirements in 扩展RAG.md.
     """
-    def __init__(self, db_path: str = "./data/docs_metadata.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: str = None):
+        if db_path is None:
+            initialize_persistent_data()
+        self.db_path = db_path or settings.docs_metadata_db_path
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._init_db()
 
@@ -25,10 +28,24 @@ class DocsMetadataManager:
                     file_hash TEXT NOT NULL,
                     status TEXT NOT NULL,
                     chunk_count INTEGER DEFAULT 0,
+                    progress INTEGER DEFAULT 0,
+                    stage TEXT DEFAULT '',
+                    error_message TEXT DEFAULT '',
                     last_updated DATETIME DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(file_path)
                 )
             ''')
+            existing_columns = {
+                row[1] for row in cursor.execute("PRAGMA table_info(document_metadata)").fetchall()
+            }
+            migrations = {
+                "progress": "ALTER TABLE document_metadata ADD COLUMN progress INTEGER DEFAULT 0",
+                "stage": "ALTER TABLE document_metadata ADD COLUMN stage TEXT DEFAULT ''",
+                "error_message": "ALTER TABLE document_metadata ADD COLUMN error_message TEXT DEFAULT ''",
+            }
+            for column, ddl in migrations.items():
+                if column not in existing_columns:
+                    cursor.execute(ddl)
             conn.commit()
 
     def _calculate_hash(self, file_path: str) -> str:
@@ -38,7 +55,27 @@ class DocsMetadataManager:
                 sha256_hash.update(byte_block)
         return sha256_hash.hexdigest()
 
-    def add_or_update_document(self, file_path: str, status: str = "Pending", chunk_count: int = 0) -> Dict:
+    def _select_document(self, cursor, file_path: str):
+        cursor.execute(
+            """
+            SELECT id, file_path, file_hash, status, chunk_count,
+                   progress, stage, error_message, last_updated
+            FROM document_metadata
+            WHERE file_path=?
+            """,
+            (file_path,),
+        )
+        return cursor.fetchone()
+
+    def add_or_update_document(
+        self,
+        file_path: str,
+        status: str = "Pending",
+        chunk_count: int = 0,
+        progress: int = 0,
+        stage: str = "",
+        error_message: str = "",
+    ) -> Dict:
         try:
             file_hash = self._calculate_hash(file_path)
         except Exception as e:
@@ -49,40 +86,58 @@ class DocsMetadataManager:
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute('''
-                INSERT INTO document_metadata (file_path, file_hash, status, chunk_count, last_updated)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO document_metadata (
+                    file_path, file_hash, status, chunk_count, progress, stage, error_message, last_updated
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(file_path) DO UPDATE SET
                     file_hash=excluded.file_hash,
                     status=excluded.status,
                     chunk_count=excluded.chunk_count,
+                    progress=excluded.progress,
+                    stage=excluded.stage,
+                    error_message=excluded.error_message,
                     last_updated=excluded.last_updated
-            ''', (file_path, file_hash, status, chunk_count, now))
+            ''', (file_path, file_hash, status, chunk_count, progress, stage, error_message, now))
             conn.commit()
             
-            cursor.execute("SELECT * FROM document_metadata WHERE file_path=?", (file_path,))
-            row = cursor.fetchone()
+            row = self._select_document(cursor, file_path)
             return self._row_to_dict(row)
 
-    def update_document_status(self, file_path: str, status: str, chunk_count: int = None) -> Optional[Dict]:
+    def update_document_status(
+        self,
+        file_path: str,
+        status: str,
+        chunk_count: int = None,
+        progress: int = None,
+        stage: str = None,
+        error_message: str = None,
+    ) -> Optional[Dict]:
          now = datetime.now().isoformat()
          with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
+            updates = ["status=?", "last_updated=?"]
+            values = [status, now]
             if chunk_count is not None:
-                cursor.execute('''
-                    UPDATE document_metadata 
-                    SET status=?, chunk_count=?, last_updated=? 
-                    WHERE file_path=?
-                ''', (status, chunk_count, now, file_path))
-            else:
-                 cursor.execute('''
-                    UPDATE document_metadata 
-                    SET status=?, last_updated=? 
-                    WHERE file_path=?
-                ''', (status, now, file_path))
+                updates.append("chunk_count=?")
+                values.append(chunk_count)
+            if progress is not None:
+                updates.append("progress=?")
+                values.append(progress)
+            if stage is not None:
+                updates.append("stage=?")
+                values.append(stage)
+            if error_message is not None:
+                updates.append("error_message=?")
+                values.append(error_message)
+            values.append(file_path)
+            cursor.execute(
+                f"UPDATE document_metadata SET {', '.join(updates)} WHERE file_path=?",
+                values,
+            )
             conn.commit()
             
-            cursor.execute("SELECT * FROM document_metadata WHERE file_path=?", (file_path,))
-            row = cursor.fetchone()
+            row = self._select_document(cursor, file_path)
             if row:
                 return self._row_to_dict(row)
             return None
@@ -90,8 +145,7 @@ class DocsMetadataManager:
     def get_document(self, file_path: str) -> Optional[Dict]:
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM document_metadata WHERE file_path=?", (file_path,))
-            row = cursor.fetchone()
+            row = self._select_document(cursor, file_path)
             if row:
                 return self._row_to_dict(row)
             return None
@@ -99,7 +153,14 @@ class DocsMetadataManager:
     def get_all_documents(self) -> List[Dict]:
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM document_metadata ORDER BY last_updated DESC")
+            cursor.execute(
+                """
+                SELECT id, file_path, file_hash, status, chunk_count,
+                       progress, stage, error_message, last_updated
+                FROM document_metadata
+                ORDER BY last_updated DESC
+                """
+            )
             rows = cursor.fetchall()
             return [self._row_to_dict(row) for row in rows]
 
@@ -116,7 +177,10 @@ class DocsMetadataManager:
             "file_hash": row[2],
             "status": row[3],
             "chunk_count": row[4],
-            "last_updated": row[5]
+            "progress": row[5] if len(row) > 5 else 0,
+            "stage": row[6] if len(row) > 6 else "",
+            "error_message": row[7] if len(row) > 7 else "",
+            "last_updated": row[8] if len(row) > 8 else "",
         }
 
 docs_metadata_manager = DocsMetadataManager()

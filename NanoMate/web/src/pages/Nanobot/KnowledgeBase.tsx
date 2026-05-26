@@ -185,7 +185,7 @@ const KnowledgeBase: React.FC = () => {
         </div>
 
         <div className="flex-1 overflow-hidden">
-            {activeTab === 'chat' ? (
+            <div className={`h-full min-h-0 ${activeTab === 'chat' ? 'block' : 'hidden'}`}>
                 <KnowledgeBaseChat 
                     isServiceRunning={isServiceRunning}
                     isServiceLoading={isServiceLoading}
@@ -193,12 +193,13 @@ const KnowledgeBase: React.FC = () => {
                     handleStartService={handleStartService}
                     handleStopService={handleStopService}
                 />
-            ) : (
+            </div>
+            <div className={`h-full min-h-0 ${activeTab === 'manager' ? 'block' : 'hidden'}`}>
                 <KnowledgeBaseManager 
                     bencaoApiUrl={getBacaoApiUrl()}
                     isServiceRunning={isServiceRunning}
                 />
-            )}
+            </div>
         </div>
     </div>
   );

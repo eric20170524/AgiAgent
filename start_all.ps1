@@ -37,6 +37,11 @@ Stop-ProcessByPattern -Pattern "run_gui.py"
 Stop-ProcessByPattern -Pattern "run_gui_win.py"
 Stop-ProcessByPattern -Pattern "run_api.py"
 Stop-ProcessByPattern -Pattern "daemon.py"
+Stop-ProcessByPattern -Pattern "uvicorn app.main:app"
+Stop-ProcessByPattern -Pattern "uvicorn main:app"
+Stop-ProcessByPattern -Pattern "run_nanomate.py chat"
+Stop-ProcessByPattern -Pattern "run_nanomate.py gateway"
+Stop-ProcessByPattern -Pattern "nanobot gateway"
 Stop-ProcessByPattern -Pattern "vite"
 Start-Sleep -Milliseconds 500
 
@@ -97,11 +102,76 @@ Write-Host "🚀 [Step 3] Launching AgiAgent Control Center..."
 Write-Host "============================================================"
 Set-Location $ScriptDir
 
-$VenvPython = Join-Path $ScriptDir "NanoMate\.venv\Scripts\python.exe"
-if (Test-Path $VenvPython) {
+function Test-PythonPtyDependency {
+    param (
+        [string]$PythonPath
+    )
+    if (-not (Test-Path $PythonPath)) {
+        return $false
+    }
+    & $PythonPath -c "import winpty" *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Ensure-NanoMateVenv {
+    $ProjectFile = Join-Path $ScriptDir "NanoMate\pyproject.toml"
+    if (-not (Test-Path $ProjectFile)) {
+        return $false
+    }
+
+    $UvCommand = Get-Command uv -ErrorAction SilentlyContinue
+    if (-not $UvCommand) {
+        Write-Warning "   uv is not installed, cannot create NanoMate virtual environment automatically."
+        return $false
+    }
+
+    Write-Host "   🔧 Setting up NanoMate virtual environment with uv..."
+    Push-Location (Join-Path $ScriptDir "NanoMate")
+    try {
+        & $UvCommand.Source sync --python 3.11 --all-extras
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        Pop-Location
+    }
+}
+
+$VenvPython = $null
+$NanoMateVenvPython = Join-Path $ScriptDir "NanoMate\.venv\Scripts\python.exe"
+$RootVenvPython = Join-Path $ScriptDir ".venv\Scripts\python.exe"
+
+if (Test-Path $NanoMateVenvPython) {
+    if (Test-PythonPtyDependency -PythonPath $NanoMateVenvPython) {
+        $VenvPython = $NanoMateVenvPython
+    } else {
+        Write-Warning "   Skipping NanoMate\.venv python: missing pywinpty."
+    }
+}
+
+if (-not $VenvPython -and (Test-Path $RootVenvPython)) {
+    if (Test-PythonPtyDependency -PythonPath $RootVenvPython) {
+        $VenvPython = $RootVenvPython
+    } else {
+        Write-Warning "   Skipping root .venv python: missing pywinpty."
+    }
+}
+
+if (-not $VenvPython) {
+    Ensure-NanoMateVenv | Out-Null
+    if (Test-PythonPtyDependency -PythonPath $NanoMateVenvPython) {
+        $VenvPython = $NanoMateVenvPython
+    }
+}
+
+if ($VenvPython -and (Test-Path $VenvPython)) {
     Write-Host "   Using virtual environment python: $VenvPython"
     & $VenvPython (Join-Path $ScriptDir "run_gui_win.py")
 } else {
-    Write-Warning "   ⚠️  Virtual environment not found at $VenvPython. Using system python."
-    python (Join-Path $ScriptDir "run_gui_win.py")
+    $SystemPython = Get-Command python -ErrorAction SilentlyContinue
+    if ($SystemPython -and (Test-PythonPtyDependency -PythonPath $SystemPython.Source)) {
+        Write-Warning "   Usable virtual environment not found. Using system python."
+        & $SystemPython.Source (Join-Path $ScriptDir "run_gui_win.py")
+    } else {
+        Write-Error "❌ ERROR: No usable Python found with pywinpty installed. Install uv or run dependency setup in NanoMate, then retry."
+        exit 1
+    }
 }

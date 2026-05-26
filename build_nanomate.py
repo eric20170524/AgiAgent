@@ -279,10 +279,20 @@ echo "Initializing NanoMate environment..."
 
 pkill -f "run_gui.py" || true
 pkill -f "run_gui_win.py" || true
+pkill -f "backend/run_api.py" || true
+pkill -f "workers/nanobot_worker/daemon.py" || true
 pkill -f "uvicorn main:app" || true
+pkill -f "uvicorn app.main:app" || true
 pkill -f "nanobot gateway" || true
+pkill -f "run_nanomate.py gateway" || true
+pkill -f "run_nanomate.py chat" || true
 
 mkdir -p "$TARGET_DIR/logs"
+
+archive_signature() {
+    local archive_path="$1"
+    printf "%s:%s" "$(basename "$archive_path")" "$(openssl dgst -sha256 "$archive_path" | awk '{print $NF}')"
+}
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 AI_FILE=$(ls "$SCRIPT_DIR"/NanoMate*.ai 2>/dev/null | sort -V | tail -n 1)
@@ -297,12 +307,13 @@ if [ ! -f "$AI_FILE" ]; then
 fi
 
 CURRENT_ARCHIVE_NAME=$(basename "$AI_FILE")
+CURRENT_ARCHIVE_SIG=$(archive_signature "$AI_FILE")
 INSTALLED_VERSION_FILE="$TARGET_DIR/.installed_version"
 
 NEED_INSTALL=true
 if [ -f "$INSTALLED_VERSION_FILE" ]; then
-    INSTALLED_ARCHIVE_NAME=$(cat "$INSTALLED_VERSION_FILE")
-    if [ "$CURRENT_ARCHIVE_NAME" == "$INSTALLED_ARCHIVE_NAME" ]; then
+    INSTALLED_ARCHIVE_SIG=$(cat "$INSTALLED_VERSION_FILE")
+    if [ "$CURRENT_ARCHIVE_SIG" == "$INSTALLED_ARCHIVE_SIG" ]; then
         echo "✅ Version $CURRENT_ARCHIVE_NAME is already installed. Checking other modules..."
         NEED_INSTALL=false
     fi
@@ -318,7 +329,7 @@ if [ "$NEED_INSTALL" = true ]; then
         exit 1
     fi
     xattr -cr "$TARGET_DIR" >/dev/null 2>&1 || true
-    echo "$CURRENT_ARCHIVE_NAME" > "$INSTALLED_VERSION_FILE"
+    echo "$CURRENT_ARCHIVE_SIG" > "$INSTALLED_VERSION_FILE"
 fi
 
 # ==================== 检测并解密/解包附加独立模块 ====================
@@ -327,9 +338,10 @@ BENCAO_AI=$(ls "$SCRIPT_DIR"/bencao-graph*.ai 2>/dev/null | sort -V | tail -n 1)
 if [ -n "$BENCAO_AI" ] && [ -f "$BENCAO_AI" ]; then
     BENCAO_VER_FILE="$TARGET_DIR/bencao-graph/.installed_version"
     BENCAO_CUR_NAME=$(basename "$BENCAO_AI")
+    BENCAO_CUR_SIG=$(archive_signature "$BENCAO_AI")
     BENCAO_NEED_UNPACK=true
     if [ -f "$BENCAO_VER_FILE" ]; then
-        if [ "$(cat "$BENCAO_VER_FILE")" == "$BENCAO_CUR_NAME" ]; then
+        if [ "$(cat "$BENCAO_VER_FILE")" == "$BENCAO_CUR_SIG" ]; then
             BENCAO_NEED_UNPACK=false
         fi
     fi
@@ -338,7 +350,7 @@ if [ -n "$BENCAO_AI" ] && [ -f "$BENCAO_AI" ]; then
         rm -rf "$TARGET_DIR/bencao-graph"
         mkdir -p "$TARGET_DIR/bencao-graph"
         unzip -q -o "$BENCAO_AI" -d "$TARGET_DIR/bencao-graph"
-        echo "$BENCAO_CUR_NAME" > "$BENCAO_VER_FILE"
+        echo "$BENCAO_CUR_SIG" > "$BENCAO_VER_FILE"
     fi
 fi
 
@@ -347,9 +359,10 @@ AGENTOS_AI=$(ls "$SCRIPT_DIR"/agent-os*.ai 2>/dev/null | sort -V | tail -n 1)
 if [ -n "$AGENTOS_AI" ] && [ -f "$AGENTOS_AI" ]; then
     AGENTOS_VER_FILE="$TARGET_DIR/agent-os/.installed_version"
     AGENTOS_CUR_NAME=$(basename "$AGENTOS_AI")
+    AGENTOS_CUR_SIG=$(archive_signature "$AGENTOS_AI")
     AGENTOS_NEED_UNPACK=true
     if [ -f "$AGENTOS_VER_FILE" ]; then
-        if [ "$(cat "$AGENTOS_VER_FILE")" == "$AGENTOS_CUR_NAME" ]; then
+        if [ "$(cat "$AGENTOS_VER_FILE")" == "$AGENTOS_CUR_SIG" ]; then
             AGENTOS_NEED_UNPACK=false
         fi
     fi
@@ -358,13 +371,19 @@ if [ -n "$AGENTOS_AI" ] && [ -f "$AGENTOS_AI" ]; then
         rm -rf "$TARGET_DIR/agent-os"
         mkdir -p "$TARGET_DIR/agent-os"
         unzip -q -o "$AGENTOS_AI" -d "$TARGET_DIR/agent-os"
-        echo "$AGENTOS_CUR_NAME" > "$AGENTOS_VER_FILE"
+        echo "$AGENTOS_CUR_SIG" > "$AGENTOS_VER_FILE"
     fi
 fi
 
 cd "$TARGET_DIR"
 find . -name "*.sh" -type f -exec chmod +x {} \\;
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+if [ -L "NanoMate" ] && [ "$(readlink NanoMate)" != "." ]; then
+    rm -f NanoMate
+fi
+if [ ! -e "NanoMate" ]; then
+    ln -s . NanoMate
+fi
 
 if ! command -v uv &> /dev/null; then
     echo "Installing dependency manager (uv) with China mirror..."
@@ -411,14 +430,8 @@ fi
 if [ -d "agent-os" ]; then
     echo "Syncing agent-os dependencies..."
     cd agent-os
-    # agent-os uses editable dependency to nanobot-ai which is path = "../NanoMate"
-    # Wait, in the packaged layout, NanoMate's pyproject.toml is at target root level, which is "../" relative to "agent-os"
-    # Since agent-os/pyproject.toml specifies: nanobot-ai = { path = "../NanoMate" },
-    # but in packaged mode, NanoMate files are directly at "../", let's make sure the path resolves
-    # We can create a symlink or edit agent-os/pyproject.toml on the fly if needed
-    if [ ! -d "../NanoMate" ]; then
-        ln -s .. ../NanoMate || true
-    fi
+    # agent-os refers to ../NanoMate; the release layout exposes that path as
+    # a symlink to the unpacked app root.
     if [ -d "../packages" ]; then
         uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
@@ -430,8 +443,15 @@ fi
 
 echo "Starting NanoMate Services..."
 source .venv/bin/activate
+export PYTHONPATH="$TARGET_DIR/backend:$TARGET_DIR:$TARGET_DIR/nanobot_core:${PYTHONPATH:-}"
 nohup python run_gui.py > logs/gui.log 2>&1 &
 GUI_PID=$!
+sleep 2
+if ! kill -0 "$GUI_PID" 2>/dev/null; then
+    echo "❌ NanoMate GUI failed to start. Last logs:"
+    tail -n 80 logs/gui.log
+    exit 1
+fi
 
 echo "========================================="
 echo "  NanoMate is successfully running!"

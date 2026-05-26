@@ -84,6 +84,13 @@ def main():
         src_folder = agentos_src / folder
         if src_folder.exists():
             shutil.copytree(src_folder, dist_dir / folder, dirs_exist_ok=True)
+
+    agentos_web_dist = workspace_root / "agent-os-web" / "dist"
+    if agentos_web_dist.exists():
+        print("  Copying agent-os web UI dist...")
+        shutil.copytree(agentos_web_dist, dist_dir / "agent-os-web" / "dist", dirs_exist_ok=True)
+    else:
+        print("  WARNING: agent-os-web/dist not found; packaged Agent-OS UI will show API fallback page.")
             
     for f in ["README.md", "uv.lock"]:
         if (agentos_src / f).exists():

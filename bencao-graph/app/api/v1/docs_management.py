@@ -5,6 +5,7 @@ import os
 from loguru import logger
 from app.docs_manager.metadata import docs_metadata_manager
 from app.pipeline.qa_pipeline import pipeline
+from app.pipeline.ingestion import document_ingestion_pipeline
 
 router = APIRouter()
 
@@ -16,6 +17,9 @@ class DocumentResponse(BaseModel):
     file_path: str
     status: str
     chunk_count: int
+    progress: int = 0
+    stage: str = ""
+    error_message: str = ""
     last_updated: str
     file_name: str
 
@@ -34,22 +38,37 @@ async def list_documents():
         res.append(DocumentResponse(**d))
     return res
 
-async def mock_process_document(file_path: str):
+def process_document(file_path: str):
     """
-    Mock processor for now. Later this will invoke unstructured + embedding + kuzu insert.
+    Parse, chunk, vectorize, link entities, and write document chunks to Kùzu.
     """
     try:
-        docs_metadata_manager.update_document_status(file_path, "Processing")
-        import asyncio
-        await asyncio.sleep(2) # Simulate processing time
+        doc = docs_metadata_manager.get_document(file_path)
+        file_hash = doc.get("file_hash", "") if doc else ""
+        docs_metadata_manager.update_document_status(
+            file_path, "Processing", progress=5, stage="准备处理", error_message=""
+        )
         
-        # Simulate generating chunks
-        chunk_count = 5 
-        docs_metadata_manager.update_document_status(file_path, "Success", chunk_count=chunk_count)
+        def update_progress(progress: int, stage: str):
+            docs_metadata_manager.update_document_status(
+                file_path, "Processing", progress=progress, stage=stage
+            )
+
+        chunk_count = document_ingestion_pipeline.process_file(
+            file_path, file_hash, progress_callback=update_progress
+        )
+        if chunk_count <= 0:
+            raise RuntimeError("未能从文档中提取有效文本切片")
+
+        docs_metadata_manager.update_document_status(
+            file_path, "Success", chunk_count=chunk_count, progress=100, stage="完成", error_message=""
+        )
         logger.info(f"Successfully processed document: {file_path}")
     except Exception as e:
         logger.error(f"Failed to process document {file_path}: {e}")
-        docs_metadata_manager.update_document_status(file_path, "Failed")
+        docs_metadata_manager.update_document_status(
+            file_path, "Failed", progress=100, stage="失败", error_message=str(e)
+        )
 
 @router.post("/import")
 async def import_documents(request: DocumentImportRequest, background_tasks: BackgroundTasks):
@@ -62,12 +81,13 @@ async def import_documents(request: DocumentImportRequest, background_tasks: Bac
              logger.warning(f"File not found: {file_path}")
              continue
         
-        doc = docs_metadata_manager.add_or_update_document(file_path, "Pending")
+        abs_path = os.path.abspath(file_path)
+        doc = docs_metadata_manager.add_or_update_document(abs_path, "Pending", progress=0, stage="排队中", error_message="")
         doc['file_name'] = get_file_name(file_path)
         results.append(DocumentResponse(**doc))
         
         # Queue the background processing task
-        background_tasks.add_task(mock_process_document, file_path)
+        background_tasks.add_task(process_document, abs_path)
         
     return {"message": "Documents queued for processing", "documents": results}
 
@@ -89,8 +109,15 @@ async def delete_document(doc_id: int):
         if pipeline.retriever and hasattr(pipeline.retriever, 'conn'):
             conn = pipeline.retriever.conn
             # Delete relationship first then node (cascade delete if supported)
-            conn.execute(f"MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->() WHERE c.source_file = '{file_path}' DELETE r;")
-            conn.execute(f"MATCH (c:DocChunk) WHERE c.source_file = '{file_path}' DELETE c;")
+            conn.execute(
+                "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->() "
+                "WHERE c.source_file = $file_path DELETE r",
+                parameters={"file_path": file_path},
+            )
+            conn.execute(
+                "MATCH (c:DocChunk) WHERE c.source_file = $file_path DELETE c",
+                parameters={"file_path": file_path},
+            )
             logger.info(f"Deleted DocChunks for {file_path} from Kùzu.")
             
         # 2. Remove from SQLite metadata

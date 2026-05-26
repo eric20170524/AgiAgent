@@ -372,22 +372,22 @@
     </div>
 
     <div class="nav-items">
-      <!-- Agent-OS Navigation Button -->
-      <button id="agentos-tab" class="nav-btn active agentos-btn" onclick="switchTab('agentos')">
-        <svg viewBox="0 0 24 24">
-          <!-- Network Node / Topology Grid Icon -->
-          <path d="M4 4h4v4H4V4zm6 2h4v2h-4V6zm0 6h4v2h-4v-2zm-6 2h4v4H4v-4zm12-8h4v4h-4V6zm-2 10h4v2h-4v-2zm2-4h4v2h-4v-2zm-6 4h4v4h-4v-4z"/>
-        </svg>
-        <span class="tooltip">Agent-OS Engine</span>
-      </button>
-
       <!-- NanoMate Navigation Button -->
-      <button id="nanomate-tab" class="nav-btn nanomate-btn" onclick="switchTab('nanomate')">
+      <button id="nanomate-tab" class="nav-btn active nanomate-btn" onclick="switchTab('nanomate')">
         <svg viewBox="0 0 24 24">
           <!-- Robot / Bot Head Icon -->
           <path d="M12 2a3 3 0 0 0-3 3v1H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4V5a3 3 0 0 0-3-3zm0 2a1 1 0 0 1 1 1v1h-2V5a1 1 0 0 1 1-1zM6 9h3v2H6V9zm9 0h3v2h-3V9zm-8 6h10v2H7v-2z"/>
         </svg>
         <span class="tooltip">NanoMate Control</span>
+      </button>
+
+      <!-- Agent-OS Navigation Button -->
+      <button id="agentos-tab" class="nav-btn agentos-btn" onclick="switchTab('agentos')">
+        <svg viewBox="0 0 24 24">
+          <!-- Network Node / Topology Grid Icon -->
+          <path d="M4 4h4v4H4V4zm6 2h4v2h-4V6zm0 6h4v2h-4v-2zm-6 2h4v4H4v-4zm12-8h4v4h-4V6zm-2 10h4v2h-4v-2zm2-4h4v2h-4v-2zm-6 4h4v4h-4v-4z"/>
+        </svg>
+        <span class="tooltip">Agent-OS Engine</span>
       </button>
     </div>
 
@@ -402,8 +402,8 @@
 
   <!-- Main Content Area housing the two iframes -->
   <div class="content-area">
-    <iframe id="os-frame" class="active"></iframe>
-    <iframe id="nm-frame"></iframe>
+    <iframe id="nm-frame" class="active"></iframe>
+    <iframe id="os-frame"></iframe>
   </div>
 
   <script>

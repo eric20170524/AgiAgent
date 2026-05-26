@@ -23,14 +23,17 @@ warnings.filterwarnings(
     module="google.auth._default"
 )
 
-# Basic setup to ensure all paths are loaded
+# Basic setup to ensure all paths are loaded. The development checkout keeps
+# NanoMate under ./NanoMate, while the release archive is unpacked flat.
 project_dir = os.path.abspath(os.path.dirname(__file__))
 base_dir = os.path.join(project_dir, "NanoMate")
+if not os.path.isdir(base_dir) or not os.path.isdir(os.path.join(base_dir, "backend")):
+    base_dir = project_dir
 backend_dir = os.path.join(base_dir, "backend")
 
-sys.path.insert(0, base_dir)
-sys.path.insert(0, backend_dir)
-sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+for path in (backend_dir, base_dir, os.path.join(base_dir, "nanobot_core")):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 # We import the FastAPI app from backend.main
 from backend.main import app
@@ -484,6 +487,11 @@ def start_agentos_services(agentos_port, project_dir):
     env = os.environ.copy()
     env["API_PORT"] = str(agentos_port)
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONPATH"] = os.pathsep.join([
+        agentos_dir,
+        os.path.join(project_dir, "nanobot_core"),
+        project_dir,
+    ])
     
     try:
         logger.info(f"Starting Agent-OS Backend on port {agentos_port}...")

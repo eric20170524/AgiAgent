@@ -57,6 +57,14 @@ class AnswerGenerator:
         # Format evidence list
         evidence_texts = []
         for ev in evidence:
+            if ev.get("source") == "document_rag" and ev.get("content"):
+                source_file = ev.get("source_file", "")
+                source_name = source_file.split("/")[-1] if source_file else "导入文档"
+                content = ev["content"].replace("\n", " ").strip()
+                if len(content) > 260:
+                    content = content[:260].rstrip() + "..."
+                evidence_texts.append(f"- [{source_name}] {content}")
+                continue
             # Check if it's a 3-part or 2-part dictionary
             if "predicate" in ev:
                  # Map predicate to a readable relation (simplification)
@@ -131,17 +139,17 @@ class QAPipeline:
         logger.info(f"NLU Match -> Intent: {intent.get('name')} (conf: {intent.get('confidence', 0):.2f}) | Entities: {[e.get('name') for e in entities]}")
 
         # 3. Planning & Retrieval
-        plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items)
+        plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items, query_text=effective_question)
         evidence = self.retriever.retrieve(plan)
         
         # 4. Fallback to document_query if no graph evidence found
-        if not evidence and intent.get("name") != "document_query" and nlu_result["entities"]:
+        if not evidence and intent.get("name") != "document_query":
             logger.info(f"Graph evidence empty for {effective_question}. Falling back to document_query.")
             fallback_nlu = {
                 "entities": nlu_result["entities"], 
                 "intent": {"name": "document_query"}
             }
-            plan = self.planner.build_query(fallback_nlu, limit=3)
+            plan = self.planner.build_query(fallback_nlu, limit=settings.max_evidence_items, query_text=effective_question)
             evidence = self.retriever.retrieve(plan)
             # Update intent so generator knows we fell back
             if evidence:
@@ -150,7 +158,7 @@ class QAPipeline:
                 logger.info("Fallback retrieved document evidence.")
         
         # 5. Generation
-        entity_name = entities[0]["name"] if entities else "未知实体"
+        entity_name = entities[0]["name"] if entities else plan.get("params", {}).get("name", "未知实体")
         
         template_answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
         risk_level = "high_risk" if self.generator._check_high_risk(evidence) else "low_risk"

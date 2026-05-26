@@ -438,10 +438,21 @@ _backend_dir = os.path.dirname(os.path.abspath(__file__))
 _agent_os_root = os.path.abspath(os.path.join(_backend_dir, ".."))
 _project_root = os.path.abspath(os.path.join(_agent_os_root, ".."))
 
-# Look for agent-os-web/dist relative to project root
-_web_dist = os.path.join(_project_root, "agent-os-web", "dist")
+# Look for the Agent-OS frontend in both release and development layouts.
+_web_dist_candidates = [
+    os.environ.get("AGENTOS_WEB_DIST"),
+    os.path.join(_agent_os_root, "agent-os-web", "dist"),
+    os.path.join(_project_root, "agent-os-web", "dist"),
+]
+_web_dist = next(
+    (
+        path for path in _web_dist_candidates
+        if path and os.path.exists(path) and os.path.isdir(path)
+    ),
+    None,
+)
 
-if os.path.exists(_web_dist) and os.path.isdir(_web_dist):
+if _web_dist:
     # Serve static assets (js/css bundles)
     _assets_dir = os.path.join(_web_dist, "assets")
     if os.path.exists(_assets_dir):
