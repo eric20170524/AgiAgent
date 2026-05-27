@@ -85,8 +85,13 @@ const NanobotChat: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex-1 min-h-0">
-            {activeRightTab === 'workspace' ? <WorkspaceExplorer /> : <EngineeringTaskPanel />}
+          <div className="flex-1 min-h-0 relative h-full">
+            <div className={`h-full ${activeRightTab === 'engineering' ? 'block' : 'hidden'}`}>
+              <EngineeringTaskPanel />
+            </div>
+            <div className={`h-full ${activeRightTab === 'workspace' ? 'block' : 'hidden'}`}>
+              <WorkspaceExplorer />
+            </div>
           </div>
         </div>
       </div>
