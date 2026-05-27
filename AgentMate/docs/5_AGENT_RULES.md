@@ -1,3 +1,10 @@
+---
+type: best_practice
+tech: [React, Vite, Paramiko, Python]
+project: [AgentMate]
+status: active
+---
+
 # AI 编码与行为准则
 
 ## 1. 多智能体协作与信任边界 (Multi-Agent Boundary)
@@ -22,7 +29,11 @@
 - 针对用户可能遇到的错误，必须在 UI 上提供友好的提示（如 Toast 通知），而不是直接崩溃。
 
 ## 5. 🔄 自我进化循环 (The Learning Loop)
-- **经验沉淀 (Mandatory)**：当我们在 Debug 过程中解决了一个棘手的问题（例如某个特定的 API 调用格式错误，或前端依赖冲突），你必须主动提醒我将这个教训固化到对应的 `.md` 文档中，更新项目级的知识库。
+- **硬性经验沉淀**：解决棘手 Bug、处理部署冲突或优化高并发时，**必须**主动将教训与架构演进沉淀到 `docs/` 目录中。
+- **文档分类与模板规范**：沉淀文档必须遵循 `[[开发者 AI-Ready 知识库]]` 规范，强制在顶部嵌入 YAML Front Matter，且使用 `[[双链]]` 进行交叉引用：
+  - **避坑类 (Pitfall)**：命名为 `pitfall_xxxx.md`。例如记录 Vite TypeScript 配置冲突。
+  - **实践类 (Best Practice)**：命名为 `best_practice_xxxx.md`。例如记录 Paramiko 自动化部署流程。
+  - **案例类 (Case)**：命名为 `case_xxxx.md`。例如记录租户权限控制重构方案。
 
 ## 6. 环境陷阱 (Quirks)
 - **Vite 与 TypeScript**：在 Vite 项目中，使用 `import.meta.env` 获取环境变量时，如果遇到 TypeScript 报错，请使用 `(import.meta as any).env` 进行类型断言，或者在 `vite-env.d.ts` / `tsconfig.json` 中正确配置 `"types": ["vite/client"]`。

@@ -1,3 +1,10 @@
+---
+type: best_practice
+tech: [Kuzu, Python, Polars]
+project: [bencao-graph]
+status: active
+---
+
 # 5_AGENT_RULES.md: AI 编码与行为准则 (Vibe Template)
 
 ## 1. 核心编码信条 (Coding Zen)
@@ -26,7 +33,11 @@
 - **错误处理与用户感知**：严禁默默吞掉错误。`catch` 块必须输出到 `console.error` 或后端日志。对于问答逻辑，如果发生找不到实体、意图不明的情况，应平滑返回“未能找到相关信息”，而不是抛出 500 异常。
 
 ## 5. 🔄 自我进化循环 (The Learning Loop)
-- **经验沉淀 (Mandatory)**：每当解决一个棘手的 Bug（例如 Kùzu 版本语法的坑点），必须主动提议将教训固化到对应的 `.md` 文档中，更新项目级的知识库。
+- **硬性经验沉淀**：解决棘手 Bug、处理图谱数据库版本踩坑或发现性能瓶颈后，**必须**主动将教训与最佳配置沉淀到 `docs/` 目录中。
+- **文档分类与模板规范**：沉淀文档必须遵循 `[[开发者 AI-Ready 知识库]]` 规范，强制在顶部嵌入 YAML Front Matter，且使用 `[[双链]]` 进行交叉引用：
+  - **避坑类 (Pitfall)**：命名为 `pitfall_xxxx.md`。例如记录 Kùzu 版本语法陷阱。
+  - **实践类 (Best Practice)**：命名为 `best_practice_xxxx.md`。例如记录 Polars 性能优化规范。
+  - **案例类 (Case)**：命名为 `case_xxxx.md`。例如记录图谱构建数据 ETL 的完整过程。
 
 ## 6. 环境陷阱 (Quirks)
 - **Kùzu 的强类型约束**：向 Kùzu 导入 CSV 数据时必须确保列类型与创建表时完全一致。

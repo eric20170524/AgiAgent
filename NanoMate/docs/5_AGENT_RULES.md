@@ -1,3 +1,10 @@
+---
+type: best_practice
+tech: [Python, NanoMate, Agent-OS]
+project: [NanoMate]
+status: active
+---
+
 # 5_AGENT_RULES.md: Agent 行为与风控规则 (NanoMate)
 
 ## 1. HITL (Human-in-the-loop) 安全拦截机制
@@ -31,5 +38,9 @@
 - **拒绝“假成功”**：严禁在没有自测通过的情况下在 TASKLIST 中打勾。
 
 ## 6. 🔄 自我进化循环 (The Learning Loop)
-- **经验沉淀**：解决棘手 Bug 后，必须主动提议将教训固化到相应的 `.md` 文档中，更新项目级知识库。
+- **硬性经验沉淀**：解决棘手 Bug、引入重要第三方依赖或打通通信链路后，**必须**主动将教训与经验固化到 `docs/` 目录中。
+- **文档分类与模板规范**：沉淀文档必须遵循 `[[开发者 AI-Ready 知识库]]` 规范，强制在顶部嵌入 YAML Front Matter，且使用 `[[双链]]` 进行交叉引用：
+  - **避坑类 (Pitfall)**：命名为 `pitfall_xxxx.md`。详细记录场景、核心报错堆栈 (Error Log)、底层根因分析及临时/永久解决方案。
+  - **实践类 (Best Practice)**：命名为 `best_practice_xxxx.md`。记录通用代码实现规范、配置基线和被规避的坑点。
+  - **案例类 (Case)**：命名为 `case_xxxx.md`。记录复杂业务攻坚、优化成效和演进链路。
 - **统一抽象复用原则**：在开发新功能或接入接口时，**绝对禁止绕过系统原生的 Provider 抽象层去重新造轮子**。必须复用 `provider.chat()` 和 `provider.chat_stream()` 接口，以确保鉴权、路由清洗与流式生成等机制无缝生效。
