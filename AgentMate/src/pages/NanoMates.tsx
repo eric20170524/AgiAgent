@@ -360,32 +360,29 @@ export default function NanoMates() {
           <div className="space-y-3">
             {/* Installers */}
             <div className="grid grid-cols-2 gap-2">
-              {winPackage ? (
+              {winPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${winPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!macPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">Windows</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{winPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  Win 安装包未上传
-                </div>
               )}
-              {macPackage ? (
+              {macPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${macPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!winPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">macOS</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{macPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  macOS 安装包未上传
+              )}
+              {!winPackage && !macPackage && (
+                <div className="col-span-2 flex items-center justify-center p-3 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-400 font-medium">
+                  暂无可用客户端
                 </div>
               )}
             </div>
@@ -429,32 +426,29 @@ export default function NanoMates() {
           </div>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
-              {agentOsWinPackage ? (
+              {agentOsWinPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsWinPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!agentOsMacPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">Windows</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{agentOsWinPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  Win 安装包未上传
-                </div>
               )}
-              {agentOsMacPackage ? (
+              {agentOsMacPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsMacPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!agentOsWinPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">macOS</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{agentOsMacPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  macOS 安装包未上传
+              )}
+              {!agentOsWinPackage && !agentOsMacPackage && (
+                <div className="col-span-2 flex items-center justify-center p-3 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-400 font-medium">
+                  暂无可用版本包
                 </div>
               )}
             </div>
@@ -479,32 +473,29 @@ export default function NanoMates() {
           </div>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
-              {bencaoGraphWinPackage ? (
+              {bencaoGraphWinPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${bencaoGraphWinPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!bencaoGraphMacPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">Windows</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{bencaoGraphWinPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  Win 安装包未上传
-                </div>
               )}
-              {bencaoGraphMacPackage ? (
+              {bencaoGraphMacPackage && (
                 <a
                   href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${bencaoGraphMacPackage.fileUrl}`}
                   download
-                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!bencaoGraphWinPackage ? 'col-span-2' : ''}`}
                 >
                   <span className="font-bold text-xs text-slate-700">macOS</span>
                   <span className="text-[9px] text-slate-400 mt-0.5">{bencaoGraphMacPackage.version}</span>
                 </a>
-              ) : (
-                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
-                  macOS 安装包未上传
+              )}
+              {!bencaoGraphWinPackage && !bencaoGraphMacPackage && (
+                <div className="col-span-2 flex items-center justify-center p-3 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-400 font-medium">
+                  暂无可用版本包
                 </div>
               )}
             </div>
