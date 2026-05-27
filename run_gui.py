@@ -529,6 +529,8 @@ def main():
     host = "127.0.0.1"
     BACKEND_PORT = portpicker.pick_unused_port()
     AGENTOS_PORT = portpicker.pick_unused_port()
+    os.environ["AGENTOS_PORT"] = str(AGENTOS_PORT)
+    os.environ["AGENTOS_API_URL"] = f"http://{host}:{AGENTOS_PORT}"
     
     logger.info(f"Starting NanoMate backend on {host}:{BACKEND_PORT}...")
     

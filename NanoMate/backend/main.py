@@ -64,7 +64,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from app.api.v1.endpoints import nanobot, llm_proxy, knowledge
+from app.api.v1.endpoints import nanobot, llm_proxy, knowledge, engineering
 from app.utils.logger import get_logger, api_logger
 
 # 创建根日志记录器，合并写入 nanobot.log
@@ -197,6 +197,7 @@ async def shutdown_event():
 app.include_router(nanobot.router, prefix="/api/v1/nanobot", tags=["nanomate"])
 app.include_router(llm_proxy.router, prefix="/api/v1/llm/v1", tags=["llm-proxy"])
 app.include_router(knowledge.router, prefix="/api/v1/nanobot/knowledge", tags=["knowledge-proxy"])
+app.include_router(engineering.router, prefix="/api/v1/nanomate/engineering", tags=["engineering"])
 
 
 @app.get("/api/health")

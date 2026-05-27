@@ -88,6 +88,51 @@ export interface ProviderLoginRequest {
   provider: string;
 }
 
+export interface EngineeringSubmitRequest {
+  message: string;
+  thread_id?: string;
+  source?: string;
+  project_id?: string;
+  project_path?: string;
+  agentos_port?: number;
+  agentos_api_url?: string;
+}
+
+export interface EngineeringProgress {
+  total: number;
+  success: number;
+  failed: number;
+  running: number;
+  pending: number;
+  suspended: number;
+  cancelled: number;
+}
+
+export interface EngineeringTaskStatus {
+  thread_id?: string;
+  dag_id?: string;
+  project_id?: string;
+  phase: string;
+  summary: string;
+  progress: EngineeringProgress;
+  current_nodes: Array<Record<string, any>>;
+  hitl_pending: Array<Record<string, any>>;
+  worker_heartbeats: Array<Record<string, any>>;
+  artifacts: Array<Record<string, any>>;
+  errors: Array<Record<string, any>>;
+}
+
+export interface EngineeringSubmitResponse {
+  status: 'submitted' | 'needs_project';
+  thread_id: string;
+  message?: string;
+  required_fields?: string[];
+  dag_id?: string;
+  project?: Record<string, any>;
+  agentos?: Record<string, any>;
+  task_status?: EngineeringTaskStatus;
+}
+
 // ============== Channel Types ==============
 
 export interface ChannelConfig {
@@ -251,6 +296,58 @@ export const nanobotApi = {
       '/v1/nanobot/onboard',
       { method: 'POST' },
       mockResponse
+    );
+  },
+
+  // ========== Agent-OS 工程任务 ==========
+
+  submitEngineeringTask: async (
+    payload: EngineeringSubmitRequest
+  ): Promise<EngineeringSubmitResponse> => {
+    return request<EngineeringSubmitResponse>(
+      '/v1/nanomate/engineering/submit',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  getEngineeringStatus: async (
+    dagId: string,
+    params: {
+      thread_id?: string;
+      agentos_port?: number;
+      agentos_api_url?: string;
+    } = {}
+  ): Promise<EngineeringTaskStatus> => {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        search.set(key, String(value));
+      }
+    });
+    const suffix = search.toString() ? `?${search.toString()}` : '';
+    return request<EngineeringTaskStatus>(`/v1/nanomate/engineering/status/${dagId}${suffix}`);
+  },
+
+  getEngineeringThread: async (threadId: string): Promise<Record<string, any>> => {
+    return request<Record<string, any>>(`/v1/nanomate/engineering/thread/${encodeURIComponent(threadId)}`);
+  },
+
+  respondEngineeringHitl: async (payload: {
+    task_id: string;
+    decision: string;
+    thread_id?: string;
+    agentos_port?: number;
+    agentos_api_url?: string;
+  }): Promise<{ status: string }> => {
+    return request<{ status: string }>(
+      '/v1/nanomate/engineering/hitl/respond',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     );
   },
 
