@@ -47,7 +47,7 @@ This skill is designed specifically for **slightly complex application projects*
 3. **Implement**: Write concise, DRY code that strictly conforms to the established architectural patterns. **Mandatory: Add `data-testid` to all new UI elements.**
 4. **Validate**: Execute the specific verification commands (Build, Test, Lint) explicitly listed in `2_ARCHITECTURE.md`. **Prioritize E2E tests to verify AC.** Do not mark a task complete until these pass without errors.
 5. **Escalation (MACI Protocol)**: If you encounter a complex bug that cannot be fixed after 2 attempts, or if the task involves a cross-cutting architectural change (Frontend + Backend + DB), **STOP the standard Vibe-Coder flow**. You MUST escalate to the MACI protocol: explicitly invoke multi-dimensional diagnosis (Front/Back/Infra perspectives) and adversarial review before making further code changes.
-6. **Consolidate (The Learning Loop)**: Update the task list. If you resolved a tricky bug or discovered a framework quirk, you MUST document this newly learned lesson into the `5_AGENT_RULES.md` (under "Quirks" or "Self-Evolution") to evolve the project's long-term memory.
+6. **Consolidate (The Learning Loop)**: Update the task list. If you resolved a tricky bug, integrated a critical dependency, or solved a complex architectural integration, you MUST document the lesson learned in the `docs/` directory following the `[[Developer AI-Ready Knowledge Base]]` specification (using YAML Front Matter, explicit categories like `pitfall_xxxx.md`, `best_practice_xxxx.md`, or `case_xxxx.md`, and double-bracket `[[wikilinks]]`). Also, update `5_AGENT_RULES.md` to evolve the project's long-term behavior guidelines.
 
 ---
 
@@ -243,7 +243,12 @@ When instructed to initialize a new Atmosphere Programming (Vibe) project, you M
 - 必须在 UI 上提供友好的 Toast 提示，引导用户而非显示“内部错误”。
 
 ## 5. 🔄 自我进化循环 (The Learning Loop)
-- **经验沉淀 (Mandatory)**：每当解决一个棘手的 Bug（例如 React 19 的新特性坑点），必须主动提议将教训固化到对应的 `.md` 文档中，更新项目级的知识库。
+- **硬性经验沉淀**：解决棘手 Bug、引入重要第三方依赖或打通通信链路后，**必须**主动将教训与经验固化到 `docs/` 目录中。
+- **文档分类与模板规范**：沉淀文档必须遵循 `[[开发者 AI-Ready 知识库]]` 规范，强制在顶部嵌入 YAML Front Matter，且使用 `[[双链]]` 进行交叉引用：
+  - **避坑类 (Pitfall)**：命名为 `pitfall_xxxx.md`。详细记录场景、核心报错堆栈 (Error Log)、底层根因分析及临时/永久解决方案。
+  - **实践类 (Best Practice)**：命名为 `best_practice_xxxx.md`。记录通用代码实现规范、配置基线和被规避的坑点。
+  - **案例类 (Case)**：命名为 `case_xxxx.md`。记录复杂业务攻坚、优化成效和演进链路。
+- **统一抽象复用原则**：在开发新功能或接入接口时，**绝对禁止绕过系统原生的 Provider 抽象层去重新造轮子**。必须复用 `provider.chat()` 和 `provider.chat_stream()` 接口，以确保鉴权、路由清洗与流式生成等机制无缝生效。
 
 ## 6. 环境陷阱 (Quirks)
 [记录本项目特定框架的坑点，如 Vite 的环境变量访问、React 生命周期处理等。]
