@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
+import { EngineeringTaskPanel } from './components/EngineeringTaskPanel';
 import { NativeTerminal } from './NativeTerminal';
 
 const NanobotChat: React.FC = () => {
   // Right Panel state
   const [panelWidth, setPanelWidth] = useState(400);
   const [isResizing, setIsResizing] = useState(false);
+  const [activeRightTab, setActiveRightTab] = useState<'workspace' | 'engineering'>('workspace');
 
   const handleMouseDown = () => setIsResizing(true);
 
@@ -31,6 +33,15 @@ const NanobotChat: React.FC = () => {
     };
   }, [isResizing]);
 
+  // Tab switching events from other parts of the app
+  useEffect(() => {
+    const handleSwitch = () => {
+      setActiveRightTab('engineering');
+    };
+    window.addEventListener('open-engineering-panel', handleSwitch);
+    return () => window.removeEventListener('open-engineering-panel', handleSwitch);
+  }, []);
+
   return (
     <div className="flex-1 flex flex-row min-h-0 bg-white relative overflow-hidden h-full">
       {/* ===== Center: Main Terminal/Chat Area ===== */}
@@ -50,7 +61,33 @@ const NanobotChat: React.FC = () => {
         />
         
         <div className="flex flex-col h-full w-full bg-white">
-          <WorkspaceExplorer />
+          {/* Tab switches */}
+          <div className="flex border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
+            <button 
+              onClick={() => setActiveRightTab('workspace')}
+              className={`flex-1 py-3 text-center border-b-2 transition-all ${
+                activeRightTab === 'workspace' 
+                  ? 'border-indigo-600 text-indigo-600 bg-white font-bold shadow-sm' 
+                  : 'border-transparent hover:text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Workspace Explorer
+            </button>
+            <button 
+              onClick={() => setActiveRightTab('engineering')}
+              className={`flex-1 py-3 text-center border-b-2 transition-all ${
+                activeRightTab === 'engineering' 
+                  ? 'border-indigo-600 text-indigo-600 bg-white font-bold shadow-sm' 
+                  : 'border-transparent hover:text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Engineering Tasks
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0">
+            {activeRightTab === 'workspace' ? <WorkspaceExplorer /> : <EngineeringTaskPanel />}
+          </div>
         </div>
       </div>
     </div>

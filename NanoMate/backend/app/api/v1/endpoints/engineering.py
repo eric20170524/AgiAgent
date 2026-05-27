@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.services.agentos_bridge import AgentOSBridge, AgentOSBridgeError
 from app.services.engineering_thread_store import EngineeringThreadStore
+from app.services.engineering_report import FinalReportBuilder
 from app.utils.logger import api_logger
 
 
@@ -144,6 +146,20 @@ async def get_engineering_status(
             updates["last_finished_dag_id"] = dag_id
             updates["last_artifacts"] = status.get("artifacts", [])
             updates["last_summary"] = status.get("summary")
+            
+            # Generate final report
+            project_path = thread.get("project_path") or ""
+            project_name = Path(project_path).name if project_path else "Unknown Project"
+            user_goal = thread.get("last_user_goal") or ""
+            report = FinalReportBuilder.build_report(
+                status,
+                project_name=project_name,
+                project_path=project_path,
+                user_goal=user_goal
+            )
+            status["final_report"] = report
+            updates["last_report"] = report
+            
             if thread.get("active_dag_id") == dag_id:
                 updates["active_dag_id"] = None
         thread_store.update(thread_id, **updates)

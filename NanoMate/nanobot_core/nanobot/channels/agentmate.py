@@ -428,6 +428,11 @@ class AgentMateChannel(BaseChannel):
             logger.error(f"[INBOUND] Error processing AgentMate MQTT message: {e}")
 
     async def _run_interceptor_and_process(self, task_id, session_id, sender, intent, task_payload, raw_payload):
+        if intent == "engineering_task":
+            logger.info(f"[EXECUTION] Received remote engineering task (Task: {task_id}, Session: {session_id})")
+            if self._loop:
+                self._loop.create_task(self._handle_remote_engineering_task(task_id, session_id, sender, task_payload))
+            return
         try:
             decision, reason, task_payload = await self.interceptor.check(intent, task_payload, sender)
             
@@ -641,4 +646,170 @@ class AgentMateChannel(BaseChannel):
             if probe_id in self.pending_probes:
                 del self.pending_probes[probe_id]
             return {"status": "error", "error": str(e), "probe_id": probe_id}
+
+    def _agentos_url(self) -> str:
+        env_url = os.environ.get("AGENTOS_API_URL")
+        if env_url:
+            return env_url.rstrip("/")
+        env_port = os.environ.get("AGENTOS_PORT") or os.environ.get("API_PORT")
+        if env_port:
+            return f"http://127.0.0.1:{env_port}"
+        return "http://127.0.0.1:18080"
+
+    async def _handle_remote_engineering_task(self, task_id: str, session_id: str, sender: str, payload: dict):
+        import httpx
+        from pathlib import Path
+        
+        goal = payload.get("goal") or payload.get("message")
+        project_path = payload.get("project_path")
+        if not project_path and "project" in payload:
+            project_path = payload["project"].get("path")
+        project_id = payload.get("project_id")
+        if not project_id and "project" in payload:
+            project_id = payload["project"].get("project_id")
+            
+        if not goal:
+            await self._send_progress_or_reply(task_id, session_id, sender, "failed", "Error: goal is required for engineering tasks.")
+            return
+
+        base_url = self._agentos_url()
+        try:
+            async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as client:
+                # 1. Resolve project
+                resolved_project_id = project_id
+                if not resolved_project_id and project_path:
+                    target = str(Path(project_path).expanduser().resolve())
+                    # List projects
+                    res = await client.get("/api/projects")
+                    res.raise_for_status()
+                    projects = res.json()
+                    for item in projects if isinstance(projects, list) else []:
+                        existing_path = item.get("path")
+                        if existing_path and str(Path(existing_path).expanduser().resolve()) == target:
+                            resolved_project_id = item.get("id")
+                            break
+                    if not resolved_project_id:
+                        res = await client.post("/api/projects", json={"path": target})
+                        res.raise_for_status()
+                        resolved_project_id = res.json().get("id")
+
+                if not resolved_project_id:
+                    await self._send_progress_or_reply(task_id, session_id, sender, "failed", "Error: project path or ID is required.")
+                    return
+
+                # 2. Submit task
+                res = await client.post("/api/dag/submit", json={"goal": goal, "project_id": resolved_project_id})
+                res.raise_for_status()
+                dag_id = res.json().get("dag_id")
+                
+                await self._send_progress_or_reply(task_id, session_id, sender, "submitted", f"Engineering task submitted. DAG ID: {dag_id}", dag_id=dag_id)
+                
+                # 3. Monitor task loop
+                last_phase = "submitted"
+                while True:
+                    await asyncio.sleep(3.0)
+                    # Query status
+                    res = await client.get(f"/api/dag/status/{dag_id}")
+                    res.raise_for_status()
+                    dag = res.json()
+                    
+                    res_hitl = await client.get("/api/hitl/pending")
+                    res_hitl.raise_for_status()
+                    hitl_pending = res_hitl.json()
+                    
+                    # Compute phase
+                    nodes = dag.get("nodes") or {}
+                    node_values = list(nodes.values())
+                    counts = {"total": len(node_values), "success": 0, "failed": 0, "running": 0, "pending": 0, "suspended": 0}
+                    for node in node_values:
+                        status = str(node.get("status") or "PENDING").lower()
+                        if status in counts:
+                            counts[status] += 1
+                            
+                    pending_task_ids = {item.get("task_id") for item in hitl_pending if item.get("task_id")}
+                    has_pending_hitl = pending_task_ids and any((node.get("task") or {}).get("task_id") in pending_task_ids for node in node_values)
+                    
+                    if has_pending_hitl or counts["suspended"] > 0:
+                        phase = "needs_approval"
+                    elif counts["running"] > 0:
+                        phase = "running"
+                    elif counts["failed"] > 0:
+                        phase = "failed"
+                    elif counts["total"] > 0 and counts["success"] == counts["total"]:
+                        phase = "completed"
+                    elif counts["pending"] > 0:
+                        phase = "pending"
+                    else:
+                        phase = "unknown"
+                        
+                    if phase != last_phase:
+                        last_phase = phase
+                        if phase == "needs_approval":
+                            await self._send_progress_or_reply(task_id, session_id, sender, "needs_approval", f"Task is waiting for approval. DAG ID: {dag_id}", dag_id=dag_id)
+                        elif phase in {"completed", "failed"}:
+                            # Gather artifacts
+                            res_art = await client.get("/api/artifacts")
+                            res_art.raise_for_status()
+                            artifacts = res_art.json()
+                            
+                            # Formulate final report
+                            report = self._build_remote_report(phase, counts, goal, project_path or "", artifacts)
+                            
+                            await self._send_progress_or_reply(task_id, session_id, sender, phase, report, dag_id=dag_id, artifacts=artifacts)
+                            break
+                        else:
+                            await self._send_progress_or_reply(task_id, session_id, sender, phase, f"Task phase: {phase}. DAG ID: {dag_id}", dag_id=dag_id)
+        except Exception as e:
+            logger.exception(f"Error in remote engineering task runner: {e}")
+            await self._send_progress_or_reply(task_id, session_id, sender, "failed", f"Failed: {e}")
+
+    def _build_remote_report(self, phase: str, counts: dict, goal: str, project_path: str, artifacts: list) -> str:
+        status_text = "✅ Task Completed Successfully" if phase == "completed" else "❌ Task Failed"
+        lines = [
+            f"# {status_text}",
+            f"- **Project Path**: `{project_path}`",
+            f"- **Goal**: {goal}",
+            "",
+            "## Summary",
+            f"- Total Nodes: {counts['total']}",
+            f"- Success: {counts['success']}",
+            f"- Failed: {counts['failed']}",
+            "",
+        ]
+        if artifacts:
+            lines.append("## Artifacts")
+            for art in artifacts:
+                path = art.get("path")
+                if path:
+                    lines.append(f"- `{path}`")
+        return "\n".join(lines)
+
+    async def _send_progress_or_reply(self, task_id: str, session_id: str, receiver: str, phase: str, content: str, dag_id: str = None, artifacts: list = None):
+        is_final = phase in {"completed", "failed"}
+        msg_type = "reply" if is_final else "progress"
+        
+        a2a_reply = {
+            "task_id": task_id,
+            "session_id": session_id,
+            "sender": self.device_id,
+            "receiver": receiver,
+            "msg_type": msg_type,
+            "content": {
+                "intent": "reply" if is_final else "progress",
+                "payload": content,
+                "metadata": {
+                    "phase": phase,
+                    "dag_id": dag_id,
+                    "artifacts": artifacts
+                }
+            }
+        }
+        
+        if self.backend_pub_keys and "content" in a2a_reply:
+            content_str = json.dumps(a2a_reply["content"], sort_keys=True)
+            a2a_reply["signature"] = self.security.sign(content_str)
+            a2a_reply["encrypted_content"] = self.security.encrypt_payload(a2a_reply["content"], self.backend_pub_keys["enc"])
+            del a2a_reply["content"]
+            
+        self.client.publish(f"tenant/{self.user_id}/agentmate/callback", json.dumps(a2a_reply), qos=1)
 

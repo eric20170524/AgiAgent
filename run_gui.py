@@ -276,6 +276,26 @@ class API:
             logger.error(f"Error selecting local files: {e}")
             return {"status": "error", "error": str(e)}
 
+    def select_project_directory(self):
+        """Opens a native folder dialog to select/create a project folder."""
+        try:
+            global gui_window
+            if not gui_window:
+                return {"status": "error", "error": "GUI window not found."}
+                
+            result = gui_window.create_file_dialog(
+                webview.FOLDER_DIALOG
+            )
+            
+            if result:
+                return {"status": "success", "path": list(result)[0] if isinstance(result, (list, tuple)) else str(result)}
+            else:
+                return {"status": "cancelled", "path": None}
+                
+        except Exception as e:
+            logger.error(f"Error selecting project directory: {e}")
+            return {"status": "error", "error": str(e)}
+
     def open_workspace_file(self, path):
         """Opens a workspace file in the native text editor."""
         path = os.path.abspath(path)
