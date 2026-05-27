@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { Plus, Edit2, Trash2, Save, X, Cpu, HardDrive, Activity, Tag, ShieldCheck, Loader2, CheckCircle, XCircle, AlertCircle, RefreshCw, Terminal, Download } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Cpu, HardDrive, Activity, Tag, ShieldCheck, Loader2, CheckCircle, XCircle, AlertCircle, RefreshCw, Terminal, Download, LayoutGrid, Package } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { NanoMateDevice } from '../types';
@@ -29,6 +29,10 @@ export default function NanoMates() {
 
   const [winPackage, setWinPackage] = useState<any>(null);
   const [macPackage, setMacPackage] = useState<any>(null);
+  const [agentOsWinPackage, setAgentOsWinPackage] = useState<any>(null);
+  const [agentOsMacPackage, setAgentOsMacPackage] = useState<any>(null);
+  const [bencaoGraphWinPackage, setBencaoGraphWinPackage] = useState<any>(null);
+  const [bencaoGraphMacPackage, setBencaoGraphMacPackage] = useState<any>(null);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -61,10 +65,20 @@ export default function NanoMates() {
   const loadPackages = async () => {
     try {
       const packages = await api.getNanoMatePackages();
-      const win = packages.find(p => p.platform === 'windows');
-      const mac = packages.find(p => p.platform === 'mac');
-      if (win) setWinPackage(win);
-      if (mac) setMacPackage(mac);
+      const win = packages.find(p => p.moduleType === 'nanomate' && p.platform === 'windows');
+      const mac = packages.find(p => p.moduleType === 'nanomate' && p.platform === 'mac');
+      setWinPackage(win || null);
+      setMacPackage(mac || null);
+
+      const aoWin = packages.find(p => p.moduleType === 'agent_os' && p.platform === 'windows');
+      const aoMac = packages.find(p => p.moduleType === 'agent_os' && p.platform === 'mac');
+      setAgentOsWinPackage(aoWin || null);
+      setAgentOsMacPackage(aoMac || null);
+
+      const bgWin = packages.find(p => p.moduleType === 'bencao_graph' && p.platform === 'windows');
+      const bgMac = packages.find(p => p.moduleType === 'bencao_graph' && p.platform === 'mac');
+      setBencaoGraphWinPackage(bgWin || null);
+      setBencaoGraphMacPackage(bgMac || null);
     } catch (e) {
       console.error('Failed to load packages', e);
     }
@@ -326,57 +340,174 @@ export default function NanoMates() {
         </button>
       </div>
 
-      <div className="bg-gradient-to-r from-indigo-50 to-purple-50 p-6 rounded-xl shadow-sm mb-8 border border-indigo-100 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-indigo-900 flex items-center gap-2 mb-1">
-            <Download size={20} className="text-indigo-600" />
-            {t('downloadClient')}
-          </h2>
-          <p className="text-sm text-indigo-700">下载并安装 NanoMate 客户端，或下载源码启动脚本。</p>
-        </div>
-        <div className="flex flex-wrap gap-4 justify-end">
-          <div className="flex gap-2 items-center">
-            {winPackage && (
-              <a
-                href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${winPackage.fileUrl}`}
-                download
-                className="flex flex-col items-center gap-1 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-2 rounded-lg transition-colors shadow-sm"
-              >
-                <span className="font-bold text-sm">{t('windowsVersion')}</span>
-                <span className="text-[10px] text-indigo-400">{winPackage.version}</span>
-              </a>
-            )}
-            {macPackage && (
-              <a
-                href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${macPackage.fileUrl}`}
-                download
-                className="flex flex-col items-center gap-1 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-2 rounded-lg transition-colors shadow-sm"
-              >
-                <span className="font-bold text-sm">{t('macVersion')}</span>
-                <span className="text-[10px] text-indigo-400">{macPackage.version}</span>
-              </a>
-            )}
-            {!winPackage && !macPackage && (
-               <span className="text-sm text-indigo-400 italic">暂无可用安装包</span>
-            )}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        {/* NanoMate Card */}
+        <div className="bg-gradient-to-br from-indigo-50/60 to-purple-50/60 p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2.5 bg-indigo-100 rounded-xl text-indigo-600 shadow-sm">
+                <Cpu size={22} />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">NanoMate Client</h3>
+                <span className="text-[10px] bg-indigo-100/50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200/50 font-medium">端侧设备客户端</span>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+              用于连接、监控和管理您的物理端侧硬件，并在本地设备上执行智能体指令。
+            </p>
           </div>
-          <div className="flex gap-2 items-center border-l-2 border-indigo-200 pl-4">
-            <a
-              href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api-agentMate/v1/static/downloads/start_win.bat`}
-              download
-              className="flex flex-col items-center gap-1 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-2 rounded-lg transition-colors shadow-sm"
-            >
-              <span className="font-bold text-sm">Win 脚本</span>
-              <span className="text-[10px] text-indigo-400">.bat (源码启动)</span>
-            </a>
-            <a
-              href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api-agentMate/v1/static/downloads/start_mac.sh`}
-              download
-              className="flex flex-col items-center gap-1 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-2 rounded-lg transition-colors shadow-sm"
-            >
-              <span className="font-bold text-sm">Mac 脚本</span>
-              <span className="text-[10px] text-indigo-400">.sh (源码启动)</span>
-            </a>
+          <div className="space-y-3">
+            {/* Installers */}
+            <div className="grid grid-cols-2 gap-2">
+              {winPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${winPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">Windows</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{winPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  Win 安装包未上传
+                </div>
+              )}
+              {macPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${macPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">macOS</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{macPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  macOS 安装包未上传
+                </div>
+              )}
+            </div>
+            {/* Startup Scripts */}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-indigo-100/50">
+              <a
+                href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api-agentMate/v1/static/downloads/start_win.bat`}
+                download
+                className="flex flex-col items-center justify-center p-2 bg-slate-50 hover:bg-indigo-50/30 border border-slate-100 hover:border-indigo-200 rounded-xl transition-all"
+              >
+                <span className="font-bold text-[10px] text-indigo-600">Win 启动脚本</span>
+                <span className="text-[9px] text-slate-400 font-medium">.bat (源码启动)</span>
+              </a>
+              <a
+                href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api-agentMate/v1/static/downloads/start_mac.sh`}
+                download
+                className="flex flex-col items-center justify-center p-2 bg-slate-50 hover:bg-indigo-50/30 border border-slate-100 hover:border-indigo-200 rounded-xl transition-all"
+              >
+                <span className="font-bold text-[10px] text-indigo-600">Mac 启动脚本</span>
+                <span className="text-[9px] text-slate-400 font-medium">.sh (源码启动)</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* Agent OS Card */}
+        <div className="bg-gradient-to-br from-indigo-50/60 to-purple-50/60 p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2.5 bg-indigo-100 rounded-xl text-indigo-600 shadow-sm">
+                <LayoutGrid size={22} />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">Agent OS</h3>
+                <span className="text-[10px] bg-indigo-100/50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200/50 font-medium">智能体操作系统</span>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+              智能分身的核心运行环境，提供底层的系统级工具调用、进程托管和端侧控制中心。
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {agentOsWinPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsWinPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">Windows</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{agentOsWinPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  Win 安装包未上传
+                </div>
+              )}
+              {agentOsMacPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsMacPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">macOS</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{agentOsMacPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  macOS 安装包未上传
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bencao Graph Card */}
+        <div className="bg-gradient-to-br from-indigo-50/60 to-purple-50/60 p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2.5 bg-indigo-100 rounded-xl text-indigo-600 shadow-sm">
+                <Package size={22} />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">Bencao Graph</h3>
+                <span className="text-[10px] bg-indigo-100/50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200/50 font-medium">知识图谱索引包</span>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+              支持对大规模本地知识图谱的毫秒级索引与关系对齐，是构建企业级检索的核心。
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {bencaoGraphWinPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${bencaoGraphWinPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">Windows</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{bencaoGraphWinPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  Win 安装包未上传
+                </div>
+              )}
+              {bencaoGraphMacPackage ? (
+                <a
+                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${bencaoGraphMacPackage.fileUrl}`}
+                  download
+                  className="flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm"
+                >
+                  <span className="font-bold text-xs text-slate-700">macOS</span>
+                  <span className="text-[9px] text-slate-400 mt-0.5">{bencaoGraphMacPackage.version}</span>
+                </a>
+              ) : (
+                <div className="flex items-center justify-center p-2.5 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-[10px] text-slate-400">
+                  macOS 安装包未上传
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

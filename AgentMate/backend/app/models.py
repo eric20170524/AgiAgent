@@ -222,9 +222,11 @@ class NanoMateRelease(Base):
     __tablename__ = "nanomate_releases"
 
     id = Column(String(36), primary_key=True, index=True, default=generate_id)
+    # module_type: nanomate | agent_os | bencao_graph | script
+    module_type = Column(String(50), nullable=False, default="nanomate")
     platform = Column(String(50), nullable=False) # e.g. "windows", "mac"
-    version = Column(String(50), nullable=False)  # e.g. "v1.0.0"
-    file_url = Column(String(1024), nullable=False) # e.g. "/static/downloads/nanomate-v1.0.0-win.exe"
+    version = Column(String(50), nullable=False)  # e.g. "v1.0.0" | "script" (for shell/bat)
+    file_url = Column(String(1024), nullable=False) # e.g. "/static/downloads/nanomate-v1.0.0-win.ai"
     is_enabled = Column(Boolean, default=False)
     uploader_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

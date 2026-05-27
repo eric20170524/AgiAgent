@@ -54,6 +54,7 @@ export interface NanoMateDevice {
 
 export interface NanoMatePackage {
   id: string;
+  moduleType: string;
   platform: string;
   version: string;
   fileUrl: string;

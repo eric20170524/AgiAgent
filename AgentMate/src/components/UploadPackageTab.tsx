@@ -1,15 +1,29 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { api } from '../services/api';
-import { UploadCloud, CheckCircle2, AlertCircle, Loader2, Trash2, Check } from 'lucide-react';
+import { UploadCloud, CheckCircle2, AlertCircle, Loader2, Trash2, Check, FileCode, Package, LayoutGrid } from 'lucide-react';
 import { NanoMatePackage } from '../types';
+
+// Helper to get an icon based on module type
+const getModuleIcon = (type: string) => {
+  switch (type) {
+    case 'script': return <FileCode size={14} className="mr-1 inline-block" />;
+    case 'agent_os': return <LayoutGrid size={14} className="mr-1 inline-block" />;
+    case 'bencao_graph': return <Package size={14} className="mr-1 inline-block" />;
+    case 'nanomate':
+    default:
+      return <Package size={14} className="mr-1 inline-block" />;
+  }
+};
 
 export const UploadPackageTab: React.FC = () => {
   const { t } = useLanguage();
   const [platform, setPlatform] = useState('windows');
   const [version, setVersion] = useState('');
+  const [moduleType, setModuleType] = useState('nanomate');
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<{ type: 'success' | 'error', message: string } | null>(null);
   const [packages, setPackages] = useState<NanoMatePackage[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(true);
@@ -33,27 +47,77 @@ export const UploadPackageTab: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !version) {
-      setStatus({ type: 'error', message: 'Please select a file and enter version.' });
+    if (!file) {
+      setStatus({ type: 'error', message: 'Please select a file.' });
+      return;
+    }
+    if (moduleType !== 'script' && !version) {
+      setStatus({ type: 'error', message: 'Please enter version.' });
       return;
     }
     
     setLoading(true);
     setStatus(null);
-    try {
-      await api.uploadNanoMatePackage(platform, version, file);
-      setStatus({ type: 'success', message: t('uploadSuccess') });
-      setVersion('');
-      setFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-      fetchPackages();
-    } catch (err: any) {
-      setStatus({ type: 'error', message: err.message || 'Upload failed' });
-    } finally {
-      setLoading(false);
+    setProgress(0);
+
+    // Using XMLHttpRequest to get real upload progress
+    const token = localStorage.getItem('agentmate_token');
+    const formData = new FormData();
+    formData.append('platform', platform);
+    
+    if (moduleType === 'script') {
+        formData.append('version', 'script');
+        formData.append('module_type', 'script');
+    } else {
+        formData.append('version', version);
+        formData.append('module_type', moduleType);
     }
+    formData.append('file', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api-agentMate/v1/nanomates/packages', true);
+    if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        const percentComplete = Math.round((event.loaded / event.total) * 100);
+        setProgress(percentComplete);
+      }
+    };
+
+    xhr.onload = () => {
+      setLoading(false);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        setStatus({ type: 'success', message: t('uploadSuccess') || 'Upload successful' });
+        setVersion('');
+        setFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+        setTimeout(() => setProgress(0), 1000);
+        fetchPackages();
+      } else {
+        let errorMsg = 'Upload failed';
+        try {
+          const errorData = JSON.parse(xhr.responseText);
+          errorMsg = errorData.detail || errorMsg;
+        } catch (e) {
+          errorMsg = xhr.statusText || errorMsg;
+        }
+        setStatus({ type: 'error', message: errorMsg });
+        setProgress(0);
+      }
+    };
+
+    xhr.onerror = () => {
+      setLoading(false);
+      setStatus({ type: 'error', message: 'Network error occurred during upload' });
+      setProgress(0);
+    };
+
+    xhr.send(formData);
   };
 
   const handleEnable = async (pkg: NanoMatePackage) => {
@@ -61,7 +125,7 @@ export const UploadPackageTab: React.FC = () => {
     
     try {
       await api.enableNanoMatePackage(pkg.id);
-      setStatus({ type: 'success', message: t('enableSuccess') });
+      setStatus({ type: 'success', message: t('enableSuccess') || 'Enabled successfully' });
       fetchPackages();
     } catch (err: any) {
       setStatus({ type: 'error', message: err.message || 'Failed to enable package' });
@@ -69,11 +133,11 @@ export const UploadPackageTab: React.FC = () => {
   };
 
   const handleDelete = async (pkg: NanoMatePackage) => {
-    if (!window.confirm(t('confirmDelete'))) return;
+    if (!window.confirm(t('confirmDelete') || 'Are you sure you want to delete this?')) return;
     
     try {
       await api.deleteNanoMatePackage(pkg.id);
-      setStatus({ type: 'success', message: t('deleteSuccess') });
+      setStatus({ type: 'success', message: t('deleteSuccess') || 'Deleted successfully' });
       fetchPackages();
     } catch (err: any) {
       setStatus({ type: 'error', message: err.message || 'Failed to delete package' });
@@ -91,7 +155,7 @@ export const UploadPackageTab: React.FC = () => {
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <UploadCloud size={20} className="text-indigo-600" />
-            {t('uploadPackage')}
+            {t('uploadPackage') || 'Upload Package'}
           </h3>
         </div>
 
@@ -105,32 +169,49 @@ export const UploadPackageTab: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 max-w-md bg-slate-50 p-6 rounded-2xl border border-slate-100">
+          
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('platform')}</label>
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('moduleType') || 'Module Type'}</label>
+            <select
+              value={moduleType}
+              onChange={(e) => setModuleType(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+            >
+              <option value="nanomate">NanoMate Client</option>
+              <option value="agent_os">Agent OS</option>
+              <option value="bencao_graph">Bencao Graph</option>
+              <option value="script">Startup Script (.py, .sh, .bat)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('platform') || 'Platform'}</label>
             <select
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             >
-              <option value="windows">{t('windowsVersion')}</option>
-              <option value="mac">{t('macVersion')}</option>
+              <option value="windows">{t('windowsVersion') || 'Windows'}</option>
+              <option value="mac">{t('macVersion') || 'macOS'}</option>
             </select>
           </div>
           
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('clientVersion')}</label>
-            <input
-              type="text"
-              value={version}
-              onChange={(e) => setVersion(e.target.value)}
-              placeholder="e.g. v1.0.0"
-              className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-              required
-            />
-          </div>
+          {moduleType !== 'script' && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('clientVersion') || 'Version'}</label>
+              <input
+                type="text"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+                placeholder="e.g. v1.0.0"
+                className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                required={moduleType !== 'script'}
+              />
+            </div>
+          )}
           
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('fileToUpload')}</label>
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">{t('fileToUpload') || 'File to Upload'}</label>
             <input
               type="file"
               ref={fileInputRef}
@@ -140,20 +221,30 @@ export const UploadPackageTab: React.FC = () => {
             />
           </div>
 
+          {loading && (
+            <div className="w-full bg-slate-200 rounded-full h-2.5 mt-2 overflow-hidden">
+              <div 
+                className="bg-indigo-600 h-2.5 rounded-full transition-all duration-300 ease-out" 
+                style={{ width: `${progress}%` }}
+              ></div>
+              <div className="text-right text-xs text-slate-500 mt-1">{progress}%</div>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={loading || !file || !version}
+            disabled={loading || !file || (moduleType !== 'script' && !version)}
             className="w-full mt-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold py-2.5 px-6 rounded-xl shadow-lg shadow-indigo-100 transition-all flex items-center justify-center gap-2"
           >
             {loading ? (
               <>
                 <Loader2 className="animate-spin" size={18} />
-                {t('uploading')}
+                {t('uploading') || 'Uploading...'}
               </>
             ) : (
               <>
                 <UploadCloud size={18} />
-                {t('uploadPackage')}
+                {t('uploadPackage') || 'Upload'}
               </>
             )}
           </button>
@@ -163,7 +254,7 @@ export const UploadPackageTab: React.FC = () => {
       {/* Version Management Section */}
       <div className="pt-6 border-t border-slate-200">
         <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-          {t('versionManagement')}
+          {t('versionManagement') || 'Version Management'}
         </h3>
         
         {loadingPackages ? (
@@ -179,27 +270,34 @@ export const UploadPackageTab: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-sm">
-                  <th className="p-4 font-semibold">{t('platform')}</th>
-                  <th className="p-4 font-semibold">{t('version')}</th>
-                  <th className="p-4 font-semibold">{t('status')}</th>
-                  <th className="p-4 font-semibold">{t('uploadTime')}</th>
-                  <th className="p-4 font-semibold text-right">{t('action')}</th>
+                  <th className="p-4 font-semibold">{t('moduleType') || 'Module'}</th>
+                  <th className="p-4 font-semibold">{t('platform') || 'Platform'}</th>
+                  <th className="p-4 font-semibold">{t('version') || 'Version'}</th>
+                  <th className="p-4 font-semibold">{t('status') || 'Status'}</th>
+                  <th className="p-4 font-semibold">{t('uploadTime') || 'Upload Time'}</th>
+                  <th className="p-4 font-semibold text-right">{t('action') || 'Action'}</th>
                 </tr>
               </thead>
               <tbody className="text-sm divide-y divide-slate-100">
                 {packages.map((pkg) => (
                   <tr key={pkg.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="p-4 font-medium text-slate-900">
+                      <span className="inline-flex items-center px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold uppercase tracking-wider">
+                        {getModuleIcon(pkg.moduleType || 'nanomate')}
+                        {pkg.moduleType || 'nanomate'}
+                      </span>
+                    </td>
                     <td className="p-4 font-medium text-slate-900 capitalize">
                       {pkg.platform}
                     </td>
                     <td className="p-4 text-slate-700">
-                      {pkg.version}
+                      {pkg.version === 'script' ? '-' : pkg.version}
                     </td>
                     <td className="p-4">
                       {pkg.isEnabled ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
                           <Check size={14} />
-                          {t('enabled')}
+                          {t('enabled') || 'Enabled'}
                         </span>
                       ) : (
                         <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
@@ -210,13 +308,13 @@ export const UploadPackageTab: React.FC = () => {
                     <td className="p-4 text-slate-500">
                       {formatDate(pkg.createdAt)}
                     </td>
-                    <td className="p-4 text-right space-x-2">
+                    <td className="p-4 text-right space-x-2 whitespace-nowrap">
                       {!pkg.isEnabled && (
                         <button
                           onClick={() => handleEnable(pkg)}
                           className="text-indigo-600 hover:text-indigo-700 font-medium px-3 py-1.5 rounded-lg hover:bg-indigo-50 transition-colors"
                         >
-                          {t('enable')}
+                          {t('enable') || 'Enable'}
                         </button>
                       )}
                       <button
@@ -230,7 +328,7 @@ export const UploadPackageTab: React.FC = () => {
                         title={pkg.isEnabled ? "Cannot delete enabled package" : ""}
                       >
                         <Trash2 size={14} />
-                        {t('delete')}
+                        {t('delete') || 'Delete'}
                       </button>
                     </td>
                   </tr>

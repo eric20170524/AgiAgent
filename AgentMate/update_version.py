@@ -31,7 +31,7 @@ def run_local(cmd, check=True):
 def run_remote(cmd):
     """Execute a command on the remote server via SSH private key."""
     ssh_args = [
-        "ssh", "-i", SSH_KEY_PATH, "-p", "22",
+        "ssh", "-b", "192.168.6.211", "-i", SSH_KEY_PATH, "-p", "22",
         "-o", "StrictHostKeyChecking=no",
         "-o", "ServerAliveInterval=30",
         "-o", "ServerAliveCountMax=10",
@@ -48,7 +48,7 @@ def run_remote(cmd):
 def upload_file(local_path, remote_path):
     """Upload a file to the remote server via scp with SSH private key."""
     # -i {SSH_KEY_PATH} tells scp to use the private key
-    scp_cmd = (f"scp -B -o BindAddress=0.0.0.0 -i {SSH_KEY_PATH} -P 22 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 "
+    scp_cmd = (f"scp -B -o BindAddress=192.168.6.211 -i {SSH_KEY_PATH} -P 22 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 "
                f"-o ServerAliveCountMax=10 -o TCPKeepAlive=yes {local_path} {SERVER_USER}@{SERVER_IP}:{remote_path}")
     print(f"📤 Uploading {local_path}...")
     result = subprocess.run(scp_cmd, shell=True, capture_output=True, text=True)

@@ -268,19 +268,36 @@ export const api = {
     });
   },
 
-  getNanoMatePackages: async (platform?: string, all: boolean = false): Promise<any[]> => {
+  getNanoMatePackages: async (platform?: string, all: boolean = false, moduleType?: string): Promise<any[]> => {
     let url = '/nanomates/packages';
     const params = new URLSearchParams();
     if (platform) params.append('platform', platform);
     if (all) params.append('all', 'true');
+    if (moduleType) params.append('module_type', moduleType);
     if (params.toString()) url += `?${params.toString()}`;
     return request<any[]>(url);
   },
 
-  uploadNanoMatePackage: async (platform: string, version: string, file: File): Promise<any> => {
+  uploadNanoMatePackage: async (platform: string, version: string, file: File, moduleType: string = 'nanomate'): Promise<any> => {
     const formData = new FormData();
     formData.append('platform', platform);
     formData.append('version', version);
+    formData.append('module_type', moduleType);
+    formData.append('file', file);
+    return request<any>('/nanomates/packages', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  /**
+   * 上传替换启动脚本 (start_mac.sh / start_win.bat)
+   */
+  uploadScript: async (platform: string, file: File): Promise<any> => {
+    const formData = new FormData();
+    formData.append('platform', platform);
+    formData.append('version', 'script');
+    formData.append('module_type', 'script');
     formData.append('file', file);
     return request<any>('/nanomates/packages', {
       method: 'POST',

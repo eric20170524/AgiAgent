@@ -12,7 +12,14 @@
 *   **登录凭据**: 项目根目录 `doc/SSHKey/id_ed25519`
 *   **部署目录**: `/opt/AgentMate`
 *   **备份目录**: `/opt/AgentMate_backups` (自动保留最近3个版本)
-*   **超级管理员**: `root@agentmate.ai` (初始密码由 `.env` 的 `ADMIN_INITIAL_PASSWORD` 控制)
+*   **超级管理员**: `root@agentmate.ai` (初始密码由 `.env` 的 `Mate_2026@88!88` 控制)
+
+# 生产服务2 地址：
+- ubuntu (2 核 (vCPU) 4 GiB)
+- 39.97.58.220
+- root
+- 密钥：～/.ssh/mbrb-60-202603.pem
+- 版本部署目录：`/opt/AgentMate`
 
 ### 架构红线
 1.  **零环境变量兜底**: LLM API Key 等凭证不再通过 `.env` 或环境变量读取。部署后必须登录超管后台的 `Providers` 面板进行动态配置。
@@ -55,8 +62,8 @@ python3 update_version.py
 ### 3.2 Nginx 与 WSS 代理 (Nginx & WebSockets)
 参考 `doc/nginx_agentmate.conf`。确保以下关键块存在，以支撑 Web Speech STT、前端路由和实时流：
 ```nginx
-# 支持大文件上传（如 NanoMate 客户端安装包）
-client_max_body_size 500M; 
+# 支持大文件上传（如 NanoMate、Agent OS 客户端安装包或脚本）
+client_max_body_size 1024M; 
 
 # 前端 SPA 路由回退
 location /agentMate/ {
@@ -93,6 +100,14 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 ```
+
+### 3.4 模块类型与大文件上传限制 (Module Types and Upload Limits)
+系统支持上传多种不同类型的模块包，并通过 Nginx 进行文件大小限制管理：
+*   **NanoMate / Agent OS / Bencao Graph 安装包**: 常见格式为 `.zip`, `.exe`, `.dmg` 等。由于这些构建包通常包含了独立运行环境或附加资源，文件往往较大。
+*   **自动化脚本 (Script)**: 用于 NanoMate 等端侧设备的控制和启动脚本，系统在上传时会校验文件扩展名，仅允许上传 `.py`, `.sh`, `.bat` 文件。
+
+**上传限制 (1GB 限制)**：
+我们在 Nginx 的配置中将 `client_max_body_size` 提升到了 `1024M` (1GB) 以满足未来更大安装包的上传需求。请注意，如果在此服务器前还套用了其他的 WAF、反向代理或 CDN（例如 Cloudflare），需同步修改外部链路的上传大小限制（如 Cloudflare 免费版限制 100MB），否则会导致上传提前被截断。
 
 ---
 

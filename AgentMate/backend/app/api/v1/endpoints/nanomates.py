@@ -318,8 +318,14 @@ import aiofiles
 from app.api.deps import get_db
 from app.models import NanoMateRelease
 
+# Allowed module types
+VALID_MODULE_TYPES = {"nanomate", "agent_os", "bencao_graph", "script"}
+# Allowed script filenames (for module_type=script)
+ALLOWED_SCRIPTS = {"start_mac.sh", "start_win.bat"}
+
 class PackageResponse(BaseModel):
     id: str
+    module_type: str
     platform: str
     version: str
     file_url: str
@@ -334,6 +340,7 @@ class PackageResponse(BaseModel):
 @router.get("/packages", response_model=List[PackageResponse])
 async def list_packages(
     platform: Optional[str] = None,
+    module_type: Optional[str] = None,
     all: Optional[bool] = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -341,13 +348,15 @@ async def list_packages(
     query = db.query(NanoMateRelease)
     if platform:
         query = query.filter(NanoMateRelease.platform == platform)
-    
+    if module_type:
+        query = query.filter(NanoMateRelease.module_type == module_type)
+
     if not all:
         query = query.filter(NanoMateRelease.is_enabled == True)
     else:
         if current_user.role != "admin" and current_user.id != "root_mate":
             raise HTTPException(status_code=403, detail="Only admins can view all packages")
-    
+
     releases = query.order_by(desc(NanoMateRelease.created_at)).all()
     return releases
 
@@ -355,6 +364,7 @@ async def list_packages(
 async def upload_package(
     platform: str = Form(...),
     version: str = Form(...),
+    module_type: str = Form("nanomate"),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -362,20 +372,38 @@ async def upload_package(
     if current_user.role != "admin" and current_user.id != "root_mate":
         raise HTTPException(status_code=403, detail="Only admins can upload packages")
 
-    # Save file
+    if module_type not in VALID_MODULE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid module_type '{module_type}'. Must be one of: {', '.join(sorted(VALID_MODULE_TYPES))}"
+        )
+
     safe_filename = file.filename
+
+    # Script uploads: restrict to known filenames, no version required
+    if module_type == "script":
+        if safe_filename not in ALLOWED_SCRIPTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Script filename must be one of: {', '.join(sorted(ALLOWED_SCRIPTS))}"
+            )
+        version = "script"  # normalise version field for scripts
+
+    # Save file to static/downloads/
     file_path = os.path.join("static", "downloads", safe_filename)
-    
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
-    
+
+    # NOTE: max upload size (1 GB) is enforced at the Nginx layer via
+    # `client_max_body_size 1024M;`. FastAPI itself places no hard limit.
     async with aiofiles.open(file_path, 'wb') as out_file:
-        while content := await file.read(1024 * 1024):  # 1MB chunk
+        while content := await file.read(1024 * 1024):  # 1 MB chunk
             await out_file.write(content)
 
     file_url = f"/api-agentMate/v1/static/downloads/{safe_filename}"
 
     # Save to db
     release = NanoMateRelease(
+        module_type=module_type,
         platform=platform,
         version=version,
         file_url=file_url,
@@ -401,8 +429,10 @@ async def enable_package(
     if not target_release:
         raise HTTPException(status_code=404, detail="Package not found")
 
-    # Disable all other packages for the same platform
+    # For scripts there is only one active version per filename (platform encodes the script name).
+    # For module packages, only one active version per module_type+platform combo.
     db.query(NanoMateRelease).filter(
+        NanoMateRelease.module_type == target_release.module_type,
         NanoMateRelease.platform == target_release.platform,
         NanoMateRelease.id != target_release.id
     ).update({"is_enabled": False})
