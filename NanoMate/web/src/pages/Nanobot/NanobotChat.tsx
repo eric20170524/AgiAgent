@@ -7,7 +7,7 @@ const NanobotChat: React.FC = () => {
   // Right Panel state
   const [panelWidth, setPanelWidth] = useState(400);
   const [isResizing, setIsResizing] = useState(false);
-  const [activeRightTab, setActiveRightTab] = useState<'workspace' | 'engineering'>('workspace');
+  const [activeRightTab, setActiveRightTab] = useState<'workspace' | 'engineering'>('engineering');
 
   const handleMouseDown = () => setIsResizing(true);
 
@@ -64,16 +64,6 @@ const NanobotChat: React.FC = () => {
           {/* Tab switches */}
           <div className="flex border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
             <button 
-              onClick={() => setActiveRightTab('workspace')}
-              className={`flex-1 py-3 text-center border-b-2 transition-all ${
-                activeRightTab === 'workspace' 
-                  ? 'border-indigo-600 text-indigo-600 bg-white font-bold shadow-sm' 
-                  : 'border-transparent hover:text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              Workspace Explorer
-            </button>
-            <button 
               onClick={() => setActiveRightTab('engineering')}
               className={`flex-1 py-3 text-center border-b-2 transition-all ${
                 activeRightTab === 'engineering' 
@@ -82,6 +72,16 @@ const NanobotChat: React.FC = () => {
               }`}
             >
               Engineering Tasks
+            </button>
+            <button 
+              onClick={() => setActiveRightTab('workspace')}
+              className={`flex-1 py-3 text-center border-b-2 transition-all ${
+                activeRightTab === 'workspace' 
+                  ? 'border-indigo-600 text-indigo-600 bg-white font-bold shadow-sm' 
+                  : 'border-transparent hover:text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Workspace Explorer
             </button>
           </div>
 
