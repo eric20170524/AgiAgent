@@ -111,15 +111,18 @@ def main():
     if bencao_processed_src.exists():
         dest_processed_dir = dest_data_dir / "processed"
         dest_processed_dir.mkdir(parents=True, exist_ok=True)
-        for csv_file in bencao_processed_src.glob("nodes_*.csv"):
-            shutil.copy(csv_file, dest_processed_dir / csv_file.name)
+        # Copy all files in processed dir (nodes_*.csv, rel_*.csv, entity_aliases.jsonl, etc.)
+        for item in bencao_processed_src.iterdir():
+            if item.is_file():
+                shutil.copy(item, dest_processed_dir / item.name)
         
         bencao_cmkg_processed_src = bencao_processed_src / "cmkg"
         if bencao_cmkg_processed_src.exists():
             dest_cmkg_processed_dir = dest_processed_dir / "cmkg"
             dest_cmkg_processed_dir.mkdir(parents=True, exist_ok=True)
-            for csv_file in bencao_cmkg_processed_src.glob("nodes_*.csv"):
-                shutil.copy(csv_file, dest_cmkg_processed_dir / csv_file.name)
+            for item in bencao_cmkg_processed_src.iterdir():
+                if item.is_file():
+                    shutil.copy(item, dest_cmkg_processed_dir / item.name)
     
     # 2.4 intent files
     bencao_intent_src = bencao_src / "data" / "intent"

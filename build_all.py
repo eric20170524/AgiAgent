@@ -27,6 +27,15 @@ import argparse
 import datetime
 from pathlib import Path
 
+# 防止 Windows 终端下 UnicodeEncodeError
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+
 
 # ==============================================================================
 # 终端颜色

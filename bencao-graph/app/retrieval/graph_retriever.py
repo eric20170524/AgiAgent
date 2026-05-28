@@ -10,7 +10,18 @@ class GraphRetriever:
     def __init__(self, db_path: str = settings.kuzu_db_path, legacy_db_path: str = settings.legacy_kuzu_db_path):
         initialize_persistent_data()
         logger.info(f"GraphRetriever connecting to Primary Kùzu at {db_path}")
-        self.db = kuzu.Database(db_path, read_only=False)
+        self.primary_read_only = False
+        try:
+            self.db = kuzu.Database(db_path, read_only=False)
+            logger.info("Primary Kuzu database opened in read-write mode.")
+        except Exception as e:
+            self.primary_read_only = True
+            logger.warning(
+                f"Primary Kuzu read-write open failed; retrying read-only so service can start. "
+                f"Document import/delete features may be unavailable until the DB lock is released. Error: {e}"
+            )
+            self.db = kuzu.Database(db_path, read_only=True)
+            logger.info("Primary Kuzu database opened in read-only fallback mode.")
         self.conn = kuzu.Connection(self.db)
         
         self.legacy_conn = None

@@ -4,6 +4,7 @@ from loguru import logger
 import os
 import sys
 import logging
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from app.core.config import initialize_persistent_data, settings
@@ -25,34 +26,57 @@ log_format = "{time:YYYY-MM-DD HH:mm:ss} - {name} - {level} - {message}"
 logger.add(sys.stderr, level=settings.log_level, format=log_format)
 
 # Add file logger for NanoMate ecosystem
-log_dir = os.path.expanduser("~/.nanobot/logs")
-os.makedirs(log_dir, exist_ok=True)
-log_file = os.path.join(log_dir, "bencao_graph.log")
-logger.add(
-    log_file, 
-    level=settings.log_level, 
-    format=log_format, 
-    rotation="10 MB", 
-    retention="7 days", 
-    encoding="utf-8"
-)
+log_candidates = [
+    Path(os.path.expanduser("~/.nanobot/logs")) / "bencao_graph.log",
+    Path(__file__).resolve().parents[2] / "logs" / "bencao_graph.log",
+]
+for log_file in log_candidates:
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        logger.add(
+            str(log_file),
+            level=settings.log_level,
+            format=log_format,
+            rotation="10 MB",
+            retention="7 days",
+            encoding="utf-8",
+        )
+        logger.info(f"[Diagnostic] BenCao-Graph file logger attached at: {log_file}")
+        break
+    except Exception as e:
+        logger.warning(f"[Diagnostic] Could not attach file logger at {log_file}: {e}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize heavy components (models, db) during startup with a loading indicator
+    logger.info("[Diagnostic] Lifespan startup initiated.")
     try:
+        logger.info("[Diagnostic] Attempting to import rich console.")
         from rich.console import Console
         console = Console()
+        logger.info("[Diagnostic] Rich console successfully loaded. Initializing QA pipeline and models...")
         with console.status("[bold green]Initializing BenCao-Graph models and database... Please wait...[/bold green]", spinner="dots"):
             from app.pipeline.qa_pipeline import pipeline
+            logger.info("[Diagnostic] QA pipeline successfully imported.")
             pipeline.initialize()
+            logger.info("[Diagnostic] QA pipeline successfully initialized.")
     except ImportError:
         # Fallback if rich is not available
-        logger.info("Initializing BenCao-Graph models and database...")
-        from app.pipeline.qa_pipeline import pipeline
-        pipeline.initialize()
-        logger.info("Initialization complete.")
+        logger.info("[Diagnostic] rich not available. Falling back to simple stdout initialization.")
+        logger.info("[Diagnostic] Initializing BenCao-Graph models and database...")
+        try:
+            from app.pipeline.qa_pipeline import pipeline
+            logger.info("[Diagnostic] QA pipeline successfully imported.")
+            pipeline.initialize()
+            logger.info("[Diagnostic] QA pipeline successfully initialized.")
+        except Exception as inner_e:
+            logger.exception("[Diagnostic] CRITICAL: Failed during QA pipeline initialization (ImportError fallback path)!")
+            raise inner_e
+    except Exception as e:
+        logger.exception("[Diagnostic] CRITICAL: Failed during QA pipeline initialization (main try path)!")
+        raise e
         
+    logger.info("[Diagnostic] Lifespan startup successfully finished.")
     yield
     
     # Cleanup on shutdown

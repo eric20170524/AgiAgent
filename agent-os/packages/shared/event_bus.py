@@ -2,6 +2,8 @@ import json
 import logging
 from typing import List, Tuple, Optional, Any
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from .models import WorkerTask, WorkerResult
 
 logger = logging.getLogger("EventBus")
@@ -12,7 +14,14 @@ class EventBusManager:
     decoupled orchestrator-to-worker and worker-to-orchestrator communication.
     """
     def __init__(self, redis_url: str = "redis://localhost:6379/0"):
-        self.client = redis.Redis.from_url(redis_url, decode_responses=True)
+        self.client = redis.Redis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.5,
+            retry_on_timeout=False,
+            retry=Retry(NoBackoff(), 0),
+        )
 
     def publish_task(self, stream_name: str, task: WorkerTask) -> str:
         """

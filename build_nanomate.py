@@ -120,9 +120,20 @@ def main():
     
     check_dependencies()
     
+    if dist_dir.exists():
+        print("  Cleaning up old nanomate dist directory...")
+        shutil.rmtree(dist_dir)
+        
     if release_dir.exists():
-        print("  Cleaning up old release directory...")
-        shutil.rmtree(release_dir)
+        print("  Cleaning up old NanoMate .ai packages...")
+        for item in release_dir.glob("NanoMate*.ai"):
+            try:
+                item.unlink()
+            except Exception as e:
+                print_warning(f"Failed to delete {item}: {e}")
+    else:
+        release_dir.mkdir(parents=True)
+        
     if web_dist.exists():
         shutil.rmtree(web_dist)
     dist_dir.mkdir(parents=True)
@@ -417,8 +428,8 @@ fi
 if [ -d "bencao-graph" ]; then
     echo "Syncing bencao-graph dependencies..."
     cd bencao-graph
-    if [ -d "../packages" ]; then
-        uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
+    if [ -d "packages" ]; then
+        uv sync --python 3.11 --all-extras --no-index --find-links packages >> "$LOG_FILE" 2>&1 || \\
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
     else
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
@@ -432,8 +443,8 @@ if [ -d "agent-os" ]; then
     cd agent-os
     # agent-os refers to ../NanoMate; the release layout exposes that path as
     # a symlink to the unpacked app root.
-    if [ -d "../packages" ]; then
-        uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
+    if [ -d "packages" ]; then
+        uv sync --python 3.11 --all-extras --no-index --find-links packages >> "$LOG_FILE" 2>&1 || \\
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
     else
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1

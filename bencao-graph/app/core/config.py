@@ -16,30 +16,49 @@ def initialize_persistent_data():
     try:
         # Local prepackaged data folder in code distribution
         local_data_dir = Path(__file__).resolve().parents[2] / "data"
+        logger.info(f"[Diagnostic] Initializing persistent data directories.")
+        logger.info(f"[Diagnostic] PERSISTENT_DATA_DIR = {PERSISTENT_DATA_DIR}")
+        logger.info(f"[Diagnostic] local_data_dir = {local_data_dir}")
         
         # Create persistent data directory if it doesn't exist
-        PERSISTENT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if not PERSISTENT_DATA_DIR.exists():
+            logger.info(f"[Diagnostic] Creating PERSISTENT_DATA_DIR: {PERSISTENT_DATA_DIR}")
+            PERSISTENT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        else:
+            logger.info(f"[Diagnostic] PERSISTENT_DATA_DIR already exists.")
         
         # 1. Copy docs_metadata.db if not present
         docs_db_name = "docs_metadata.db"
         dest_docs_db = PERSISTENT_DATA_DIR / docs_db_name
         src_docs_db = local_data_dir / docs_db_name
-        if not dest_docs_db.exists() and src_docs_db.exists():
-            logger.info(f"Copying prepackaged docs_metadata.db to persistent location: {dest_docs_db}")
-            shutil.copy2(src_docs_db, dest_docs_db)
+        if not dest_docs_db.exists():
+            if src_docs_db.exists():
+                logger.info(f"[Diagnostic] Copying prepackaged docs_metadata.db to persistent location: {dest_docs_db}")
+                shutil.copy2(src_docs_db, dest_docs_db)
+                logger.info(f"[Diagnostic] docs_metadata.db successfully copied.")
+            else:
+                logger.warning(f"[Diagnostic] Prepackaged docs_metadata.db not found at source: {src_docs_db}")
+        else:
+            logger.info(f"[Diagnostic] docs_metadata.db already exists at destination: {dest_docs_db}")
             
         # 2. Copy Kuzu databases if not present
         for db_name in ["cmkg_kuzu_db", "kuzu_db"]:
             dest_db_path = PERSISTENT_DATA_DIR / db_name
             src_db_path = local_data_dir / db_name
-            if not dest_db_path.exists() and src_db_path.exists():
-                logger.info(f"Copying prepackaged Kuzu database {db_name} to persistent location: {dest_db_path}")
-                if src_db_path.is_dir():
-                    shutil.copytree(src_db_path, dest_db_path, symlinks=False, ignore=None)
+            if not dest_db_path.exists():
+                if src_db_path.exists():
+                    logger.info(f"[Diagnostic] Copying prepackaged Kuzu database {db_name} to persistent location: {dest_db_path}")
+                    if src_db_path.is_dir():
+                        shutil.copytree(src_db_path, dest_db_path, symlinks=False, ignore=None)
+                    else:
+                        shutil.copy2(src_db_path, dest_db_path)
+                    logger.info(f"[Diagnostic] Kuzu database {db_name} successfully copied.")
                 else:
-                    shutil.copy2(src_db_path, dest_db_path)
+                    logger.warning(f"[Diagnostic] Prepackaged Kuzu database {db_name} not found at source: {src_db_path}")
+            else:
+                logger.info(f"[Diagnostic] Kuzu database {db_name} already exists at destination: {dest_db_path}")
     except Exception as e:
-        logger.error(f"Failed to initialize persistent database directories: {e}")
+        logger.error(f"[Diagnostic] Failed to initialize persistent database directories: {e}", exc_info=True)
 
 class Settings(BaseSettings):
     app_name: str = "BenCao-Graph"
@@ -61,6 +80,19 @@ class Settings(BaseSettings):
     embedding_backend: str = "sentence-transformers"
     enable_hanlp: bool = False
     enable_ocr: bool = False  # OCR fallback for PDF extraction (macOS only)
+
+    def model_post_init(self, __context):
+        # Prefer local prepackaged model if available in ./data/model/
+        local_model_path = Path(__file__).resolve().parents[2] / "data" / "model" / self.embedding_model.split("/")[-1]
+        if local_model_path.exists():
+            logger.info(f"[Diagnostic] Using local prepackaged embedding model: {local_model_path}")
+            self.embedding_model = str(local_model_path)
+        elif (Path("./data/model") / self.embedding_model.split("/")[-1]).exists():
+             local_path = Path("./data/model") / self.embedding_model.split("/")[-1]
+             logger.info(f"[Diagnostic] Using local embedding model from CWD: {local_path}")
+             self.embedding_model = str(local_path)
+        else:
+             logger.info(f"[Diagnostic] Local prepackaged model not found. Using fallback or online path: {self.embedding_model}")
 
     enable_llm: bool = False
     llm_provider: str = "ollama"

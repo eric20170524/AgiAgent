@@ -18,6 +18,15 @@ import datetime
 import re
 from pathlib import Path
 
+# 防止 Windows 终端下 UnicodeEncodeError
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+
 
 class Colors:
     GREEN = '\033[92m'
@@ -87,16 +96,22 @@ def main():
 
     check_dependencies()
     
+    if dist_dir.exists():
+        print("  Cleaning up old nanomate dist directory...")
+        try:
+            shutil.rmtree(dist_dir)
+        except Exception as e:
+            print_warning(f"Failed to clean {dist_dir}: {e}")
+            
     if release_dir.exists():
-        print("  Cleaning up old release directory...")
-        for item in release_dir.iterdir():
+        print("  Cleaning up old NanoMate .ai packages...")
+        for item in release_dir.glob("NanoMate*.ai"):
             try:
-                if item.is_dir():
-                    shutil.rmtree(item)
-                else:
-                    item.unlink()
+                item.unlink()
             except Exception as e:
-                print_warning(f"Failed to clean {item}: {e}")
+                print_warning(f"Failed to delete {item}: {e}")
+    else:
+        release_dir.mkdir(parents=True, exist_ok=True)
                 
     dist_dir.mkdir(parents=True, exist_ok=True)
     
@@ -168,6 +183,9 @@ def main():
     else:
         print_error("uv.exe not found in PATH. Cannot embed uv.")
         sys.exit(1)
+
+    # Skip copying Redis (rely on user's manual installation)
+    print("  Skipping copying Redis to tools/redis (users should install Redis themselves)...")
 
     # 提取 Python 3.11 运行环境及必要的 C 运行库
     print("  Locating uv-managed Python 3.11...")
@@ -250,8 +268,14 @@ def main():
 
     # 4. 复制已构建的前端
     print_step("Copying Pre-built Web Frontend...")
+    if not web_dist.exists():
+        print_warning(f"Frontend dist not found at {web_dist}. Building now...")
+        run_cmd(["npm", "install", "--silent"], cwd=nanomate_dir / "web", shell=sys.platform == "win32")
+        run_cmd(["npm", "run", "build"], cwd=nanomate_dir / "web", shell=sys.platform == "win32")
+        
     shutil.copytree(web_dist, dist_dir / "web" / "dist", dirs_exist_ok=True)
     print("  Web frontend copied successfully.")
+
     
     # 5. 打包为自定义后缀文件 (.ai)
     now_str = datetime.datetime.now().strftime("%Y%m%d")
@@ -274,6 +298,7 @@ def main():
 setlocal enabledelayedexpansion
 
 chcp 65001 >nul
+set UV_NO_WORKSPACE=1
 
 set TARGET_DIR=%USERPROFILE%\.nanobot_app
 set LOG_DIR=%TARGET_DIR%\logs
@@ -355,11 +380,24 @@ for /f "delims=" %%I in ('dir /b /a-d /o-n "%~dp0bencao-graph*.ai" 2^>nul') do (
 :found_bencao
 if not "!BENCAO_AI!"=="" (
     set "BENCAO_FLAG=%TARGET_DIR%\bencao-graph\.installed_!BENCAO_AI!"
+    if exist "!BENCAO_FLAG!" (
+        if not exist "%TARGET_DIR%\bencao-graph\pyproject.toml" del "!BENCAO_FLAG!" >nul 2>&1
+    )
+    if exist "!BENCAO_FLAG!" (
+        if not exist "%TARGET_DIR%\bencao-graph\packages" del "!BENCAO_FLAG!" >nul 2>&1
+    )
     if not exist "!BENCAO_FLAG!" (
-        echo Unpacking bencao-graph...
+        echo Unpacking bencao-graph: !BENCAO_AI!...
+        echo [%DATE% %TIME%] Unpacking !BENCAO_AI! to %TARGET_DIR%\bencao-graph... >> "%STARTUP_LOG%"
         if exist "%TARGET_DIR%\bencao-graph" rmdir /s /q "%TARGET_DIR%\bencao-graph"
         mkdir "%TARGET_DIR%\bencao-graph"
-        tar -xf "%~dp0!BENCAO_AI!" -C "%TARGET_DIR%\bencao-graph"
+        tar -xf "%~dp0!BENCAO_AI!" -C "%TARGET_DIR%\bencao-graph" >> "%STARTUP_LOG%" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to extract !BENCAO_AI! archive!
+            echo [%DATE% %TIME%] [ERROR] Failed to extract !BENCAO_AI! archive! >> "%STARTUP_LOG%"
+            pause
+            exit /b 1
+        )
         del "%TARGET_DIR%\bencao-graph\.installed_*.ai" >nul 2>&1
         echo 1 > "!BENCAO_FLAG!"
     )
@@ -374,11 +412,22 @@ for /f "delims=" %%I in ('dir /b /a-d /o-n "%~dp0agent-os*.ai" 2^>nul') do (
 :found_agentos
 if not "!AGENTOS_AI!"=="" (
     set "AGENTOS_FLAG=%TARGET_DIR%\agent-os\.installed_!AGENTOS_AI!"
+    if exist "!AGENTOS_FLAG!" (
+        if not exist "%TARGET_DIR%\agent-os\pyproject.toml" del "!AGENTOS_FLAG!" >nul 2>&1
+    )
+    if exist "!AGENTOS_FLAG!" (
+        if not exist "%TARGET_DIR%\agent-os\packages" del "!AGENTOS_FLAG!" >nul 2>&1
+    )
     if not exist "!AGENTOS_FLAG!" (
         echo Unpacking agent-os...
         if exist "%TARGET_DIR%\agent-os" rmdir /s /q "%TARGET_DIR%\agent-os"
         mkdir "%TARGET_DIR%\agent-os"
-        tar -xf "%~dp0!AGENTOS_AI!" -C "%TARGET_DIR%\agent-os"
+        tar -xf "%~dp0!AGENTOS_AI!" -C "%TARGET_DIR%\agent-os" >> "%STARTUP_LOG%" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to extract !AGENTOS_AI! archive!
+            pause
+            exit /b 1
+        )
         del "%TARGET_DIR%\agent-os\.installed_*.ai" >nul 2>&1
         echo 1 > "!AGENTOS_FLAG!"
     )
@@ -389,6 +438,7 @@ cd /d "%TARGET_DIR%"
 :: ====================== Offline Environment ======================
 set "UV_EXE=%TARGET_DIR%\tools\uv.exe"
 set "PYTHON_EXE=%TARGET_DIR%\tools\python\python.exe"
+set "UV_CACHE_DIR=%TARGET_DIR%\.uv_cache"
 
 if not exist "!UV_EXE!" (
     echo [ERROR] Embedded uv.exe not found!
@@ -402,9 +452,17 @@ if not exist "!PYTHON_EXE!" (
     exit /b 1
 )
 
+if exist .venv (
+    if not exist .venv\Scripts\python.exe (
+        echo   [Diagnostic] Corrupted or incomplete NanoMate virtual environment detected. Cleaning up...
+        rmdir /s /q .venv >nul 2>&1
+    )
+)
 if not exist .venv (
+    echo   [Diagnostic] Creating NanoMate virtual environment...
     "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "%STARTUP_LOG%" 2>&1
 )
+set "NANOMATE_VENV_PY=%TARGET_DIR%\.venv\Scripts\python.exe"
 
 if exist "%TARGET_DIR%\tools\dlls" (
     copy /Y "%TARGET_DIR%\tools\dlls\*.dll" "%TARGET_DIR%\.venv\Scripts\" >nul 2>&1
@@ -414,38 +472,136 @@ if exist "%TARGET_DIR%\tools\dlls" (
 :: ====================== Dependencies ======================
 echo Syncing NanoMate dependencies...
 if exist "packages" (
-    "!UV_EXE!" sync --all-extras --no-index --find-links packages > logs\install.log 2>&1
+    "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras --no-index --find-links packages > logs\install.log 2>&1
     if !ERRORLEVEL! NEQ 0 (
-        "!UV_EXE!" sync --all-extras > logs\install.log 2>&1
+        "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras > logs\install.log 2>&1
     )
 ) else (
-    "!UV_EXE!" sync --all-extras > logs\install.log 2>&1
+    "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras > logs\install.log 2>&1
 )
 
 if exist "bencao-graph" (
     echo Syncing bencao-graph dependencies...
+    echo [%DATE% %TIME%] --- Syncing bencao-graph dependencies --- >> "%STARTUP_LOG%"
     cd bencao-graph
+    if exist .venv (
+        if not exist .venv\Scripts\python.exe (
+            echo   [Diagnostic] Corrupted or incomplete bencao-graph virtual environment detected. Cleaning up...
+            rmdir /s /q .venv >nul 2>&1
+        )
+    )
     if not exist .venv (
+        echo   Creating virtual environment for bencao-graph...
+        echo [%DATE% %TIME%] Creating virtual env... >> "..\logs\install.log"
         "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "..\logs\install.log" 2>&1
     )
-    if exist "..\packages" (
-        "!UV_EXE!" sync --all-extras --no-index --find-links ..\packages >> "..\logs\install.log" 2>&1
+    set "BENCAO_VENV_PY=%CD%\.venv\Scripts\python.exe"
+    echo   Installing dependencies from wheels/local mirror...
+    set "SYNC_FAILED=0"
+    if exist "packages" (
+        "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" --no-index --find-links packages -e . >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo   WARNING: Offline wheel sync failed. Trying online fallback...
+            echo [%DATE% %TIME%] Offline wheel sync failed, trying online fallback... >> "..\logs\install.log"
+            "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" -e . >> "..\logs\install.log" 2>&1
+            if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
+        )
     ) else (
-        "!UV_EXE!" sync --all-extras >> "..\logs\install.log" 2>&1
+        "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" -e . >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
+    )
+    
+    if "!SYNC_FAILED!"=="1" (
+        echo.
+        echo ============================================================
+        echo [ERROR] bencao-graph dependency installation failed!
+        echo Please inspect logs\install.log for detailed errors.
+        echo showing last 20 lines of logs\install.log below:
+        echo ------------------------------------------------------------
+        powershell -NoProfile -Command "Get-Content -Path '..\logs\install.log' | Select-Object -Last 20"
+        echo ============================================================
+        echo.
+        pause
+    ) else (
+        echo   Verifying virtual environment integrity...
+        "!BENCAO_VENV_PY!" -c "import sys, kuzu; print('    Python version:', sys.version); print('    Kuzu version:', kuzu.__version__)" >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo.
+            echo ============================================================
+            echo [ERROR] bencao-graph verification failed!
+            echo Core dependencies like Kuzu cannot be loaded inside the venv.
+            echo showing error diagnostic output below:
+            echo ------------------------------------------------------------
+            "!BENCAO_VENV_PY!" -c "import kuzu"
+            echo ============================================================
+            echo.
+            pause
+        ) else (
+            echo   bencao-graph environment verified successfully.
+        )
     )
     cd ..
 )
 
 if exist "agent-os" (
     echo Syncing agent-os dependencies...
+    echo [%DATE% %TIME%] --- Syncing agent-os dependencies --- >> "%STARTUP_LOG%"
     cd agent-os
+    if exist .venv (
+        if not exist .venv\Scripts\python.exe (
+            echo   [Diagnostic] Corrupted or incomplete agent-os virtual environment detected. Cleaning up...
+            rmdir /s /q .venv >nul 2>&1
+        )
+    )
     if not exist .venv (
+        echo   Creating virtual environment for agent-os...
+        echo [%DATE% %TIME%] Creating virtual env... >> "..\logs\install.log"
         "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "..\logs\install.log" 2>&1
     )
-    if exist "..\packages" (
-        "!UV_EXE!" sync --all-extras --no-index --find-links ..\packages >> "..\logs\install.log" 2>&1
+    set "AGENTOS_VENV_PY=%CD%\.venv\Scripts\python.exe"
+    echo   Installing dependencies from wheels/local mirror...
+    set "SYNC_FAILED=0"
+    if exist "packages" (
+        "!UV_EXE!" pip install --python "!AGENTOS_VENV_PY!" --no-index --find-links packages --find-links ..\packages redis pydantic fastapi uvicorn .. >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo   WARNING: Offline wheel sync failed. Trying online fallback...
+            echo [%DATE% %TIME%] Offline wheel sync failed, trying online fallback... >> "..\logs\install.log"
+            "!UV_EXE!" pip install --python "!AGENTOS_VENV_PY!" redis pydantic fastapi uvicorn .. >> "..\logs\install.log" 2>&1
+            if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
+        )
     ) else (
-        "!UV_EXE!" sync --all-extras >> "..\logs\install.log" 2>&1
+        "!UV_EXE!" pip install --python "!AGENTOS_VENV_PY!" redis pydantic fastapi uvicorn .. >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
+    )
+    
+    if "!SYNC_FAILED!"=="1" (
+        echo.
+        echo ============================================================
+        echo [ERROR] agent-os dependency installation failed!
+        echo Please inspect logs\install.log for detailed errors.
+        echo showing last 20 lines of logs\install.log below:
+        echo ------------------------------------------------------------
+        powershell -NoProfile -Command "Get-Content -Path '..\logs\install.log' | Select-Object -Last 20"
+        echo ============================================================
+        echo.
+        pause
+    ) else (
+        echo   Verifying virtual environment integrity...
+        "!AGENTOS_VENV_PY!" -c "import redis, pydantic, fastapi, uvicorn; print('    Redis, Pydantic, FastAPI, Uvicorn successfully verified.')" >> "..\logs\install.log" 2>&1
+        if !ERRORLEVEL! NEQ 0 (
+            echo.
+            echo ============================================================
+            echo [ERROR] agent-os verification failed!
+            echo Core dependencies cannot be loaded inside the venv.
+            echo showing error diagnostic output below:
+            echo ------------------------------------------------------------
+            "!AGENTOS_VENV_PY!" -c "import redis, pydantic, fastapi, uvicorn"
+            echo ============================================================
+            echo.
+            pause
+        ) else (
+            echo   agent-os environment verified successfully.
+        )
     )
     cd ..
 )
@@ -474,8 +630,58 @@ echo oLink2.Save >> !SHORTCUT_VBS!
 cscript //nologo !SHORTCUT_VBS! >> "%STARTUP_LOG%" 2>&1
 del !SHORTCUT_VBS!
 
+:: ====================== Redis Detection & Startup ======================
+echo Checking Redis status...
+set "REDIS_OK=0"
+tasklist /FI "IMAGENAME eq redis-server.exe" 2>NUL | find /I /N "redis-server.exe">NUL
+if "%ERRORLEVEL%"=="0" set "REDIS_OK=1"
+
+if "!REDIS_OK!"=="0" (
+    echo Redis is not running. Attempting to start Windows Redis service...
+    set "SERVICE_STARTED=0"
+    for %%s in (redis Redis Memurai) do (
+        sc query "%%s" >nul 2>&1
+        if !errorlevel!==0 (
+            echo Starting Windows service: %%s ...
+            sc start "%%s" >nul 2>&1
+            timeout /t 2 /nobreak >nul
+            set "SERVICE_STARTED=1"
+        )
+    )
+    ver >nul
+
+    if "!SERVICE_STARTED!"=="0" (
+        where redis-server >nul 2>&1
+        if !errorlevel!==0 (
+            echo Starting redis-server from PATH...
+            start /min "Redis-Server" redis-server.exe >nul 2>&1
+            timeout /t 3 /nobreak >nul
+        )
+    )
+    ver >nul
+
+    :: Re-check
+    tasklist /FI "IMAGENAME eq redis-server.exe" 2>NUL | find /I /N "redis-server.exe">NUL
+    if "%ERRORLEVEL%"=="0" (
+        set "REDIS_OK=1"
+        echo Redis started successfully.
+    ) else (
+        echo.
+        echo ============================================================
+        echo [警告] 未检测到正在运行的 Redis 服务！
+        echo AgiAgent/Agent-OS 依赖 Redis，为了保证系统正常运行：
+        echo 1. 请自行下载并安装 Redis ^(建议注册为 Windows 服务，如 Redis-x64-3.0.504^)。
+        echo 2. 确保 Redis 服务已启动 ^(默认端口 6379^)。
+        echo ============================================================
+        echo.
+        pause
+    )
+) else (
+    echo Redis is already running.
+)
+
 :: ====================== Start Services ======================
-echo Starting NanoMate GUI...
+echo Starting AgiAgent Control Center (NanoMate and Agent-OS)...
 set PYTHONUTF8=1
 set "LAUNCH_VBS=%TARGET_DIR%\launch_gui.vbs"
 set "PATH=%TARGET_DIR%\tools;%PATH%"

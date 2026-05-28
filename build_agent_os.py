@@ -85,7 +85,20 @@ def main():
         if src_folder.exists():
             shutil.copytree(src_folder, dist_dir / folder, dirs_exist_ok=True)
 
-    agentos_web_dist = workspace_root / "agent-os-web" / "dist"
+    # 1.1 构建并复制 Agent-OS Frontend
+    agentos_web_src = workspace_root / "agent-os-web"
+    agentos_web_dist = agentos_web_src / "dist"
+    
+    print_step("Building agent-os-web frontend...")
+    if agentos_web_src.exists():
+        try:
+            npm_cmd = "npm.cmd" if sys.platform == "win32" else "npm"
+            print(f"  Running {npm_cmd} install and build in {agentos_web_src}")
+            subprocess.run([npm_cmd, "install", "--silent"], cwd=agentos_web_src, shell=True, check=True)
+            subprocess.run([npm_cmd, "run", "build"], cwd=agentos_web_src, shell=True, check=True)
+        except Exception as e:
+            print(f"  WARNING: Failed to build agent-os-web frontend: {e}")
+
     if agentos_web_dist.exists():
         print("  Copying agent-os web UI dist...")
         shutil.copytree(agentos_web_dist, dist_dir / "agent-os-web" / "dist", dirs_exist_ok=True)
@@ -103,6 +116,7 @@ def main():
     # 将 nanobot-ai = { path = "../NanoMate" } 修改为 { path = ".." }
     # 因为解包部署后，NanoMate 与 agent-os 目录是同级的，而 NanoMate 核心文件直接展开于父目录中。
     pyproject_content = pyproject_content.replace('path = "../NanoMate"', 'path = ".."')
+    pyproject_content = pyproject_content.replace(', editable = true', '')
     (dist_dir / "pyproject.toml").write_text(pyproject_content, encoding="utf-8")
 
     # 3. 下载离线依赖包 (redis, fastapi, uvicorn 等)

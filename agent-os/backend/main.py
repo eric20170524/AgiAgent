@@ -12,6 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 # Set up paths to import packages
 backend_dir = os.path.dirname(os.path.abspath(__file__))
@@ -44,8 +46,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Connect to Redis
-redis_client = redis.Redis(host="localhost", port=6379, decode_responses=True)
+# Connect to Redis. Keep timeouts short so the API can still boot and render the
+# UI even when Redis is not ready yet; /api/health reports the degraded state.
+redis_client = redis.Redis(
+    host="localhost",
+    port=6379,
+    decode_responses=True,
+    socket_connect_timeout=0.2,
+    socket_timeout=0.2,
+    retry_on_timeout=False,
+    retry=Retry(NoBackoff(), 0),
+)
 
 class Project(BaseModel):
     id: str
@@ -66,6 +77,7 @@ class HITLResponseRequest(BaseModel):
 
 def seed_projects():
     try:
+        logger.info("Checking Redis project seed state...")
         if redis_client.hlen("agent-os:projects") == 0:
             logger.info("No projects found in Redis. Seeding default projects...")
             # Seed home directory
@@ -106,7 +118,7 @@ def seed_projects():
                 redis_client.hset("agent-os:projects", proj_id, json.dumps(proj))
                 logger.info(f"Seeded fallback project: {proj_name} -> {current_proj_path}")
     except Exception as e:
-        logger.error(f"Failed to seed default projects: {e}")
+        logger.warning(f"Redis unavailable while seeding default projects; API will continue booting: {e}")
 
 # Run seeding on startup
 seed_projects()

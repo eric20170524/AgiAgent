@@ -3,9 +3,9 @@ import sys
 import os
 import threading
 import time
+from pathlib import Path
 import logging
 import multiprocessing
-from pathlib import Path
 import portpicker
 import uvicorn
 import webview
@@ -23,14 +23,18 @@ warnings.filterwarnings(
     module="google.auth._default"
 )
 
-# Basic setup to ensure all paths are loaded
+# Basic setup to ensure all paths are loaded. The development checkout keeps
+# NanoMate under ./NanoMate, while the release archive is unpacked flat.
 project_dir = os.path.abspath(os.path.dirname(__file__))
 base_dir = os.path.join(project_dir, "NanoMate")
+if not os.path.isdir(base_dir) or not os.path.isdir(os.path.join(base_dir, "backend")):
+    base_dir = project_dir
 backend_dir = os.path.join(base_dir, "backend")
 
-sys.path.insert(0, base_dir)
-sys.path.insert(0, backend_dir)
-sys.path.insert(0, os.path.join(base_dir, "nanobot_core"))
+for path in (backend_dir, base_dir, os.path.join(base_dir, "nanobot_core")):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
 
 # We import the FastAPI app from backend.main
 from backend.main import app
@@ -164,41 +168,100 @@ class API:
             return ""
         
     def start_bencao_graph(self):
-        """Starts bencao-graph service on an available dynamic port."""
+        """Starts bencao-graph service on an available dynamic port with active diagnostic monitoring."""
         if self.bencao_process and self.bencao_process.poll() is None:
             return {"status": "success", "port": self.bencao_port}
             
         import subprocess
         import portpicker
         import platform
+        import time
         try:
             self.bencao_port = portpicker.pick_unused_port()
-            logger.info(f"Starting bencao-graph on dynamic port {self.bencao_port}")
+            logger.info(f"[Diagnostic] Dynamic port selected for bencao-graph: {self.bencao_port}")
             
             # Locate bencao-graph directory (handles both dev and packaged environments)
             bencao_dir = os.path.abspath(os.path.join(base_dir, "bencao-graph")) # Packaged
+            logger.info(f"[Diagnostic] Packaged directory candidate: {bencao_dir}")
             if not os.path.exists(bencao_dir):
                 bencao_dir = os.path.abspath(os.path.join(base_dir, "..", "bencao-graph")) # Dev
+                logger.info(f"[Diagnostic] Dev directory candidate: {bencao_dir}")
             if not os.path.exists(bencao_dir):
                 bencao_dir = os.path.abspath(os.path.join(os.getcwd(), "bencao-graph")) # Fallback
+                logger.info(f"[Diagnostic] Fallback directory candidate: {bencao_dir}")
+            
+            logger.info(f"[Diagnostic] Final resolved bencao-graph directory: {bencao_dir} (exists={os.path.exists(bencao_dir)})")
             
             venv_python = os.path.join(bencao_dir, ".venv", "Scripts", "python.exe")
             if os.path.exists(venv_python):
                 cmd = [venv_python, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(self.bencao_port)]
+                logger.info(f"[Diagnostic] Using virtual env python at: {venv_python}")
             else:
                 cmd = ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(self.bencao_port)]
+                logger.warning(f"[Diagnostic] Venv python not found. Falling back to global 'uv run'. cmd: {cmd}")
 
             env = os.environ.copy()
             env["PORT"] = str(self.bencao_port)
             env["NANOMATE_PORT"] = str(self.port)
             env["LLM_BASE_URL"] = f"http://127.0.0.1:{self.port}/api/v1/llm/v1"
             env["ENABLE_EMBEDDING"] = "true"
+            logger.info(f"[Diagnostic] Spawn environment: PORT={env['PORT']}, NANOMATE_PORT={env['NANOMATE_PORT']}, LLM_BASE_URL={env['LLM_BASE_URL']}")
 
             CREATE_NEW_PROCESS_GROUP = 0x00000200
-            self.bencao_process = subprocess.Popen(cmd, env=env, cwd=bencao_dir, creationflags=CREATE_NEW_PROCESS_GROUP)
+            log_dir = Path(base_dir) / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / "bencao_graph_service.log"
+            logger.info(f"[Diagnostic] Opening service stdout/stderr log at: {log_path}")
+            
+            log_file = open(log_path, "a", encoding="utf-8")
+            # Write a session header in the log
+            log_file.write(f"\n--- bencao-graph startup session {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+            log_file.write(f"Command: {' '.join(cmd)}\n")
+            log_file.flush()
+
+            self.bencao_process = subprocess.Popen(
+                cmd,
+                env=env,
+                cwd=bencao_dir,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                creationflags=CREATE_NEW_PROCESS_GROUP,
+            )
+            logger.info(f"Spawned bencao-graph process with PID {self.bencao_process.pid}")
+            
+            # Active diagnostic monitoring: wait 1.5 seconds and verify if it's still running
+            time.sleep(1.5)
+            exit_code = self.bencao_process.poll()
+            if exit_code is not None:
+                log_file.close() # Close to flush buffers and allow reading
+                logger.error(f"[Diagnostic] bencao-graph process exited early with code {exit_code}!")
+                
+                # Read last 35 lines of uvicorn service log
+                log_tail = []
+                try:
+                    if log_path.exists():
+                        with open(log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                            log_tail = lf.readlines()[-35:]
+                except Exception as read_err:
+                    logger.error(f"[Diagnostic] Could not read log tail: {read_err}")
+                
+                log_tail_str = "".join(log_tail)
+                logger.error(f"[Diagnostic] bencao-graph Service Logs:\n========================================\n{log_tail_str}\n========================================")
+                
+                # Cleanup state
+                self.bencao_port = None
+                self.bencao_process = None
+                return {
+                    "status": "error",
+                    "error": f"bencao-graph exited early with code {exit_code}. Check backend logs.",
+                    "exit_code": exit_code,
+                    "service_log_tail": log_tail_str
+                }
+            
+            logger.info(f"bencao-graph successfully started and verified running on port {self.bencao_port}")
             return {"status": "success", "port": self.bencao_port}
         except Exception as e:
-            logger.error(f"Failed to start bencao-graph: {e}")
+            logger.error(f"Failed to start bencao-graph: {e}", exc_info=True)
             self.bencao_port = None
             self.bencao_process = None
             return {"status": "error", "error": str(e)}
@@ -455,22 +518,40 @@ def run_tray_process(port, base_dir):
 
 def check_and_start_redis():
     try:
-        res = subprocess.run(["redis-cli", "ping"], capture_output=True, text=True, timeout=1)
-        if "PONG" in res.stdout:
-            logger.info("Redis is already running.")
-            return True
-    except Exception:
-        pass
-    
-    logger.warning("Redis is not running. Attempting to start Redis...")
-    try:
-        subprocess.Popen(["redis-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # First check if it's already running
+        try:
+            res = subprocess.run(["redis-cli", "ping"], capture_output=True, text=True, timeout=1)
+            if res.returncode == 0 and "PONG" in res.stdout:
+                logger.info("Redis is already running.")
+                return True
+        except Exception:
+            pass
+
+        logger.warning("Redis is not running. Attempting to start Redis from system path...")
+        
+        # Start system Redis using "redis-server"
+        subprocess.Popen(["redis-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        
+        # Wait a bit and check again
+        time.sleep(2)
+        try:
+            res = subprocess.run(["redis-cli", "ping"], capture_output=True, text=True, timeout=1)
+            if res.returncode == 0 and "PONG" in res.stdout:
+                logger.info("Redis started successfully from system path.")
+                return True
+        except Exception:
+            pass
+
+        logger.error("Failed to start Redis. Please ensure Redis is installed and running (port 6379).")
+        return False
     except Exception as e:
-        logger.error(f"Failed to auto-start Redis: {e}")
+        logger.error(f"Failed to check/start Redis: {e}")
+        return False
 
 def start_agentos_services(agentos_port, project_dir):
     global agentos_process, agentos_worker_process
     agentos_dir = os.path.abspath(os.path.join(project_dir, "agent-os"))
+    logger.info(f"[Diagnostic] Agent-OS directory candidate: {agentos_dir}")
     
     if not os.path.exists(agentos_dir):
         logger.info("Agent-OS directory not found. Skipping Agent-OS services.")
@@ -482,23 +563,92 @@ def start_agentos_services(agentos_port, project_dir):
     if os.path.exists(venv_python):
         cmd_api = [venv_python, "backend/run_api.py"]
         cmd_worker = [venv_python, "workers/nanobot_worker/daemon.py"]
+        logger.info(f"[Diagnostic] Agent-OS virtual env python resolved at: {venv_python}")
     else:
         cmd_api = ["uv", "run", "python", "backend/run_api.py"]
         cmd_worker = ["uv", "run", "python", "workers/nanobot_worker/daemon.py"]
+        logger.warning(f"[Diagnostic] Agent-OS virtual env python not found. Falling back to global 'uv run'.")
         
     env = os.environ.copy()
     env["API_PORT"] = str(agentos_port)
     env["PYTHONUNBUFFERED"] = "1"
+    logger.info(f"[Diagnostic] Agent-OS spawn parameters: API_PORT={agentos_port}")
     
     CREATE_NEW_PROCESS_GROUP = 0x00000200
     try:
+        log_dir = Path(project_dir) / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        
+        api_log_path = log_dir / "agent_os_api.log"
+        worker_log_path = log_dir / "agent_os_worker.log"
+        logger.info(f"[Diagnostic] Logging API to {api_log_path}, Worker to {worker_log_path}")
+        
+        api_log = open(api_log_path, "a", encoding="utf-8")
+        worker_log = open(worker_log_path, "a", encoding="utf-8")
+        
+        # Write session headers
+        import time
+        api_log.write(f"\n--- agent-os API startup session {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+        api_log.write(f"Command: {' '.join(cmd_api)}\n")
+        api_log.flush()
+        
+        worker_log.write(f"\n--- agent-os Worker startup session {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+        worker_log.write(f"Command: {' '.join(cmd_worker)}\n")
+        worker_log.flush()
+        
         logger.info(f"Starting Agent-OS Backend on port {agentos_port}...")
-        agentos_process = subprocess.Popen(cmd_api, env=env, cwd=agentos_dir, creationflags=CREATE_NEW_PROCESS_GROUP)
+        agentos_process = subprocess.Popen(
+            cmd_api,
+            env=env,
+            cwd=agentos_dir,
+            stdout=api_log,
+            stderr=subprocess.STDOUT,
+            creationflags=CREATE_NEW_PROCESS_GROUP,
+        )
+        logger.info(f"Spawned Agent-OS Backend PID: {agentos_process.pid}")
         
         logger.info("Starting Agent-OS Worker Daemon...")
-        agentos_worker_process = subprocess.Popen(cmd_worker, env=env, cwd=agentos_dir, creationflags=CREATE_NEW_PROCESS_GROUP)
+        agentos_worker_process = subprocess.Popen(
+            cmd_worker,
+            env=env,
+            cwd=agentos_dir,
+            stdout=worker_log,
+            stderr=subprocess.STDOUT,
+            creationflags=CREATE_NEW_PROCESS_GROUP,
+        )
+        logger.info(f"Spawned Agent-OS Worker PID: {agentos_worker_process.pid}")
+        
+        # Active diagnostic monitoring: wait 1.5 seconds and check status
+        time.sleep(1.5)
+        api_exit = agentos_process.poll()
+        worker_exit = agentos_worker_process.poll()
+        
+        if api_exit is not None:
+            api_log.close()
+            logger.error(f"[Diagnostic] Agent-OS API exited early with code {api_exit}!")
+            log_tail = []
+            try:
+                if api_log_path.exists():
+                    with open(api_log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                        log_tail = lf.readlines()[-35:]
+            except Exception as read_err:
+                logger.error(f"[Diagnostic] Could not read API log tail: {read_err}")
+            logger.error(f"[Diagnostic] Agent-OS API Service Logs:\n========================================\n{''.join(log_tail)}\n========================================")
+            
+        if worker_exit is not None:
+            worker_log.close()
+            logger.error(f"[Diagnostic] Agent-OS Worker exited early with code {worker_exit}!")
+            log_tail = []
+            try:
+                if worker_log_path.exists():
+                    with open(worker_log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                        log_tail = lf.readlines()[-35:]
+            except Exception as read_err:
+                logger.error(f"[Diagnostic] Could not read Worker log tail: {read_err}")
+            logger.error(f"[Diagnostic] Agent-OS Worker Service Logs:\n========================================\n{''.join(log_tail)}\n========================================")
+            
     except Exception as e:
-        logger.error(f"Failed to start Agent-OS services: {e}")
+        logger.error(f"Failed to start Agent-OS services: {e}", exc_info=True)
 
 def stop_agentos_services():
     global agentos_process, agentos_worker_process
