@@ -281,31 +281,23 @@ class WorkerDaemon:
                             if tool_calls:
                                 command_details = json.dumps([{"name": tc.name, "arguments": tc.arguments} for tc in tool_calls])
                                 
-                            # Publish request to Redis Stream 'agent-os:hitl_requests'
-                            payload = {
-                                "task_id": task.task_id,
-                                "worker_id": self.worker_id,
-                                "reason": reason,
-                                "command": command_details,
-                                "timestamp": str(time.time())
-                            }
+                            # Publish request to SQLite cancellations/message queue
                             try:
-                                self.event_bus.client.xadd("agent-os:hitl_requests", payload)
+                                self.event_bus.publish_hitl_request(
+                                    task_id=task.task_id,
+                                    worker_id=self.worker_id,
+                                    reason=reason,
+                                    command=command_details
+                                )
                                 log_event(f"HITL safety interception published: {reason}")
                             except Exception as e:
-                                logger.error(f"Failed to publish HITL request to Redis: {e}")
+                                logger.error(f"Failed to publish HITL request to SQLite: {e}")
                                 status = TaskStatus.FAILED
-                                error_msg = f"Failed to publish HITL request to Redis: {e}"
+                                error_msg = f"Failed to publish HITL request to SQLite: {e}"
                                 break
                                 
-                            # Suspended state: wait for a response in Redis Stream 'agent-os:hitl_responses'
+                            # Suspended state: wait for a response in SQLite hitl_responses
                             decision = None
-                            try:
-                                info = self.event_bus.client.xinfo_stream("agent-os:hitl_responses")
-                                last_id = info["last-generated-id"]
-                            except Exception:
-                                last_id = "0"
-                                
                             log_event(f"Task suspended. Awaiting HITL response for task: {task.task_id}...")
                             hitl_start_time = time.time()
                             hitl_timeout_s = 300.0 # 5 minutes
@@ -324,22 +316,16 @@ class WorkerDaemon:
                                 self.update_heartbeat(task.task_id)
                                 
                                 try:
-                                    response_data = await asyncio.to_thread(
-                                        self.event_bus.client.xread,
-                                        {"agent-os:hitl_responses": last_id},
-                                        count=10,
-                                        block=1000
+                                    decision_val = await asyncio.to_thread(
+                                        self.event_bus.get_hitl_response_for_task,
+                                        task.task_id
                                     )
-                                    if response_data:
-                                        for stream, messages in response_data:
-                                            for msg_id, fields in messages:
-                                                last_id = msg_id
-                                                if fields.get("task_id") == task.task_id:
-                                                    decision = fields.get("decision", "").strip().lower()
-                                                    log_event(f"Received HITL decision: {decision}")
-                                                    break
+                                    if decision_val:
+                                        decision = decision_val.strip().lower()
+                                        log_event(f"Received HITL decision: {decision}")
+                                        break
                                     else:
-                                        await asyncio.sleep(0.1)
+                                        await asyncio.sleep(0.5)
                                 except Exception as e:
                                     logger.error(f"Error polling HITL responses: {e}")
                                     await asyncio.sleep(1.0)
@@ -347,7 +333,13 @@ class WorkerDaemon:
                             if status == TaskStatus.CANCELLED:
                                 break
                                 
-                            if decision not in ("approve", "reject"):
+                            if decision == "reject":
+                                status = TaskStatus.CANCELLED
+                                error_msg = "User rejected the safety check and aborted the task."
+                                log_event("HITL safety check rejected by user. Aborting task execution.")
+                                break
+                                
+                            if decision != "approve":
                                 status = TaskStatus.FAILED
                                 error_msg = f"No valid HITL decision received: {decision}"
                                 log_event(error_msg)
@@ -390,7 +382,7 @@ class WorkerDaemon:
             # 5. Gather and Register Artifacts (Runs in SUCCESS, FAILED or CANCELLED status)
             # Write execution log file
             log_file = sandbox_dir / "execution.log"
-            log_file.write_text("\n".join(logs))
+            log_file.write_text("\n".join(logs), encoding="utf-8")
             
             # Register execution log file
             try:
@@ -427,7 +419,7 @@ class WorkerDaemon:
             # Re-write log file with traceback
             try:
                 log_file = sandbox_dir / "execution.log"
-                log_file.write_text("\n".join(logs))
+                log_file.write_text("\n".join(logs), encoding="utf-8")
             except Exception:
                 pass
         finally:
@@ -468,30 +460,22 @@ class WorkerDaemon:
 
     def update_heartbeat(self, task_id: str):
         """
-        Updates worker heartbeat in Redis with a 5s expiration.
+        Updates worker heartbeat in SQLite.
         """
         try:
-            heartbeat_key = f"heartbeat:worker:{self.worker_id}"
-            payload = {
-                "worker_id": self.worker_id,
-                "task_id": task_id,
-                "timestamp": time.time(),
-                "status": "RUNNING"
-            }
-            self.event_bus.client.setex(heartbeat_key, 5, json.dumps(payload))
+            self.event_bus.set_heartbeat(self.worker_id, task_id, "RUNNING")
             logger.debug(f"Heartbeat updated for worker {self.worker_id} on task {task_id}")
         except Exception as e:
-            logger.warning(f"Failed to update heartbeat in Redis: {e}")
+            logger.warning(f"Failed to update heartbeat in SQLite: {e}")
 
     def clear_heartbeat(self):
         """
-        Clears worker heartbeat from Redis.
+        Clears worker heartbeat from SQLite.
         """
         try:
-            heartbeat_key = f"heartbeat:worker:{self.worker_id}"
-            self.event_bus.client.delete(heartbeat_key)
+            self.event_bus.clear_heartbeat(self.worker_id)
         except Exception as e:
-            logger.warning(f"Failed to clear heartbeat in Redis: {e}")
+            logger.warning(f"Failed to clear heartbeat in SQLite: {e}")
 
 if __name__ == "__main__":
     daemon = WorkerDaemon()

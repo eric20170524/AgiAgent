@@ -23,12 +23,19 @@ class SandboxManager:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         logger.info(f"SandboxManager initialized at: {self.base_dir}")
 
+    def _get_sandbox_dir(self, task_id: str) -> Path:
+        """
+        Sanitizes task_id to make it safe for file paths on all platforms (specifically Windows).
+        """
+        safe_id = task_id.replace(":", "_").replace("/", "_").replace("\\", "_")
+        return self.base_dir / f"task-{safe_id}"
+
     def create_sandbox(self, task_id: str) -> Path:
         """
         Creates a clean localized sandbox directory for the task and initializes
         an isolated virtual environment inheriting system site-packages.
         """
-        sandbox_dir = self.base_dir / f"task-{task_id}"
+        sandbox_dir = self._get_sandbox_dir(task_id)
         if sandbox_dir.exists():
             logger.info(f"Sandbox directory {sandbox_dir} already exists. Cleaning up older contents...")
             shutil.rmtree(sandbox_dir)
@@ -61,7 +68,7 @@ class SandboxManager:
         """
         Returns the absolute path to the sandbox's virtualenv Python interpreter.
         """
-        sandbox_dir = self.base_dir / f"task-{task_id}"
+        sandbox_dir = self._get_sandbox_dir(task_id)
         # On Windows, python is inside Scripts/, on Unix/Mac it is inside bin/
         if sys.platform == "win32":
             python_path = sandbox_dir / ".venv" / "Scripts" / "python.exe"
@@ -74,7 +81,7 @@ class SandboxManager:
         """
         Deletes the sandbox workspace to free up local disk space.
         """
-        sandbox_dir = self.base_dir / f"task-{task_id}"
+        sandbox_dir = self._get_sandbox_dir(task_id)
         if sandbox_dir.exists():
             shutil.rmtree(sandbox_dir)
             logger.info(f"Destroyed sandbox workspace for task {task_id}")

@@ -516,38 +516,6 @@ def run_tray_process(port, base_dir):
     except Exception as e:
         print(f"Tray process error: {e}")
 
-def check_and_start_redis():
-    try:
-        # First check if it's already running
-        try:
-            res = subprocess.run(["redis-cli", "ping"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0 and "PONG" in res.stdout:
-                logger.info("Redis is already running.")
-                return True
-        except Exception:
-            pass
-
-        logger.warning("Redis is not running. Attempting to start Redis from system path...")
-        
-        # Start system Redis using "redis-server"
-        subprocess.Popen(["redis-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        
-        # Wait a bit and check again
-        time.sleep(2)
-        try:
-            res = subprocess.run(["redis-cli", "ping"], capture_output=True, text=True, timeout=1)
-            if res.returncode == 0 and "PONG" in res.stdout:
-                logger.info("Redis started successfully from system path.")
-                return True
-        except Exception:
-            pass
-
-        logger.error("Failed to start Redis. Please ensure Redis is installed and running (port 6379).")
-        return False
-    except Exception as e:
-        logger.error(f"Failed to check/start Redis: {e}")
-        return False
-
 def start_agentos_services(agentos_port, project_dir):
     global agentos_process, agentos_worker_process
     agentos_dir = os.path.abspath(os.path.join(project_dir, "agent-os"))
@@ -557,8 +525,6 @@ def start_agentos_services(agentos_port, project_dir):
         logger.info("Agent-OS directory not found. Skipping Agent-OS services.")
         return
         
-    check_and_start_redis()
-    
     venv_python = os.path.join(agentos_dir, ".venv", "Scripts", "python.exe")
     if os.path.exists(venv_python):
         cmd_api = [venv_python, "backend/run_api.py"]

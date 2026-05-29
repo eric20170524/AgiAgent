@@ -495,7 +495,7 @@ if exist "bencao-graph" (
         echo [%DATE% %TIME%] Creating virtual env... >> "..\logs\install.log"
         "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "..\logs\install.log" 2>&1
     )
-    set "BENCAO_VENV_PY=%CD%\.venv\Scripts\python.exe"
+    set "BENCAO_VENV_PY=!TARGET_DIR!\bencao-graph\.venv\Scripts\python.exe"
     echo   Installing dependencies from wheels/local mirror...
     set "SYNC_FAILED=0"
     if exist "packages" (
@@ -558,7 +558,7 @@ if exist "agent-os" (
         echo [%DATE% %TIME%] Creating virtual env... >> "..\logs\install.log"
         "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "..\logs\install.log" 2>&1
     )
-    set "AGENTOS_VENV_PY=%CD%\.venv\Scripts\python.exe"
+    set "AGENTOS_VENV_PY=!TARGET_DIR!\agent-os\.venv\Scripts\python.exe"
     echo   Installing dependencies from wheels/local mirror...
     set "SYNC_FAILED=0"
     if exist "packages" (

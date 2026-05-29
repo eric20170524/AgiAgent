@@ -366,30 +366,28 @@ class Orchestrator:
         node = dag.nodes[node_id]
         node.status = DAGNodeStatus.SUSPENDED
         
-        # Publish request to Redis Stream 'agent-os:hitl_requests'
-        payload = {
-            "task_id": node_id,
-            "worker_id": "orchestrator",
-            "reason": reason,
-            "command": "OTAR_RETRY_WITH_FEEDBACK",
-            "timestamp": str(time.time())
-        }
+        # Publish request to SQLite cancellations/message queue
         try:
-            self.event_bus.client.xadd("agent-os:hitl_requests", payload)
+            self.event_bus.publish_hitl_request(
+                task_id=node_id,
+                worker_id="orchestrator",
+                reason=reason,
+                command="OTAR_RETRY_WITH_FEEDBACK"
+            )
             logger.info(f"Published orchestrator HITL suspension request for task {node_id}: {reason}")
         except Exception as e:
             logger.error(f"Failed to publish orchestrator HITL request: {e}")
 
     async def _poll_hitl_responses_for_failures(self, dag: TaskDAG):
         """
-        Polls the 'agent-os:hitl_responses' stream for decisions on suspended tasks.
+        Polls the hitl_responses table for decisions on suspended tasks.
         """
         suspended_nodes = [node_id for node_id, node in dag.nodes.items() if node.status == DAGNodeStatus.SUSPENDED]
         if not suspended_nodes:
             return
             
         try:
-            responses = self.event_bus.client.xrange("agent-os:hitl_responses")
+            responses = self.event_bus.get_hitl_responses()
             
             decisions = {}
             for msg_id, fields in responses:
@@ -422,7 +420,7 @@ class Orchestrator:
                         node.status = DAGNodeStatus.PENDING
                         
                     try:
-                        self.event_bus.client.xdel("agent-os:hitl_responses", msg_id)
+                        self.event_bus.delete_hitl_response(msg_id)
                     except Exception as e:
                         logger.error(f"Failed to delete response message: {e}")
         except Exception as e:

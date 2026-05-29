@@ -34,3 +34,6 @@ uv.lock
 *.ai
 /release_build_win/start_win.bat
 /release_build_win/
+.pkg_cache_agentos/
+.pkg_cache_bencao/
+.pkg_cache_nanomate/

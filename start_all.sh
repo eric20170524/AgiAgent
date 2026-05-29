@@ -44,28 +44,10 @@ pkill -KILL -f "vite"        2>/dev/null || true
 sleep 0.3
 
 # ------------------------------------------------------------------------------
-# Step 2: Verify / Start Redis (Required for Agent-OS workers)
+# Step 2: 本地数据库架构验证
 # ------------------------------------------------------------------------------
 echo ""
-echo "🔍 [Step 2] Checking Redis Status..."
-if ! redis-cli ping > /dev/null 2>&1; then
-    echo "   ⚠️  Redis is not running."
-    if command -v brew &> /dev/null && brew services list | grep -q "redis"; then
-        echo "   🔄 Starting Redis via Homebrew services..."
-        brew services start redis
-        sleep 1.5
-    else
-        echo "   🚀 Starting redis-server in background..."
-        redis-server --daemonize yes 2>/dev/null || redis-server &
-        sleep 2
-    fi
-    
-    if ! redis-cli ping > /dev/null 2>&1; then
-        echo "❌ ERROR: Could not start Redis. Run 'redis-server' manually and retry."
-        exit 1
-    fi
-fi
-echo "   ✅ Redis is running."
+echo "⚙️ [Step 2] SQLite 本地数据库架构已启用，无需依赖 Redis 服务。"
 
 # ------------------------------------------------------------------------------
 # Step 3: Launch Root-Level run_gui.py
