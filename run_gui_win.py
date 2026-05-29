@@ -335,6 +335,37 @@ class API:
 
     def select_project_directory(self):
         """Opens a native folder dialog to select/create a project folder."""
+        import sys
+        if sys.platform == "win32":
+            root = None
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+
+                # Tkinter must be initialized and destroyed on the calling thread.
+                root = tk.Tk()
+                root.withdraw()
+                # Bring to front on Windows
+                root.attributes('-topmost', True)
+
+                path = filedialog.askdirectory(title="选择项目文件夹")
+
+                if path:
+                    # Return normalized absolute path
+                    normalized_path = os.path.abspath(path)
+                    return {"status": "success", "path": normalized_path}
+                else:
+                    return {"status": "cancelled", "path": None}
+            except Exception as e:
+                logger.error(f"Tkinter folder selection failed: {e}")
+                # Fall through to pywebview fallback
+            finally:
+                if root is not None:
+                    try:
+                        root.destroy()
+                    except Exception:
+                        pass
+
         try:
             global gui_window
             if not gui_window:
