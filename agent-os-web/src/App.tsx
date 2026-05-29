@@ -15,7 +15,8 @@ import {
   FileCode, 
   Compass, 
   Network,
-  ArrowUpDown
+  ArrowUpDown,
+  FolderOpen
 } from 'lucide-react';
 
 import { CustomNode } from './components/CustomNode';
@@ -186,6 +187,53 @@ export default function App() {
   const [newProjectPath, setNewProjectPath] = useState<string>('');
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const [isCreateDropdownOpen, setIsCreateDropdownOpen] = useState<boolean>(false);
+
+  // Platform detection & folder picker helper logic
+  const isWindows = React.useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (navigator.platform?.toLowerCase().includes('win') || 
+            navigator.userAgent?.toLowerCase().includes('win'));
+  }, []);
+
+  const getFallbackDefaultPath = React.useCallback(() => {
+    if (projects.length > 0) {
+      const firstProjPath = projects[0].path;
+      if (isWindows) {
+        const parts = firstProjPath.split(/[\\/]/);
+        parts.pop();
+        const parent = parts.join('\\');
+        return parent ? `${parent}\\` : 'C:\\';
+      } else {
+        const parts = firstProjPath.split('/');
+        parts.pop();
+        const parent = parts.join('/');
+        return parent ? `${parent}/` : '/';
+      }
+    }
+    return isWindows ? 'C:\\Projects\\' : '/Users/lm/pyProj/';
+  }, [projects, isWindows]);
+
+  const getQuickStartPath = React.useCallback(() => {
+    const base = getFallbackDefaultPath();
+    return `${base}clever-turing`;
+  }, [getFallbackDefaultPath]);
+
+  const handleSelectFolder = React.useCallback(async () => {
+    const win = window as any;
+    if (win.pywebview && win.pywebview.api && win.pywebview.api.select_project_directory) {
+      try {
+        const res = await win.pywebview.api.select_project_directory();
+        if (res && res.status === 'success' && res.path) {
+          setNewProjectPath(res.path);
+          return;
+        }
+      } catch (err) {
+        console.error("Native folder dialog error:", err);
+      }
+    }
+    // Fallback if not inside pywebview or cancelled
+    setNewProjectPath(getFallbackDefaultPath());
+  }, [getFallbackDefaultPath]);
 
   const [selectedDagId, setSelectedDagId] = useState<string | null>(null);
   const [selectedDag, setSelectedDag] = useState<TaskDAG | null>(null);
@@ -582,17 +630,18 @@ export default function App() {
               <div className="absolute right-0 top-7 w-32 bg-slate-900 border border-slate-800 rounded shadow-lg z-50 py-1 font-mono text-[11px]">
                 <button 
                   onClick={() => {
-                    setShowCreateModal(true);
                     setIsCreateDropdownOpen(false);
+                    setShowCreateModal(true);
+                    handleSelectFolder();
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-850 text-slate-300 flex items-center gap-1.5"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-855 text-slate-300 flex items-center gap-1.5"
                 >
                   <span>📁</span> {t.newProject}
                 </button>
                 <button 
                   onClick={() => {
                     setIsCreateDropdownOpen(false);
-                    setNewProjectPath("/Users/lm/pyProj/clever-turing");
+                    setNewProjectPath(getQuickStartPath());
                     setShowCreateModal(true);
                   }}
                   className="w-full text-left px-3 py-1.5 hover:bg-slate-850 text-slate-300 flex items-center gap-1.5"
@@ -909,17 +958,26 @@ export default function App() {
                 {newProjectPath ? (
                   <div className="w-full flex flex-col gap-2">
                     <span className="text-[10px] text-slate-500 font-mono">{t.directoryPath}</span>
-                    <input
-                      type="text"
-                      value={newProjectPath}
-                      onChange={(e) => setNewProjectPath(e.target.value)}
-                      placeholder="e.g. /Users/lm/pyProj/clever-turing"
-                      className="w-full bg-slate-900 border border-slate-850 focus:border-blue-500 rounded p-2 text-xs text-slate-205 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newProjectPath}
+                        onChange={(e) => setNewProjectPath(e.target.value)}
+                        placeholder={isWindows ? "e.g. C:\\Projects\\clever-turing" : "e.g. /Users/lm/pyProj/clever-turing"}
+                        className="flex-1 bg-slate-900 border border-slate-850 focus:border-blue-500 rounded p-2 text-xs text-slate-205 focus:outline-none focus:ring-1 focus:ring-blue-550 font-mono"
+                      />
+                      <button
+                        onClick={handleSelectFolder}
+                        className="px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-850 hover:border-slate-700 rounded text-slate-300 transition-all flex items-center justify-center"
+                        title={t.selectFolders}
+                      >
+                        <FolderOpen className="w-4 h-4 text-slate-400" />
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <button 
-                    onClick={() => setNewProjectPath('/Users/lm/pyProj/')}
+                    onClick={handleSelectFolder}
                     className="px-4 py-2 border border-slate-800 rounded bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition"
                   >
                     <span>+</span> {t.newProject}

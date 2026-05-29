@@ -131,7 +131,15 @@ async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] =
         # Load existing DAG from database if it exists
         dag = get_dag_from_db(dag_id)
         
-        if not dag:
+        is_placeholder = False
+        if dag:
+            planning_node_id = f"{dag_id}:planning"
+            if len(dag.nodes) == 1 and planning_node_id in dag.nodes:
+                node = dag.nodes[planning_node_id]
+                if node.status == DAGNodeStatus.RUNNING and node.result is None:
+                    is_placeholder = True
+        
+        if not dag or is_placeholder:
             logger.info(f"Background runner started for DAG {dag_id} with goal: {goal} and project_id: {project_id}")
             default_workspaces_dir = os.path.join(agent_os_root, "workspaces")
             
@@ -434,14 +442,22 @@ def list_artifacts(task_id: Optional[str] = None):
     try:
         registry = ArtifactRegistry()
         if task_id:
-            return registry.get_artifacts_for_task(task_id)
+            arts = registry.get_artifacts_for_task(task_id)
         else:
             # Flatten all artifacts across all tasks
-            all_art = []
+            arts = []
             for tid, entries in registry.data.items():
                 for art_id, art_dict in entries.items():
-                    all_art.append(art_dict)
-            return all_art
+                    arts.append(art_dict)
+        
+        # Filter out artifacts in .venv
+        filtered_arts = []
+        for art in arts:
+            path = art.get("path", "")
+            path_parts = Path(path).parts
+            if ".venv" not in path_parts:
+                filtered_arts.append(art)
+        return filtered_arts
     except Exception as e:
         logger.error(f"Failed to read artifact registry: {e}")
         return []

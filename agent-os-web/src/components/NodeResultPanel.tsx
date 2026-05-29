@@ -217,7 +217,14 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
   };
 
   const colors = getStatusColor(status);
-  const artifactsList = result?.artifacts || [];
+  const artifactsList = React.useMemo(() => {
+    const list = result?.artifacts || [];
+    return list.filter((art) => {
+      const lower = art.path.toLowerCase();
+      return !lower.includes('.venv/') && !lower.includes('.venv\\') &&
+             !lower.includes('/.venv/') && !lower.includes('\\.venv\\');
+    });
+  }, [result]);
 
   const renderDiff = (diffText: string) => {
     const lines = diffText.split('\n');

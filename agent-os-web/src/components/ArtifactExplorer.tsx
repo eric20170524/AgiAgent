@@ -72,10 +72,15 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
-        setArtifacts(data);
+        const filtered = data.filter((art: Artifact) => {
+          const lower = art.path.toLowerCase();
+          return !lower.includes('.venv/') && !lower.includes('.venv\\') &&
+                 !lower.includes('/.venv/') && !lower.includes('\\.venv\\');
+        });
+        setArtifacts(filtered);
         // Auto-select first if none selected
-        if (data.length > 0 && !selectedArtifact) {
-          setSelectedArtifact(data[0]);
+        if (filtered.length > 0 && !selectedArtifact) {
+          setSelectedArtifact(filtered[0]);
         }
       }
     } catch (e) {
