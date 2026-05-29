@@ -251,3 +251,9 @@ docker-compose.yml
 */.idea
 release_build
 
+.pkg_cache_agentos_win/
+.pkg_cache_bencao_win/
+.pkg_cache_nanomate_win/
+*.db
+bencao-graph/data/model/
+release_build_win

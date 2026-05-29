@@ -1,145 +1,299 @@
 import json
 import logging
+import time
 from typing import List, Tuple, Optional, Any
-import redis
-from redis.backoff import NoBackoff
-from redis.retry import Retry
 from .models import WorkerTask, WorkerResult
+from .sqlite_db import SQLiteDB
 
 logger = logging.getLogger("EventBus")
 
 class EventBusManager:
     """
-    Minimalist Event Bus Manager wrapping Redis Streams to facilitate 
+    Minimalist Event Bus Manager wrapping SQLite to facilitate 
     decoupled orchestrator-to-worker and worker-to-orchestrator communication.
     """
-    def __init__(self, redis_url: str = "redis://localhost:6379/0"):
-        self.client = redis.Redis.from_url(
-            redis_url,
-            decode_responses=True,
-            socket_connect_timeout=0.2,
-            socket_timeout=0.5,
-            retry_on_timeout=False,
-            retry=Retry(NoBackoff(), 0),
-        )
+    def __init__(self, redis_url: str = None, db: SQLiteDB = None):
+        # We ignore redis_url now and use SQLiteDB
+        if db is None:
+            self.db = SQLiteDB()
+        else:
+            self.db = db
 
     def publish_task(self, stream_name: str, task: WorkerTask) -> str:
         """
-        Publishes a WorkerTask to the specified Redis Stream.
+        Publishes a WorkerTask to the specified message queue.
         """
-        payload = {"task": task.model_dump_json()}
-        message_id = self.client.xadd(stream_name, payload)
+        with self.db.get_connection() as conn:
+            now = time.time()
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO message_queue (stream_name, payload, status, created_at, updated_at) VALUES (?, ?, 'PENDING', ?, ?)",
+                (stream_name, task.model_dump_json(), now, now)
+            )
+            conn.commit()
+            message_id = str(cursor.lastrowid)
         logger.info(f"Published task {task.task_id} to stream {stream_name} with message_id {message_id}")
         return message_id
 
     def publish_result(self, stream_name: str, result: WorkerResult) -> str:
         """
-        Publishes a WorkerResult to the specified Redis Stream.
+        Publishes a WorkerResult to the specified message queue.
         """
-        payload = {"result": result.model_dump_json()}
-        message_id = self.client.xadd(stream_name, payload)
+        with self.db.get_connection() as conn:
+            now = time.time()
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO message_queue (stream_name, payload, status, created_at, updated_at) VALUES (?, ?, 'PENDING', ?, ?)",
+                (stream_name, result.model_dump_json(), now, now)
+            )
+            conn.commit()
+            message_id = str(cursor.lastrowid)
         logger.info(f"Published result for task {result.task_id} to stream {stream_name} with message_id {message_id}")
         return message_id
 
     def register_consumer_group(self, stream_name: str, group_name: str, start_id: str = "$"):
         """
-        Registers a Redis consumer group for the given stream.
-        If the stream or the consumer group already exists, it handles errors gracefully.
+        NOOP for SQLite setup as schemas are already initialized.
         """
-        try:
-            # Try to create consumer group. mkstream=True automatically creates the stream if not present.
-            self.client.xgroup_create(stream_name, group_name, id=start_id, mkstream=True)
-            logger.info(f"Created consumer group {group_name} for stream {stream_name}")
-        except redis.exceptions.ResponseError as e:
-            if "BUSYGROUP" in str(e):
-                logger.debug(f"Consumer group {group_name} already exists for stream {stream_name}")
-            else:
-                logger.error(f"Failed to create consumer group {group_name}: {e}")
-                raise e
+        logger.debug(f"Consumer group {group_name} registered for stream {stream_name} (SQLite NOOP)")
 
     def consume_tasks(
         self, stream_name: str, group_name: str, consumer_name: str, count: int = 1, block_ms: int = 0
     ) -> List[Tuple[str, WorkerTask]]:
         """
-        Consumes tasks from a stream using a consumer group.
-        First attempts to claim/read pending messages, then reads new messages (">").
+        Consumes tasks from SQLite queue.
         """
         tasks: List[Tuple[str, WorkerTask]] = []
+        start_time = time.time()
         
-        # Read new messages or unacknowledged messages assigned to this consumer
-        # Use target ">" for new messages.
-        streams = {stream_name: ">"}
-        try:
-            raw_data = self.client.xreadgroup(group_name, consumer_name, streams, count=count, block=block_ms)
-            if raw_data:
-                for stream, messages in raw_data:
-                    for msg_id, fields in messages:
-                        if "task" in fields:
-                            task_data = json.loads(fields["task"])
-                            task = WorkerTask(**task_data)
-                            tasks.append((msg_id, task))
-        except Exception as e:
-            logger.error(f"Error consuming tasks from stream {stream_name}: {e}")
-            
+        while True:
+            with self.db.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT id, payload FROM message_queue WHERE stream_name = ? AND status = 'PENDING' ORDER BY id ASC LIMIT ?",
+                    (stream_name, count)
+                )
+                rows = cursor.fetchall()
+                if rows:
+                    now = time.time()
+                    for row in rows:
+                        msg_id = str(row["id"])
+                        task_data = json.loads(row["payload"])
+                        task = WorkerTask(**task_data)
+                        cursor.execute(
+                            "UPDATE message_queue SET status = 'PROCESSING', consumer_id = ?, updated_at = ? WHERE id = ?",
+                            (consumer_name, now, row["id"])
+                        )
+                        tasks.append((msg_id, task))
+                    conn.commit()
+                    return tasks
+                conn.commit()
+                
+            if block_ms > 0 and (time.time() - start_time) * 1000 < block_ms:
+                time.sleep(0.05)
+            else:
+                break
+                
         return tasks
 
     def consume_results(
         self, stream_name: str, group_name: str, consumer_name: str, count: int = 1, block_ms: int = 0
     ) -> List[Tuple[str, WorkerResult]]:
         """
-        Consumes WorkerResults from a stream using a consumer group.
+        Consumes WorkerResults from SQLite queue.
         """
         results: List[Tuple[str, WorkerResult]] = []
-        streams = {stream_name: ">"}
-        try:
-            raw_data = self.client.xreadgroup(group_name, consumer_name, streams, count=count, block=block_ms)
-            if raw_data:
-                for stream, messages in raw_data:
-                    for msg_id, fields in messages:
-                        if "result" in fields:
-                            res_data = json.loads(fields["result"])
-                            result = WorkerResult(**res_data)
-                            results.append((msg_id, result))
-        except Exception as e:
-            logger.error(f"Error consuming results from stream {stream_name}: {e}")
-            
+        start_time = time.time()
+        
+        while True:
+            with self.db.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT id, payload FROM message_queue WHERE stream_name = ? AND status = 'PENDING' ORDER BY id ASC LIMIT ?",
+                    (stream_name, count)
+                )
+                rows = cursor.fetchall()
+                if rows:
+                    now = time.time()
+                    for row in rows:
+                        msg_id = str(row["id"])
+                        res_data = json.loads(row["payload"])
+                        result = WorkerResult(**res_data)
+                        cursor.execute(
+                            "UPDATE message_queue SET status = 'PROCESSING', consumer_id = ?, updated_at = ? WHERE id = ?",
+                            (consumer_name, now, row["id"])
+                        )
+                        results.append((msg_id, result))
+                    conn.commit()
+                    return results
+                conn.commit()
+                
+            if block_ms > 0 and (time.time() - start_time) * 1000 < block_ms:
+                time.sleep(0.05)
+            else:
+                break
+                
         return results
 
     def ack_message(self, stream_name: str, group_name: str, message_id: str):
         """
-        Acknowledges a message in the consumer group.
+        Acknowledges a message in the SQLite queue.
         """
-        self.client.xack(stream_name, group_name, message_id)
+        with self.db.get_connection() as conn:
+            conn.execute(
+                "UPDATE message_queue SET status = 'ACKNOWLEDGED', updated_at = ? WHERE id = ?",
+                (time.time(), int(message_id))
+            )
+            conn.commit()
         logger.debug(f"ACKed message {message_id} in group {group_name} on stream {stream_name}")
 
     def delete_message(self, stream_name: str, message_id: str):
         """
-        Optionally deletes a message from the stream to prevent memory growth (transient memory rule).
+        Deletes a message from the SQLite queue.
         """
-        self.client.xdel(stream_name, message_id)
+        with self.db.get_connection() as conn:
+            conn.execute("DELETE FROM message_queue WHERE id = ?", (int(message_id),))
+            conn.commit()
         logger.debug(f"Deleted message {message_id} from stream {stream_name}")
 
     def trigger_cancel(self, task_id: str, expire_seconds: int = 3600):
         """
-        Triggers cancellation for a specific task ID by setting a transient key in Redis.
+        Triggers cancellation for a specific task ID by setting an entry in the cancellations table.
         """
-        cancel_key = f"cancel:task:{task_id}"
-        self.client.setex(cancel_key, expire_seconds, "1")
-        logger.info(f"Triggered cancellation flag in Redis for task {task_id}")
+        with self.db.get_connection() as conn:
+            expire_at = time.time() + expire_seconds
+            conn.execute(
+                "INSERT OR REPLACE INTO cancellations (task_id, expire_at) VALUES (?, ?)",
+                (task_id, expire_at)
+            )
+            conn.commit()
+        logger.info(f"Triggered cancellation flag in SQLite for task {task_id}")
 
     def is_cancelled(self, task_id: str) -> bool:
         """
-        Checks if the cancellation key for the task ID exists in Redis.
+        Checks if the cancellation entry for the task ID exists in SQLite.
         """
-        cancel_key = f"cancel:task:{task_id}"
-        cancelled = self.client.exists(cancel_key) == 1
-        if cancelled:
-            logger.warning(f"Task {task_id} has been marked as CANCELLED in Redis")
-        return cancelled
+        with self.db.get_connection() as conn:
+            cursor = conn.execute(
+                "SELECT expire_at FROM cancellations WHERE task_id = ?",
+                (task_id,)
+            )
+            row = cursor.fetchone()
+            if row:
+                if row["expire_at"] > time.time():
+                    logger.warning(f"Task {task_id} has been marked as CANCELLED in cancellations table")
+                    return True
+                else:
+                    # Clean up expired cancellation
+                    conn.execute("DELETE FROM cancellations WHERE task_id = ?", (task_id,))
+                    conn.commit()
+            return False
         
     def clear_cancel(self, task_id: str):
         """
-        Cleans up the cancellation key for a task ID.
+        Cleans up the cancellation entry for a task ID.
         """
-        cancel_key = f"cancel:task:{task_id}"
-        self.client.delete(cancel_key)
+        with self.db.get_connection() as conn:
+            conn.execute("DELETE FROM cancellations WHERE task_id = ?", (task_id,))
+            conn.commit()
+
+    # --- Heartbeat Helpers ---
+    def set_heartbeat(self, worker_id: str, task_id: str, status: str = "RUNNING"):
+        with self.db.get_connection() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO heartbeats (worker_id, task_id, timestamp, status) VALUES (?, ?, ?, ?)",
+                (worker_id, task_id, time.time(), status)
+            )
+            conn.commit()
+
+    def clear_heartbeat(self, worker_id: str):
+        with self.db.get_connection() as conn:
+            conn.execute("DELETE FROM heartbeats WHERE worker_id = ?", (worker_id,))
+            conn.commit()
+
+    def get_heartbeats(self, expire_seconds: float = 30.0) -> list:
+        cutoff = time.time() - expire_seconds
+        with self.db.get_connection() as conn:
+            # Clean up old heartbeats
+            conn.execute("DELETE FROM heartbeats WHERE timestamp < ?", (cutoff,))
+            conn.commit()
+            rows = conn.execute("SELECT * FROM heartbeats").fetchall()
+            return [
+                {
+                    "worker_id": r["worker_id"],
+                    "task_id": r["task_id"],
+                    "timestamp": r["timestamp"],
+                    "status": r["status"]
+                }
+                for r in rows
+            ]
+
+    # --- HITL Stream Helpers ---
+    def publish_hitl_request(self, task_id: str, worker_id: str, reason: str, command: str) -> str:
+        payload = {
+            "task_id": task_id,
+            "worker_id": worker_id,
+            "reason": reason,
+            "command": command,
+            "timestamp": str(time.time())
+        }
+        with self.db.get_connection() as conn:
+            now = time.time()
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO message_queue (stream_name, payload, status, created_at, updated_at) VALUES (?, ?, 'PENDING', ?, ?)",
+                ("hitl_requests", json.dumps(payload), now, now)
+            )
+            conn.commit()
+            return str(cursor.lastrowid)
+
+    def publish_hitl_response(self, task_id: str, decision: str) -> str:
+        payload = {
+            "task_id": task_id,
+            "decision": decision,
+            "timestamp": str(time.time())
+        }
+        with self.db.get_connection() as conn:
+            now = time.time()
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO message_queue (stream_name, payload, status, created_at, updated_at) VALUES (?, ?, 'PENDING', ?, ?)",
+                ("hitl_responses", json.dumps(payload), now, now)
+            )
+            conn.commit()
+            return str(cursor.lastrowid)
+
+    def get_hitl_requests(self) -> List[Tuple[str, dict]]:
+        with self.db.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, payload FROM message_queue WHERE stream_name = ? ORDER BY id ASC",
+                ("hitl_requests",)
+            ).fetchall()
+            return [(str(row["id"]), json.loads(row["payload"])) for row in rows]
+
+    def get_hitl_responses(self) -> List[Tuple[str, dict]]:
+        with self.db.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, payload FROM message_queue WHERE stream_name = ? ORDER BY id ASC",
+                ("hitl_responses",)
+            ).fetchall()
+            return [(str(row["id"]), json.loads(row["payload"])) for row in rows]
+
+    def get_hitl_response_for_task(self, task_id: str) -> Optional[str]:
+        with self.db.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, payload FROM message_queue WHERE stream_name = ? ORDER BY id ASC",
+                ("hitl_responses",)
+            ).fetchall()
+            for row in rows:
+                data = json.loads(row["payload"])
+                if data.get("task_id") == task_id:
+                    return data.get("decision")
+        return None
+
+    def delete_hitl_response(self, message_id: str):
+        with self.db.get_connection() as conn:
+            conn.execute("DELETE FROM message_queue WHERE id = ?", (int(message_id),))
+            conn.commit()
