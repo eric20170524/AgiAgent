@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 def _get_nanobot_cli() -> list:
     script_path = _get_project_root() / "run_nanomate.py"
-    base_cmd = ["uv", "run", "python"] if shutil.which("uv") else [sys.executable]
+    base_cmd = [sys.executable]
     if script_path.exists():
         return base_cmd + [str(script_path)]
     return base_cmd + ["-m", "nanobot"]

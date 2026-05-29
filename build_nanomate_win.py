@@ -456,6 +456,12 @@ if exist .venv (
     if not exist .venv\Scripts\python.exe (
         echo   [Diagnostic] Corrupted or incomplete NanoMate virtual environment detected. Cleaning up...
         rmdir /s /q .venv >nul 2>&1
+        if exist .venv (
+            echo   [WARNING] .venv is locked. Attempting to rename...
+            set "BAK_NAME=.venv_bak_!RANDOM!"
+            move .venv "!BAK_NAME!" >nul 2>&1
+            start /b cmd /c "rmdir /s /q ""!BAK_NAME!"" >nul 2>&1"
+        )
     )
 )
 if not exist .venv (
@@ -488,6 +494,12 @@ if exist "bencao-graph" (
         if not exist .venv\Scripts\python.exe (
             echo   [Diagnostic] Corrupted or incomplete bencao-graph virtual environment detected. Cleaning up...
             rmdir /s /q .venv >nul 2>&1
+            if exist .venv (
+                echo   [WARNING] .venv is locked. Attempting to rename...
+                set "BAK_NAME=.venv_bak_!RANDOM!"
+                move .venv "!BAK_NAME!" >nul 2>&1
+                start /b cmd /c "rmdir /s /q ""!BAK_NAME!"" >nul 2>&1"
+            )
         )
     )
     if not exist .venv (
@@ -551,6 +563,12 @@ if exist "agent-os" (
         if not exist .venv\Scripts\python.exe (
             echo   [Diagnostic] Corrupted or incomplete agent-os virtual environment detected. Cleaning up...
             rmdir /s /q .venv >nul 2>&1
+            if exist .venv (
+                echo   [WARNING] .venv is locked. Attempting to rename...
+                set "BAK_NAME=.venv_bak_!RANDOM!"
+                move .venv "!BAK_NAME!" >nul 2>&1
+                start /b cmd /c "rmdir /s /q ""!BAK_NAME!"" >nul 2>&1"
+            )
         )
     )
     if not exist .venv (
