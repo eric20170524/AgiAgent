@@ -231,6 +231,27 @@ class ContextBroker:
             context_parts.append("# === SPECIFIC TASK FILES ===")
             for f in context_refs["files"]:
                 context_parts.append(f"- {f}")
+
+            context_parts.append("")
+            context_parts.append("# === SPECIFIC TASK FILE SNIPPETS ===")
+            for f in context_refs["files"][:8]:
+                try:
+                    file_path = Path(f).expanduser()
+                    if not file_path.exists() or not file_path.is_file():
+                        continue
+                    if file_path.stat().st_size > 64_000:
+                        continue
+                    raw = file_path.read_bytes()
+                    if b"\x00" in raw:
+                        continue
+                    text = raw.decode("utf-8", errors="replace")
+                    context_parts.append(f"--- FILE: {file_path} ---")
+                    context_parts.append(text[:8000])
+                    if len(text) > 8000:
+                        context_parts.append("[truncated]")
+                    context_parts.append("")
+                except Exception:
+                    continue
             context_parts.append("")
             
         return "\n".join(context_parts)

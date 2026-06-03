@@ -37,6 +37,7 @@ class WorkerTask(BaseModel):
     skills: List[str] = Field(default_factory=list, description="Explicit skills required (e.g. vibe-coder, shell-executor)")
     constraints: List[str] = Field(default_factory=list, description="Safety or compliance execution boundaries")
     timeout_ms: int = Field(default=300000, description="Task execution timeout in milliseconds (default 5 mins)")
+    workspace_root: Optional[str] = Field(None, description="Shared project workspace where the task should execute")
     artifacts_out: str = Field(..., description="Relative or absolute path in the workspace where artifacts are collected")
 
 class WorkerResult(BaseModel):

@@ -93,7 +93,8 @@ class ArtifactRegistry:
         task_id: str,
         worker_id: str,
         dir_path: Path,
-        allowed_extensions: Optional[List[str]] = None
+        allowed_extensions: Optional[List[str]] = None,
+        excluded_dir_names: Optional[List[str]] = None
     ) -> List[Artifact]:
         """
         Scans a directory recursively and registers all matching files as Artifacts.
@@ -103,8 +104,12 @@ class ArtifactRegistry:
             logger.warning(f"Scan path is not a valid directory: {dir_path}")
             return artifacts
 
+        excluded_dirs = set(excluded_dir_names or [".venv", ".git", "__pycache__", "node_modules"])
+
         for p in dir_path.rglob("*"):
             if p.is_file():
+                if any(part in excluded_dirs for part in p.parts):
+                    continue
                 # Avoid registering hidden files (e.g., .DS_Store, .git)
                 if p.name.startswith("."):
                     continue

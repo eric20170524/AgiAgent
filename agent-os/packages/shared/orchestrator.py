@@ -106,6 +106,9 @@ class Orchestrator:
             logger.error(f"Failed to parse DAG JSON from LLM: {content}. Error: {e}")
             raise ValueError(f"Invalid JSON returned by DAG Planner: {e}")
 
+        workspace_root = Path(default_artifacts_out).resolve()
+        task_artifacts_root = workspace_root / ".agentos" / "tasks"
+
         dag = TaskDAG(dag_id=dag_id)
         for t_dict in tasks_list:
             task_id = t_dict["task_id"]
@@ -118,9 +121,14 @@ class Orchestrator:
             task = WorkerTask(
                 task_id=execution_task_id,
                 goal=t_dict["goal"],
+                context_refs={
+                    "workspace_root": str(workspace_root),
+                    "artifacts_out": str(task_artifacts_root / task_id),
+                },
                 skills=t_dict.get("skills", []),
                 constraints=t_dict.get("constraints", []),
-                artifacts_out=str(Path(default_artifacts_out) / task_id)
+                workspace_root=str(workspace_root),
+                artifacts_out=str(task_artifacts_root / task_id)
             )
             
             node = DAGNode(
@@ -251,12 +259,56 @@ class Orchestrator:
         for node_id in runnable_ids:
             node = dag.nodes[node_id]
             node.status = DAGNodeStatus.RUNNING
+            self._attach_dependency_context(dag, node_id)
             logger.info(f"Scheduling task {node_id} to execution queue.")
             try:
                 self.event_bus.publish_task(self.tasks_stream, node.task)
             except Exception as e:
                 logger.error(f"Failed to publish task {node_id}: {e}")
                 node.status = DAGNodeStatus.PENDING # Revert so we try again
+
+    def _attach_dependency_context(self, dag: TaskDAG, node_id: str):
+        """
+        Adds completed dependency artifact paths to the task payload before dispatch.
+        Dependencies already gate execution; this makes their outputs discoverable too.
+        """
+        node = dag.nodes[node_id]
+        refs = dict(node.task.context_refs or {})
+        dependency_artifacts = []
+        files = list(refs.get("files", []))
+        seen_files = set(files)
+
+        for dep_id in node.dependencies:
+            dep_node = dag.nodes.get(dep_id)
+            if not dep_node or not dep_node.result:
+                continue
+
+            dep_entries = []
+            for artifact in dep_node.result.artifacts:
+                path = artifact.path
+                if ".venv" in Path(path).parts:
+                    continue
+                entry = {
+                    "task_id": dep_id,
+                    "artifact_id": artifact.id,
+                    "type": artifact.type.value if hasattr(artifact.type, "value") else str(artifact.type),
+                    "path": path,
+                }
+                dependency_artifacts.append(entry)
+                dep_entries.append(entry)
+                if path not in seen_files:
+                    files.append(path)
+                    seen_files.add(path)
+
+            if dep_entries:
+                logger.info(f"Attached {len(dep_entries)} dependency artifacts from {dep_id} to {node_id}.")
+
+        refs["dependency_artifacts"] = dependency_artifacts
+        if files:
+            refs["files"] = files
+        refs["workspace_root"] = node.task.workspace_root
+        refs["artifacts_out"] = node.task.artifacts_out
+        node.task.context_refs = refs
 
     async def _poll_results(self, dag: TaskDAG):
         """
@@ -337,8 +389,13 @@ class Orchestrator:
                     comp_task = WorkerTask(
                         task_id=comp_id,
                         goal=compensate_task_dict.get("goal", "Run repair operations"),
+                        context_refs={
+                            "workspace_root": node.task.workspace_root,
+                            "artifacts_out": str(Path(node.task.artifacts_out).parent / f"compensate-{node.retry_count}"),
+                        },
                         skills=compensate_task_dict.get("skills", []),
                         constraints=compensate_task_dict.get("constraints", []),
+                        workspace_root=node.task.workspace_root,
                         artifacts_out=str(Path(node.task.artifacts_out).parent / f"compensate-{node.retry_count}")
                     )
                     comp_node = DAGNode(

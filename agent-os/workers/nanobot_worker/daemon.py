@@ -7,6 +7,7 @@ import logging
 import asyncio
 import json
 import traceback
+import hashlib
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
@@ -50,6 +51,14 @@ class WorkerDaemon:
     to sandbox, registers immutable Artifacts via ArtifactRegistry, and manages
     heartbeats and active cancellation monitoring.
     """
+    _WORKSPACE_SCAN_EXCLUDED_DIRS = {
+        ".agentos",
+        ".git",
+        ".venv",
+        "__pycache__",
+        "node_modules",
+    }
+
     def __init__(
         self,
         redis_url: str = "redis://localhost:6379/0",
@@ -72,6 +81,100 @@ class WorkerDaemon:
         self.artifact_registry = ArtifactRegistry(registry_file)
         
         logger.info(f"Initialized WorkerDaemon with ID: {self.worker_id}")
+
+    def _resolve_workspace_dir(self, task: WorkerTask, sandbox_dir: Path) -> Path:
+        """
+        Returns the real project workspace for task execution.
+        Falls back to the per-task sandbox for legacy tasks without workspace_root.
+        """
+        if task.workspace_root:
+            return Path(task.workspace_root).expanduser().resolve()
+        return sandbox_dir.resolve()
+
+    def _resolve_artifacts_dir(self, task: WorkerTask, workspace_dir: Path) -> Path:
+        artifacts_dir = Path(task.artifacts_out).expanduser()
+        if not artifacts_dir.is_absolute():
+            artifacts_dir = workspace_dir / artifacts_dir
+        return artifacts_dir.resolve()
+
+    def _file_signature(self, file_path: Path) -> tuple[int, int, str]:
+        stat = file_path.stat()
+        digest = ""
+        if stat.st_size <= 5_000_000:
+            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+        return (stat.st_mtime_ns, stat.st_size, digest)
+
+    def _snapshot_workspace(self, workspace_dir: Path, max_files: int = 20000) -> Dict[str, tuple[int, int, str]]:
+        """
+        Tracks file mtimes/sizes before execution so modified project files can be
+        registered without crawling virtualenvs, dependencies, or Agent-OS metadata.
+        """
+        snapshot: Dict[str, tuple[int, int, str]] = {}
+        if not workspace_dir.exists() or not workspace_dir.is_dir():
+            return snapshot
+
+        for p in workspace_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            try:
+                rel = p.relative_to(workspace_dir)
+            except ValueError:
+                continue
+            if any(part in self._WORKSPACE_SCAN_EXCLUDED_DIRS for part in rel.parts):
+                continue
+            try:
+                signature = self._file_signature(p)
+            except OSError:
+                continue
+            snapshot[str(rel)] = signature
+            if len(snapshot) >= max_files:
+                logger.warning(f"Workspace snapshot hit max_files={max_files}; changed-file artifact scan will be partial.")
+                break
+        return snapshot
+
+    def _changed_workspace_files(self, workspace_dir: Path, before: Dict[str, tuple[int, int, str]]) -> List[Path]:
+        changed: List[Path] = []
+        if not workspace_dir.exists() or not workspace_dir.is_dir():
+            return changed
+
+        for p in workspace_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            try:
+                rel = p.relative_to(workspace_dir)
+            except ValueError:
+                continue
+            if any(part in self._WORKSPACE_SCAN_EXCLUDED_DIRS for part in rel.parts):
+                continue
+            try:
+                current = self._file_signature(p)
+            except OSError:
+                continue
+            key = str(rel)
+            if before.get(key) != current:
+                changed.append(p)
+        return changed
+
+    def _build_execution_context(self, task: WorkerTask, workspace_dir: Path, artifacts_dir: Path, sandbox_dir: Path) -> str:
+        refs = task.context_refs or {}
+        dependency_artifacts = refs.get("dependency_artifacts") or []
+        lines = [
+            "# === AGENT-OS EXECUTION WORKSPACE ===",
+            f"- Shared project workspace: {workspace_dir}",
+            f"- Task artifact output directory: {artifacts_dir}",
+            f"- Runtime sandbox directory: {sandbox_dir}",
+            "- Execute commands from the shared project workspace unless the task explicitly says otherwise.",
+            "- Put durable project code and documents in the shared project workspace.",
+            "- Put task-specific reports, screenshots, exports, and handoff notes in the task artifact output directory.",
+        ]
+
+        if dependency_artifacts:
+            lines.append("")
+            lines.append("# === UPSTREAM DEPENDENCY ARTIFACTS ===")
+            for item in dependency_artifacts:
+                lines.append(f"- {item.get('task_id')}: {item.get('path')} ({item.get('type')})")
+
+        return "\n".join(lines)
 
     def setup(self):
         """
@@ -172,14 +275,31 @@ class WorkerDaemon:
             sandbox_dir = Path(task.artifacts_out).resolve()
             sandbox_dir.mkdir(parents=True, exist_ok=True)
 
+        workspace_dir = self._resolve_workspace_dir(task, sandbox_dir)
+        artifacts_dir = self._resolve_artifacts_dir(task, workspace_dir)
+        workspace_snapshot: Dict[str, tuple[int, int, str]] = {}
+
+        try:
+            workspace_dir.mkdir(parents=True, exist_ok=True)
+            artifacts_dir.mkdir(parents=True, exist_ok=True)
+            if task.workspace_root:
+                workspace_snapshot = self._snapshot_workspace(workspace_dir)
+            log_event(f"Execution workspace resolved to {workspace_dir}")
+            log_event(f"Task artifact output directory resolved to {artifacts_dir}")
+        except Exception as e:
+            status = TaskStatus.FAILED
+            error_msg = f"Failed to prepare execution workspace: {str(e)}"
+            log_event(error_msg)
+
         agent_loop_task = None
         try:
             if status != TaskStatus.FAILED:
                 # 2. Configure AgentLoop and LLM provider
                 config = load_config()
-                # Enforce sandbox containment and workspace override
-                config.agents.defaults.workspace = str(sandbox_dir)
-                config.tools.restrict_to_workspace = False
+                restrict_to_workspace = bool(task.workspace_root)
+                # Execute in the shared project workspace; keep sandbox for venv/session/runtime state.
+                config.agents.defaults.workspace = str(workspace_dir)
+                config.tools.restrict_to_workspace = restrict_to_workspace
                 
                 # Prepend sandbox venv bin/ directory to path_append to execute commands inside task venv
                 venv_bin_dir = sandbox_dir / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
@@ -195,7 +315,7 @@ class WorkerDaemon:
                 agent = AgentLoop(
                     bus=bus,
                     provider=provider,
-                    workspace=sandbox_dir,
+                    workspace=workspace_dir,
                     model=config.agents.defaults.model,
                     max_iterations=config.agents.defaults.max_tool_iterations,
                     context_window_tokens=config.agents.defaults.context_window_tokens,
@@ -203,7 +323,7 @@ class WorkerDaemon:
                     web_proxy=config.tools.web.proxy or None,
                     exec_config=config.tools.exec,
                     cron_service=cron,
-                    restrict_to_workspace=False, # Allow filesystem and shell tools to access target repository
+                    restrict_to_workspace=restrict_to_workspace,
                     session_manager=session_manager,
                     mcp_servers=config.tools.mcp_servers,
                     channels_config=config.channels,
@@ -226,6 +346,8 @@ class WorkerDaemon:
                     # Context Layering: build layered context from global rules, vector db and task refs
                     broker = ContextBroker()
                     enriched_goal = broker.build_layered_context(task.goal, task.context_refs)
+                    execution_context = self._build_execution_context(task, workspace_dir, artifacts_dir, sandbox_dir)
+                    enriched_goal = f"{execution_context}\n\n{enriched_goal}"
                     log_event(f"Context layering prepared. Enriched goal: {enriched_goal[:300]}...")
                     
                     loop_input = enriched_goal
@@ -383,6 +505,7 @@ class WorkerDaemon:
             # Write execution log file
             log_file = sandbox_dir / "execution.log"
             log_file.write_text("\n".join(logs), encoding="utf-8")
+            registered_paths = set()
             
             # Register execution log file
             try:
@@ -393,22 +516,56 @@ class WorkerDaemon:
                     artifact_type=ArtifactType.RUN_LOG
                 )
                 artifacts.append(log_artifact)
+                registered_paths.add(str(log_file.resolve()))
             except Exception as e:
                 logger.error(f"Failed to register log artifact: {e}")
 
-            # Scan the sandbox directory for any new output files generated by the task (e.g. outputs, logs, patches)
+            # Register task-scoped artifacts first; they are the canonical handoff surface.
             try:
                 scanned = self.artifact_registry.scan_and_register_dir(
                     task_id=task.task_id,
                     worker_id=self.worker_id,
-                    dir_path=sandbox_dir
+                    dir_path=artifacts_dir
                 )
-                # Filter out the execution.log which is already registered
                 for art in scanned:
-                    if art.path != str(log_file.resolve()):
+                    if art.path not in registered_paths:
                         artifacts.append(art)
+                        registered_paths.add(art.path)
             except Exception as e:
-                logger.error(f"Failed to scan and register sandbox artifacts: {e}")
+                logger.error(f"Failed to scan and register task artifact output dir: {e}")
+
+            # For shared-workspace tasks, also register project files changed during the run.
+            if task.workspace_root:
+                try:
+                    for changed_file in self._changed_workspace_files(workspace_dir, workspace_snapshot):
+                        resolved = str(changed_file.resolve())
+                        if resolved in registered_paths:
+                            continue
+                        art = self.artifact_registry.register_file(
+                            task_id=task.task_id,
+                            worker_id=self.worker_id,
+                            file_path=changed_file,
+                            artifact_type=ArtifactType.FILE
+                        )
+                        artifacts.append(art)
+                        registered_paths.add(art.path)
+                except Exception as e:
+                    logger.error(f"Failed to register changed workspace files: {e}")
+
+            # Legacy fallback: tasks without workspace_root still generate files in the sandbox.
+            if not task.workspace_root:
+                try:
+                    scanned = self.artifact_registry.scan_and_register_dir(
+                        task_id=task.task_id,
+                        worker_id=self.worker_id,
+                        dir_path=sandbox_dir
+                    )
+                    for art in scanned:
+                        if art.path not in registered_paths:
+                            artifacts.append(art)
+                            registered_paths.add(art.path)
+                except Exception as e:
+                    logger.error(f"Failed to scan and register sandbox artifacts: {e}")
 
         except Exception as e:
             status = TaskStatus.FAILED
