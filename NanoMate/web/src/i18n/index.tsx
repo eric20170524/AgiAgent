@@ -300,15 +300,15 @@ const translations: Record<Locale, Translations> = {
 
     // License
     'license.title': 'NanoMate 授权激活',
-    'license.subtitle': '首次启动需要输入授权激活码，以绑定您的设备',
+    'license.subtitle': '首次启动需要输入内测邀请码，以绑定您的设备',
     'license.machineCode': '您的机器指纹 (Machine Code)',
-    'license.placeholder': '请输入 16 位授权码 (例如: E1D2C3B4A5968770)',
+    'license.placeholder': '请输入 16 位邀请码 (例如: E1D2C3B4A5968770)',
     'license.activateBtn': '激活并进入应用',
     'license.activating': '正在与服务器通信，请稍候...',
-    'license.invalidCode': '授权码格式错误',
+    'license.invalidCode': '邀请码格式错误',
     'license.success': '激活成功！欢迎使用 NanoMate',
     'license.networkError': '连接授权服务器失败，请检查网络。',
-    'license.helpText': '若未获得授权码，请将机器指纹发送给管理员进行生成和绑定。',
+    'license.helpText': '若未获得邀请码，请将机器指纹发送给管理员进行生成和绑定。',
   },
   en: {
     // App
