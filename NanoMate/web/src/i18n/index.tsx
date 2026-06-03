@@ -297,6 +297,18 @@ const translations: Record<Locale, Translations> = {
     'workspace.runCommandSuccess': '已发送到终端执行',
     'workspace.runCommandFailed': '执行终端命令失败：',
     'workspace.runCommandQuickSelect': '快捷命令：',
+
+    // License
+    'license.title': 'NanoMate 授权激活',
+    'license.subtitle': '首次启动需要输入授权激活码，以绑定您的设备',
+    'license.machineCode': '您的机器指纹 (Machine Code)',
+    'license.placeholder': '请输入 16 位授权码 (例如: E1D2C3B4A5968770)',
+    'license.activateBtn': '激活并进入应用',
+    'license.activating': '正在与服务器通信，请稍候...',
+    'license.invalidCode': '授权码格式错误',
+    'license.success': '激活成功！欢迎使用 NanoMate',
+    'license.networkError': '连接授权服务器失败，请检查网络。',
+    'license.helpText': '若未获得授权码，请将机器指纹发送给管理员进行生成和绑定。',
   },
   en: {
     // App
@@ -583,6 +595,18 @@ const translations: Record<Locale, Translations> = {
     'workspace.runCommandSuccess': 'Command sent to terminal',
     'workspace.runCommandFailed': 'Failed to execute command: ',
     'workspace.runCommandQuickSelect': 'Quick commands: ',
+
+    // License
+    'license.title': 'NanoMate Activation',
+    'license.subtitle': 'Initial startup requires an authorization code to bind your device.',
+    'license.machineCode': 'Your Machine Fingerprint (Machine Code)',
+    'license.placeholder': 'Enter 16-character license code (e.g. E1D2C3B4A5968770)',
+    'license.activateBtn': 'Activate and Launch',
+    'license.activating': 'Activating, please wait...',
+    'license.invalidCode': 'Invalid license code format',
+    'license.success': 'Activation successful! Welcome to NanoMate.',
+    'license.networkError': 'Failed to connect to license server, please check network.',
+    'license.helpText': 'If you do not have a license code, please send your Machine Code to the administrator to generate and bind.',
   }
 };
 

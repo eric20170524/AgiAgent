@@ -664,3 +664,29 @@ export const getWorkspaceFile = async (path: string) => {
   }
   return response.json();
 };
+
+// ============== License API ==============
+
+export interface LicenseStatus {
+  activated: boolean;
+  machine_code: string;
+  license_code?: string;
+}
+
+export const licenseApi = {
+  getStatus: (): Promise<LicenseStatus> => {
+    return request<LicenseStatus>('/v1/license/status');
+  },
+  activate: (licenseCode: string): Promise<{ ok: boolean; message: string }> => {
+    return request<{ ok: boolean; message: string }>('/v1/license/activate', {
+      method: 'POST',
+      body: JSON.stringify({ license_code: licenseCode }),
+    });
+  },
+  deactivate: (): Promise<{ success: boolean }> => {
+    return request<{ success: boolean }>('/v1/license/deactivate', {
+      method: 'POST',
+    });
+  },
+};
+

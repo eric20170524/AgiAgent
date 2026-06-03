@@ -64,7 +64,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from app.api.v1.endpoints import nanobot, llm_proxy, knowledge, engineering
+from app.api.v1.endpoints import nanobot, llm_proxy, knowledge, engineering, license as license_endpoint
 from app.utils.logger import get_logger, api_logger
 
 # 创建根日志记录器，合并写入 nanobot.log
@@ -137,6 +137,33 @@ async def log_requests(request: Request, call_next):
         raise
 
 
+# 授权校验中间件
+@app.middleware("http")
+async def check_license_middleware(request: Request, call_next):
+    path = request.url.path
+    # Protect any API route, EXCEPT /api/v1/license/*, /api/health, /api/docs, /api/openapi.json, and /api/redoc
+    if path.startswith("/api"):
+        excluded_prefixes = [
+            "/api/v1/license",
+            "/api/health",
+            "/api/docs",
+            "/api/openapi.json",
+            "/api/redoc"
+        ]
+        is_excluded = any(path.startswith(prefix) for prefix in excluded_prefixes)
+        if not is_excluded:
+            from app.services.license_service import check_local_license
+            if not check_local_license():
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": "License not activated. Please activate NanoMate first.",
+                        "code": "LICENSE_NOT_ACTIVATED"
+                    }
+                )
+    return await call_next(request)
+
+
 # 全局异常处理
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -194,6 +221,7 @@ async def shutdown_event():
 
 
 # Include Routers (All API routes must start with /api)
+app.include_router(license_endpoint.router, prefix="/api/v1/license", tags=["license"])
 app.include_router(nanobot.router, prefix="/api/v1/nanobot", tags=["nanomate"])
 app.include_router(llm_proxy.router, prefix="/api/v1/llm/v1", tags=["llm-proxy"])
 app.include_router(knowledge.router, prefix="/api/v1/nanobot/knowledge", tags=["knowledge-proxy"])
