@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form
 from pydantic import BaseModel, Field
 from typing import List
 import os
+import shutil
+import re
 from loguru import logger
+from app.core.config import settings
 from app.docs_manager.metadata import docs_metadata_manager
 from app.pipeline.qa_pipeline import pipeline
 from app.pipeline.ingestion import document_ingestion_pipeline
@@ -38,6 +41,13 @@ class DocumentResponse(BaseModel):
 def get_file_name(path: str) -> str:
     return os.path.basename(path)
 
+def _safe_upload_name(filename: str) -> str:
+    base = os.path.basename(filename or "uploaded_document")
+    safe = re.sub(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+", "_", base).strip("._")
+    return safe or "uploaded_document"
+
+@router.get("", response_model=List[DocumentResponse])
+@router.get("/", response_model=List[DocumentResponse], include_in_schema=False)
 @router.get("/list", response_model=List[DocumentResponse])
 async def list_documents():
     """
@@ -114,6 +124,56 @@ async def import_documents(request: DocumentImportRequest, background_tasks: Bac
         background_tasks.add_task(process_document, abs_path)
         
     return {"message": "Documents queued for processing", "documents": results}
+
+@router.post("/upload")
+async def upload_documents(
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...),
+    source_department: str = Form(""),
+    version: str = Form(""),
+    effective_date: str = Form(""),
+    category: str = Form(""),
+    uploader: str = Form(""),
+):
+    """
+    Save uploaded files into the local knowledge-base upload directory, then enqueue them for indexing.
+    """
+    upload_dir = os.path.join(os.path.dirname(settings.docs_metadata_db_path), "uploads")
+    os.makedirs(upload_dir, exist_ok=True)
+    results = []
+
+    for upload in files:
+        safe_name = _safe_upload_name(upload.filename)
+        abs_path = os.path.abspath(os.path.join(upload_dir, safe_name))
+        stem, ext = os.path.splitext(abs_path)
+        suffix = 1
+        while os.path.exists(abs_path):
+            abs_path = f"{stem}_{suffix}{ext}"
+            suffix += 1
+
+        try:
+            with open(abs_path, "wb") as out_file:
+                shutil.copyfileobj(upload.file, out_file)
+        finally:
+            upload.file.close()
+
+        doc = docs_metadata_manager.add_or_update_document(
+            abs_path,
+            status="Pending",
+            progress=0,
+            stage="上传完成，排队中",
+            error_message="",
+            source_department=source_department,
+            version=version,
+            effective_date=effective_date,
+            category=category,
+            uploader=uploader,
+        )
+        doc["file_name"] = get_file_name(abs_path)
+        results.append(DocumentResponse(**doc))
+        background_tasks.add_task(process_document, abs_path)
+
+    return {"message": "Documents uploaded and queued for processing", "documents": results}
 
 @router.post("/{doc_id}/reindex")
 async def reindex_document(doc_id: int, background_tasks: BackgroundTasks):

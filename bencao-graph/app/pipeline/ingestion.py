@@ -1,6 +1,7 @@
 import os
 import hashlib
 import math
+from datetime import datetime
 from typing import List, Dict, Any
 from loguru import logger
 
@@ -28,8 +29,11 @@ class DocumentIngestionPipeline:
         except Exception as e:
             logger.warning(f"Kùzu schema initialization skipped or partially failed: {e}")
 
-    def _generate_chunk_id(self, file_hash: str, index: int) -> str:
-        return f"chunk_{file_hash}_{index}"
+    def _generate_chunk_id(self, file_hash: str, index: int, import_token: str = "") -> str:
+        safe_hash = file_hash or "unhashed"
+        if import_token:
+            return f"chunk_{safe_hash}_{import_token}_{index}"
+        return f"chunk_{safe_hash}_{index}"
 
     def _load_encoder(self):
         if self.encoder is not None:
@@ -132,6 +136,40 @@ class DocumentIngestionPipeline:
         except Exception as e:
             logger.debug(f"Skipping old DocChunk cleanup for {source_file}: {e}")
 
+    def _list_existing_doc_chunk_ids(self, source_file: str) -> List[str]:
+        try:
+            res = self.kuzu_conn.execute(
+                "MATCH (c:DocChunk) WHERE c.source_file = $source RETURN c.id",
+                parameters={"source": source_file},
+            )
+            ids = []
+            while res.has_next():
+                row = res.get_next()
+                if row and row[0]:
+                    ids.append(str(row[0]))
+            return ids
+        except Exception as e:
+            logger.debug(f"Skipping old DocChunk id snapshot for {source_file}: {e}")
+            return []
+
+    def _delete_doc_chunks_by_ids(self, chunk_ids: List[str]):
+        for chunk_id in chunk_ids:
+            for rel_type in ["MENTIONS_DISEASE", "MENTIONS_DRUG", "REFERENCES"]:
+                try:
+                    self.kuzu_conn.execute(
+                        f"MATCH (c:DocChunk)-[r:{rel_type}]->() WHERE c.id = $chunk_id DELETE r",
+                        parameters={"chunk_id": chunk_id},
+                    )
+                except Exception as e:
+                    logger.debug(f"Skipping {rel_type} cleanup for chunk {chunk_id}: {e}")
+            try:
+                self.kuzu_conn.execute(
+                    "MATCH (c:DocChunk) WHERE c.id = $chunk_id DELETE c",
+                    parameters={"chunk_id": chunk_id},
+                )
+            except Exception as e:
+                logger.debug(f"Skipping DocChunk cleanup for chunk {chunk_id}: {e}")
+
     def process_file(self, file_path: str, file_hash: str, progress_callback=None) -> int:
         """Runs the full ingestion pipeline for a single file."""
         def report(progress: int, stage: str):
@@ -143,7 +181,6 @@ class DocumentIngestionPipeline:
         chunks = self.parse_and_chunk(file_path)
         if not chunks:
             return 0
-        self._delete_existing_doc_chunks(abs_path)
 
         # Extract texts for batch embedding
         texts = [c["content"] for c in chunks]
@@ -152,15 +189,18 @@ class DocumentIngestionPipeline:
         report(35, f"向量化 {len(texts)} 个切片")
         embeddings = self._embed_texts(texts)
         
+        import_token = datetime.now().strftime("%Y%m%d%H%M%S%f")
+        old_chunk_ids = self._list_existing_doc_chunk_ids(abs_path)
+        new_chunk_ids = []
         processed_count = 0
-        for i, chunk_info in enumerate(chunks):
-            content = chunk_info["content"]
-            source_file = chunk_info["source_file"]
-            chunk_id = self._generate_chunk_id(file_hash, i)
-            embedding = embeddings[i]
-            
-            # 1. Insert DocChunk Node
-            try:
+        try:
+            for i, chunk_info in enumerate(chunks):
+                content = chunk_info["content"]
+                source_file = chunk_info["source_file"]
+                chunk_id = self._generate_chunk_id(file_hash, i, import_token=import_token)
+                embedding = embeddings[i]
+                
+                # 1. Insert DocChunk Node
                 # Need to cast embedding to FLOAT[] explicitly in Cypher params or format
                 self.kuzu_conn.execute(
                     "CREATE (c:DocChunk {id: $id, content: $content, source_file: $source, embedding: $emb})",
@@ -171,48 +211,56 @@ class DocumentIngestionPipeline:
                         "emb": embedding
                     }
                 )
+                new_chunk_ids.append(chunk_id)
                 processed_count += 1
-            except Exception as e:
-                 logger.error(f"Failed to insert DocChunk {chunk_id}: {e}")
-                 continue
 
-            # 2. Entity Linking (NER -> Graph)
-            entities = entity_extractor.extract(content, threshold=85.0)
-            linked_entity_ids = set() # prevent duplicate links from same chunk to same entity
-            
-            for entity in entities:
-                ent_type = entity["type"]
-                ent_id = entity["id"]
+                # 2. Entity Linking (NER -> Graph)
+                entities = entity_extractor.extract(content, threshold=85.0)
+                linked_entity_ids = set() # prevent duplicate links from same chunk to same entity
                 
-                if ent_id in linked_entity_ids:
-                    continue
+                for entity in entities:
+                    ent_type = entity["type"]
+                    ent_id = entity["id"]
                     
-                rel_type = ""
-                if ent_type == "Disease":
-                    rel_type = "MENTIONS_DISEASE"
-                elif ent_type == "Drug":
-                    rel_type = "MENTIONS_DRUG"
-                else:
-                    # We only defined MENTIONS for Disease and Drug in schema for MVP
-                    continue
-                    
-                try:
-                    # Create Relationship
-                    self.kuzu_conn.execute(
-                        f"MATCH (c:DocChunk {{id: $chunk_id}}), (e:{ent_type} {{id: $ent_id}}) "
-                        f"MERGE (c)-[:{rel_type}]->(e)",
-                        parameters={
-                            "chunk_id": chunk_id,
-                            "ent_id": ent_id
-                        }
-                    )
-                    linked_entity_ids.add(ent_id)
-                except Exception as e:
-                     logger.error(f"Failed to create {rel_type} link: {e}")
-                     
-            logger.debug(f"Chunk {chunk_id} processed. Linked to {len(linked_entity_ids)} entities.")
-            report(40 + int(((i + 1) / len(chunks)) * 55), f"写入图数据库 {i + 1}/{len(chunks)}")
-            
+                    if ent_id in linked_entity_ids:
+                        continue
+                        
+                    rel_type = ""
+                    if ent_type == "Disease":
+                        rel_type = "MENTIONS_DISEASE"
+                    elif ent_type == "Drug":
+                        rel_type = "MENTIONS_DRUG"
+                    else:
+                        # We only defined MENTIONS for Disease and Drug in schema for MVP
+                        continue
+                        
+                    try:
+                        # Create Relationship
+                        self.kuzu_conn.execute(
+                            f"MATCH (c:DocChunk {{id: $chunk_id}}), (e:{ent_type} {{id: $ent_id}}) "
+                            f"MERGE (c)-[:{rel_type}]->(e)",
+                            parameters={
+                                "chunk_id": chunk_id,
+                                "ent_id": ent_id
+                            }
+                        )
+                        linked_entity_ids.add(ent_id)
+                    except Exception as e:
+                         logger.error(f"Failed to create {rel_type} link: {e}")
+                         
+                logger.debug(f"Chunk {chunk_id} processed. Linked to {len(linked_entity_ids)} entities.")
+                report(40 + int(((i + 1) / len(chunks)) * 55), f"写入图数据库 {i + 1}/{len(chunks)}")
+        except Exception:
+            self._delete_doc_chunks_by_ids(new_chunk_ids)
+            raise
+
+        if processed_count != len(chunks):
+            self._delete_doc_chunks_by_ids(new_chunk_ids)
+            raise RuntimeError(f"只成功写入 {processed_count}/{len(chunks)} 个切片，已保留上一版索引")
+
+        if old_chunk_ids:
+            self._delete_doc_chunks_by_ids(old_chunk_ids)
+        report(100, "索引切换完成")
         return processed_count
 
 document_ingestion_pipeline = DocumentIngestionPipeline()

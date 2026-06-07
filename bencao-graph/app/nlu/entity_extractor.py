@@ -1,6 +1,7 @@
 import sqlite3
 import os
 import re
+import hashlib
 from pathlib import Path
 import polars as pl
 from rapidfuzz import fuzz
@@ -31,11 +32,18 @@ class EntityExtractor:
                     canonical_name TEXT NOT NULL,
                     alias TEXT NOT NULL,
                     entity_type TEXT NOT NULL,
-                    entity_id TEXT NOT NULL
+                    entity_id TEXT NOT NULL,
+                    is_enabled INTEGER DEFAULT 1
                 )
             ''')
+            existing_columns = {
+                row[1] for row in cursor.execute("PRAGMA table_info(entity_index)").fetchall()
+            }
+            if "is_enabled" not in existing_columns:
+                cursor.execute("ALTER TABLE entity_index ADD COLUMN is_enabled INTEGER DEFAULT 1")
             cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_entity_unique ON entity_index(canonical_name, alias, entity_type, entity_id)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_entity_alias ON entity_index(alias)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_entity_enabled ON entity_index(is_enabled)')
             
             # FTS5 table for fast similarity/token matching.
             # We use unicode61 tokenizer.
@@ -184,16 +192,113 @@ class EntityExtractor:
             else:
                 logger.warning("No CSV files or entities found to populate the dictionary.")
                 
+        self._reload_keywords()
+
+    def _reload_keywords(self):
         # Load keywords into memory-based KeywordProcessor
         logger.info("Loading entity aliases into memory trie...")
+        self.keyword_processor = KeywordProcessor(case_sensitive=False)
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT alias FROM entity_index")
+            cursor.execute("SELECT alias FROM entity_index WHERE is_enabled=1")
             # add_keyword is very fast
             for row in cursor:
                 self.keyword_processor.add_keyword(row[0])
                 
         logger.info("Memory trie initialization complete.")
+
+    def _managed_entity_id(self, canonical_name: str, alias: str, entity_type: str) -> str:
+        raw = f"{entity_type}:{canonical_name}:{alias}".encode("utf-8")
+        digest = hashlib.md5(raw).hexdigest()[:12]
+        return f"managed_{entity_type.lower()}_{digest}"
+
+    def list_aliases(self, q: str = "", entity_type: str = "", include_disabled: bool = False, limit: int = 100) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(limit, 500))
+        conditions = []
+        params: List[Any] = []
+        if q:
+            conditions.append("(canonical_name LIKE ? OR alias LIKE ?)")
+            params.extend([f"%{q}%", f"%{q}%"])
+        if entity_type:
+            conditions.append("entity_type = ?")
+            params.append(entity_type)
+        if not include_disabled:
+            conditions.append("is_enabled = 1")
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute(
+                f"""
+                SELECT id, canonical_name, alias, entity_type, entity_id, is_enabled
+                FROM entity_index
+                {where}
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                [*params, safe_limit],
+            )
+            return [dict(row) for row in cursor.fetchall()]
+
+    def add_alias(self, canonical_name: str, alias: str, entity_type: str, entity_id: str = "") -> Dict[str, Any]:
+        canonical = canonical_name.strip()
+        alias_value = alias.strip()
+        ent_type = entity_type.strip() or "Document"
+        ent_id = entity_id.strip() or self._managed_entity_id(canonical, alias_value, ent_type)
+        if not canonical or not alias_value:
+            raise ValueError("canonical_name and alias are required")
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                INSERT INTO entity_index (canonical_name, alias, entity_type, entity_id, is_enabled)
+                VALUES (?, ?, ?, ?, 1)
+                ON CONFLICT(canonical_name, alias, entity_type, entity_id)
+                DO UPDATE SET is_enabled=1
+                """,
+                (canonical, alias_value, ent_type, ent_id),
+            )
+            cursor.execute(
+                """
+                SELECT id, canonical_name, alias, entity_type, entity_id, is_enabled
+                FROM entity_index
+                WHERE canonical_name=? AND alias=? AND entity_type=? AND entity_id=?
+                """,
+                (canonical, alias_value, ent_type, ent_id),
+            )
+            row = cursor.fetchone()
+            if row:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO entity_fts (rowid, alias) VALUES (?, ?)",
+                    (row["id"], self._get_spaced_alias(alias_value)),
+                )
+            conn.commit()
+        self._reload_keywords()
+        return dict(row) if row else {}
+
+    def set_alias_enabled(self, alias_id: int, is_enabled: bool) -> Dict[str, Any]:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE entity_index SET is_enabled=? WHERE id=?",
+                (1 if is_enabled else 0, alias_id),
+            )
+            conn.commit()
+            cursor.execute(
+                """
+                SELECT id, canonical_name, alias, entity_type, entity_id, is_enabled
+                FROM entity_index
+                WHERE id=?
+                """,
+                (alias_id,),
+            )
+            row = cursor.fetchone()
+        if not row:
+            return {}
+        self._reload_keywords()
+        return dict(row)
 
     def extract(self, text: str, threshold: float = 80.0, top_k: int = 3) -> List[Dict[str, Any]]:
         """
@@ -215,7 +320,7 @@ class EntityExtractor:
                 # Query index for exact details
                 placeholders = ",".join("?" for _ in exact_matches)
                 cursor.execute(
-                    f"SELECT canonical_name, alias, entity_type, entity_id FROM entity_index WHERE alias IN ({placeholders})",
+                    f"SELECT canonical_name, alias, entity_type, entity_id FROM entity_index WHERE is_enabled=1 AND alias IN ({placeholders})",
                     exact_matches
                 )
                 for c_name, alias, ent_type, ent_id in cursor.fetchall():
@@ -249,7 +354,7 @@ class EntityExtractor:
                             "SELECT idx.canonical_name, idx.alias, idx.entity_type, idx.entity_id "
                             "FROM entity_index idx "
                             "JOIN entity_fts ON idx.id = entity_fts.rowid "
-                            "WHERE entity_fts MATCH ? "
+                            "WHERE idx.is_enabled=1 AND entity_fts MATCH ? "
                             "ORDER BY rank "
                             "LIMIT 200",
                             (fts_query,)
@@ -261,7 +366,7 @@ class EntityExtractor:
                         like_clause = " OR ".join("alias LIKE ?" for _ in tokens)
                         like_params = [f"%{t}%" for t in tokens]
                         cursor.execute(
-                            f"SELECT canonical_name, alias, entity_type, entity_id FROM entity_index WHERE {like_clause} LIMIT 200",
+                            f"SELECT canonical_name, alias, entity_type, entity_id FROM entity_index WHERE is_enabled=1 AND ({like_clause}) LIMIT 200",
                             like_params
                         )
                         candidates = cursor.fetchall()

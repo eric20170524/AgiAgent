@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 import time
+import re
 from loguru import logger
 
 from app.db.audit import audit_log_manager
@@ -41,6 +42,10 @@ class EvidenceCard(BaseModel):
     source_type: str
     source_name: str
     source_file: str = ""
+    chunk_id: str = ""
+    position: str = ""
+    page: Optional[int] = None
+    section: str = ""
     entity: str = ""
     relation: str = ""
     risk_level: str = "public_basic"
@@ -69,6 +74,23 @@ class AuditEventResponse(BaseModel):
     evidence_refs: List[str]
     created_at: str
 
+class EntityAliasCreateRequest(BaseModel):
+    canonical_name: str = Field(..., description="Canonical entity or SOP/document name.")
+    alias: str = Field(..., description="Alias, abbreviation, product name, or local term.")
+    entity_type: str = Field("Document", description="Entity type such as Drug, Disease, SOP, Policy, Document.")
+    entity_id: str = Field("", description="Optional external or graph entity id.")
+
+class EntityAliasUpdateRequest(BaseModel):
+    is_enabled: bool = Field(..., description="Whether this alias should participate in retrieval.")
+
+class EntityAliasResponse(BaseModel):
+    id: int
+    canonical_name: str
+    alias: str
+    entity_type: str
+    entity_id: str
+    is_enabled: int = 1
+
 def _max_risk_level(evidence: List[Dict[str, Any]]) -> str:
     ranks = {"public_basic": 0, "low_risk": 0, "clinical_context": 1, "high_risk": 2}
     if not evidence:
@@ -95,6 +117,28 @@ def _evidence_snippet(ev: Dict[str, Any]) -> str:
     content = str(content).replace("\n", " ").strip()
     return content[:500].rstrip()
 
+def _chunk_position(chunk_id: str) -> str:
+    match = re.search(r"_(\d+)$", chunk_id or "")
+    if not match:
+        return ""
+    index = int(match.group(1))
+    return f"chunk:{index}"
+
+def _source_position(ev: Dict[str, Any], chunk_id: str) -> str:
+    for key in ["position", "page", "section"]:
+        value = ev.get(key)
+        if value not in [None, ""]:
+            return f"{key}:{value}"
+    return _chunk_position(chunk_id)
+
+def _page_number(value: Any) -> Optional[int]:
+    if value in [None, ""]:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
 def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
     cards = []
     for index, ev in enumerate(evidence, start=1):
@@ -103,6 +147,9 @@ def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
         relation = ev.get("predicate") or ev.get("normalized_relation") or ""
         entity = ev.get("entity") or ev.get("subject") or ev.get("d.name") or ""
         card_id = ev.get("id") or f"{source_type}:{index}"
+        chunk_id = str(ev.get("id") or "") if source_file else ""
+        position = _source_position(ev, chunk_id) if source_file else ""
+        page = _page_number(ev.get("page"))
         cards.append(
             EvidenceCard(
                 id=str(card_id),
@@ -111,6 +158,10 @@ def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
                 source_type=source_type,
                 source_name=_source_name(ev),
                 source_file=source_file,
+                chunk_id=chunk_id,
+                position=position,
+                page=page,
+                section=str(ev.get("section") or ""),
                 entity=str(entity),
                 relation=str(relation),
                 risk_level=ev.get("risk_level", "public_basic"),
@@ -118,6 +169,10 @@ def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
                 provenance={
                     "import_batch": ev.get("import_batch", ""),
                     "normalized_relation": ev.get("normalized_relation", ""),
+                    "chunk_id": chunk_id,
+                    "position": position,
+                    "page": page,
+                    "section": ev.get("section", ""),
                 },
             )
         )
@@ -226,3 +281,63 @@ async def search_entities(q: str):
     # We can reuse the NLU extractor for fuzzy matching
     results = pipeline.extractor.extract(q, top_k=5)
     return {"query": q, "results": results}
+
+@router.get("/entities/aliases", response_model=List[EntityAliasResponse])
+async def list_entity_aliases(
+    q: str = "",
+    entity_type: str = "",
+    include_disabled: bool = False,
+    limit: int = Query(100, ge=1, le=500),
+):
+    """
+    List managed entity aliases for drugs, SOP names, policy names, and local abbreviations.
+    """
+    pipeline.initialize()
+    return pipeline.extractor.list_aliases(
+        q=q,
+        entity_type=entity_type,
+        include_disabled=include_disabled,
+        limit=limit,
+    )
+
+@router.post("/entities/aliases", response_model=EntityAliasResponse)
+async def create_entity_alias(request: EntityAliasCreateRequest):
+    """
+    Add an alias to the local entity index and make it immediately searchable.
+    """
+    pipeline.initialize()
+    try:
+        alias = pipeline.extractor.add_alias(
+            canonical_name=request.canonical_name,
+            alias=request.alias,
+            entity_type=request.entity_type,
+            entity_id=request.entity_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    audit_log_manager.record_event(
+        endpoint="/api/v1/entities/aliases",
+        query=f"{request.entity_type}:{request.canonical_name} <= {request.alias}",
+        status="alias_created",
+        risk_level="public_basic",
+        evidence=[{"id": alias.get("id")}],
+    )
+    return alias
+
+@router.put("/entities/aliases/{alias_id}", response_model=EntityAliasResponse)
+async def update_entity_alias(alias_id: int, request: EntityAliasUpdateRequest):
+    """
+    Enable or disable an alias from retrieval without deleting its audit trail.
+    """
+    pipeline.initialize()
+    alias = pipeline.extractor.set_alias_enabled(alias_id, request.is_enabled)
+    if not alias:
+        raise HTTPException(status_code=404, detail="Alias not found.")
+    audit_log_manager.record_event(
+        endpoint=f"/api/v1/entities/aliases/{alias_id}",
+        query=f"{alias['entity_type']}:{alias['canonical_name']} <= {alias['alias']}",
+        status="alias_enabled" if request.is_enabled else "alias_disabled",
+        risk_level="public_basic",
+        evidence=[{"id": alias_id}],
+    )
+    return alias

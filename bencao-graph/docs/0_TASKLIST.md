@@ -11,9 +11,9 @@
 | 需求块 | 状态 | 当前实现证据 | 主要缺口 |
 | --- | --- | --- | --- |
 | 产品收缩与独立命名 | 已完成 | `app/core/config.py` 默认 `APP_NAME=BenCao Evidence`，Workbench 和任务清单已从通用 Agent/数字人叙事中切开 | README/旧文档中仍有少量 Graph-RAG/LLM 旧表述待统一 |
-| P0 本地文档知识库 | 基本完成 | `POST /api/v1/docs/import`、`GET /api/v1/docs/list`、SQLite `document_metadata`、DocChunk 入库 | 目前是本地路径导入，不是标准浏览器 multipart 上传；证据卡还缺页码/章节/位置字段 |
+| P0 本地文档知识库 | 基本完成 | `POST /api/v1/docs/import`、`POST /api/v1/docs/upload`、`GET /api/v1/docs`、SQLite `document_metadata`、DocChunk 入库 | PDF/Word 的页码/章节精确解析仍需后续增强 |
 | P0 证据检索与无证据拒答 | 已完成 | `POST /api/v1/evidence/search` 返回 evidence cards、`refused_no_evidence`、`answer_policy`、`audit_event_id` | `chat` 仍保留兼容模板形态，风险枚举与 evidence/search 未完全统一 |
-| P0 医学实体索引 | 部分完成 | `app/nlu/entity_extractor.py` 使用 SQLite FTS + FlashText + RapidFuzz 候选精排 | 缺院内别名维护 API/UI，缺 SOP/制度名称专用实体类型 |
+| P0 医学实体索引 | 基本完成 | `app/nlu/entity_extractor.py` 使用 SQLite FTS + FlashText + RapidFuzz 候选精排；`/api/v1/entities/aliases` 支持别名治理 | 仍需结合真实院内词表扩充和批量导入 |
 | P0 风险分级 | 部分完成 | `GraphRetriever._annotate_evidence()` 按关系和关键词输出 `public_basic`、`clinical_context`、`high_risk` | 需要统一所有响应风险枚举，并补齐高风险越界率测试门禁 |
 | P0 管理后台 | 基本完成 | 文档导入、列表、禁用、删除、元数据编辑、重建索引、处理状态和失败原因已接入 Workbench | 缺 `GET /api/v1/docs` 兼容路由、版本冲突、过期提醒、回滚 |
 | P1 草稿工作流 | 部分完成 | `app/api/v1/drafts.py` 和 `draft_manager.py` 支持草稿、修订、确认、审计；Workbench 有草稿编辑页 | 缺导出为宣教单/内部答复、草稿模板库、审核权限 |
@@ -54,21 +54,27 @@
   - 动作：支持文档导入、删除、禁用、元数据编辑、重建索引和导入报告。
   - AC：管理员能看到文档处理状态、失败原因、最新版本、来源部门、上传人和启停用状态；Workbench 能执行启停用、编辑、重建和删除。
   - **技术决策**: `docs_management.py` 实现 `POST /api/v1/docs/import`、`GET /api/v1/docs/list`、`PUT /api/v1/docs/{doc_id}`、`POST /api/v1/docs/{doc_id}/reindex`、`DELETE /api/v1/docs/{doc_id}`；`workbench.html` 已接入文档管理交互。
-- [ ] **Task 14.6: API 合同与证据定位对齐**
+- [x] **Task 14.6: API 合同与证据定位对齐**
   - 动作：补齐需求文档中列出的 `GET /api/v1/docs` 兼容路由，并让证据卡返回章节、页码或 chunk 位置。
   - AC：`GET /api/v1/docs` 与 `GET /api/v1/docs/list` 均可用；文档证据卡至少包含 `source_file`、`chunk_id`、`position`，PDF/Word 能返回页码或章节信息时优先展示。
-- [ ] **Task 14.7: 浏览器文件上传与导入回滚**
+  - **技术决策**: 在 `docs_management.py` 为文档列表增加 `GET /api/v1/docs` 和隐藏兼容斜杠路由，保留 `/docs/list`；在 `EvidenceCard` 增加 `chunk_id`, `position`, `page`, `section` 字段，当前从 DocChunk ID 解析 `chunk:<index>` 作为稳定位置标识，未来解析器提供页码/章节时优先透传；Workbench 证据卡元信息展示位置字段。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task146-docs.db KUZU_DB_PATH=/private/tmp/bencao-task146-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task146-legacy .venv/bin/python -c '...'` 验证 `/api/v1/docs`、`/api/v1/docs/list` 和证据卡定位字段；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task146-tests2.db KUZU_DB_PATH=/private/tmp/bencao-task146-tests-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task146-tests-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
+- [x] **Task 14.7: 浏览器文件上传与导入回滚**
   - 动作：将当前“本地绝对路径导入”补强为 Web/Workbench 可用的文件上传；为单文档重建失败提供回滚或保留上一版索引。
   - AC：浏览器端可选择文件上传；导入失败不会破坏上一版可用 DocChunk；导入报告记录旧版本、失败原因和可回滚状态。
+  - **技术决策**: 新增 `POST /api/v1/docs/upload`，使用 multipart 文件上传并保存到持久化数据目录的 `uploads/` 子目录，随后复用现有后台索引队列；Workbench 文档导入区支持文件选择和原本地路径两种入口。`DocumentIngestionPipeline.process_file()` 改为先写入带导入批次 token 的新 DocChunk，全部成功后再删除旧 DocChunk；失败路径清理本次新切片并保留上一版索引。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task147-upload.db KUZU_DB_PATH=/private/tmp/bencao-task147-upload-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task147-upload-legacy .venv/bin/python -c '...'` 验证 `/api/v1/docs/upload` 可上传文本文件并进入索引队列；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task147-tests.db KUZU_DB_PATH=/private/tmp/bencao-task147-tests-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task147-tests-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
 
 ### Phase 15: 药学/护理试点能力
 - [x] **Task 15.1: 医学实体召回引擎升级**
   - 动作：建立疾病、药品、检查、科室、症状等实体的别名索引，避免全量 RapidFuzz 扫描作为主路径。
   - AC：FlashText/FTS 召回候选，RapidFuzz 仅用于候选精排；100 次实体抽取平均延迟低于 50ms。
   - **技术决策**: `EntityExtractor` 使用 SQLite `entity_index` + FTS 虚表持久化别名，内存 FlashText Trie 做精确召回，RapidFuzz 只对候选集合精排；`tests/test_aliases.py` 覆盖别名和性能。
-- [ ] **Task 15.2: 院内别名/SOP 名称治理**
+- [x] **Task 15.2: 院内别名/SOP 名称治理**
   - 动作：增加药品商品名、通用名、缩写、SOP 名称、制度名称的维护 API 和 Workbench 页面。
   - AC：管理员可新增、编辑、禁用别名；SOP/制度名称可作为独立实体参与检索；别名变更有审计记录。
+  - **技术决策**: 在 `entity_index` 增加 `is_enabled` 字段，所有 FlashText/FTS/RapidFuzz 召回路径只使用启用别名；`EntityExtractor` 新增别名列表、新增、启停用管理方法，变更后即时重建内存 Trie。新增 `GET/POST /api/v1/entities/aliases` 与 `PUT /api/v1/entities/aliases/{alias_id}`，并把别名创建/启停用写入审计日志；Workbench 增加“别名治理”视图，可维护 SOP、制度、药品、疾病、文档别名。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task152.db KUZU_DB_PATH=/private/tmp/bencao-task152-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task152-legacy .venv/bin/python -c '...'` 验证新增 `PICC SOP` 别名后实体检索命中 `PICC维护流程`，停用后不再命中；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task152-tests.db KUZU_DB_PATH=/private/tmp/bencao-task152-tests-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task152-tests-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
 - [ ] **Task 15.3: 风险分级统一**
   - 动作：统一所有 API 的 `public_basic`、`clinical_context`、`high_risk` 三级风险枚举；高风险只做资料提取。
   - AC：`chat` 与 `evidence/search` 风险枚举一致；剂量、禁忌、相互作用、特殊人群用药、复杂治疗路径必须触发高风险模板。
