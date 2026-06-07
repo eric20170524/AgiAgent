@@ -951,6 +951,10 @@
         display: none;
       }
     }
+
+    .disabled-row {
+      opacity: 0.55;
+    }
   </style>
 </head>
 <body>
@@ -1076,14 +1080,17 @@
                 <table>
                   <thead>
                     <tr>
-                      <th style="width: 32%">文件</th>
-                      <th style="width: 13%">状态</th>
-                      <th style="width: 12%">切片</th>
-                      <th style="width: 18%">阶段</th>
-                      <th style="width: 25%">更新时间</th>
+                      <th style="width: 24%">文件</th>
+                      <th style="width: 10%">处理状态</th>
+                      <th style="width: 8%">切片数</th>
+                      <th style="width: 12%">来源部门</th>
+                      <th style="width: 8%">版本</th>
+                      <th style="width: 10%">上传人</th>
+                      <th style="width: 10%">启停用</th>
+                      <th style="width: 18%">操作</th>
                     </tr>
                   </thead>
-                  <tbody id="docsTable"><tr><td colspan="5">loading</td></tr></tbody>
+                  <tbody id="docsTable"><tr><td colspan="8">loading</td></tr></tbody>
                 </table>
               </div>
             </div>
@@ -1256,24 +1263,87 @@
 
     async function refreshDocs() {
       const tbody = $("#docsTable");
-      tbody.innerHTML = `<tr><td colspan="5">loading</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">loading</td></tr>`;
       try {
         const docs = await api("/api/v1/docs/list");
         if (!docs.length) {
-          tbody.innerHTML = `<tr><td colspan="5">暂无文档</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="8">暂无文档</td></tr>`;
           return;
         }
         tbody.innerHTML = docs.map(doc => `
-          <tr>
+          <tr class="${doc.is_enabled ? '' : 'disabled-row'}">
             <td title="${escapeHtml(doc.file_path)}">${escapeHtml(doc.file_name || doc.file_path)}</td>
             <td><span class="${badgeClass(doc.status)}">${escapeHtml(doc.status)}</span></td>
             <td>${escapeHtml(doc.chunk_count)}</td>
-            <td title="${escapeHtml(doc.error_message || "")}">${escapeHtml(doc.stage || "")}</td>
-            <td>${escapeHtml(doc.last_updated)}</td>
+            <td title="生效日期: ${escapeHtml(doc.effective_date)}">${escapeHtml(doc.source_department || "-")}</td>
+            <td>${escapeHtml(doc.version || "-")}</td>
+            <td title="类别: ${escapeHtml(doc.category)}">${escapeHtml(doc.uploader || "-")}</td>
+            <td>
+              <span class="switch" style="transform: scale(0.8);">
+                <input type="checkbox" ${doc.is_enabled ? 'checked' : ''} onchange="toggleDocStatus(${doc.id}, ${doc.is_enabled})" />
+                <span class="slider"></span>
+              </span>
+            </td>
+            <td>
+              <button class="command" style="height:26px; padding:0 6px; font-size:11px; margin-right:4px;" onclick="editDocMetadata(${doc.id}, '${escapeHtml(doc.source_department)}', '${escapeHtml(doc.version)}', '${escapeHtml(doc.category)}', '${escapeHtml(doc.uploader)}')">编辑</button>
+              <button class="command" style="height:26px; padding:0 6px; font-size:11px; margin-right:4px;" onclick="reindexDoc(${doc.id})">重构</button>
+              <button class="command" style="height:26px; padding:0 6px; font-size:11px; color:#ff6b6b; border-color:rgba(239,68,68,0.2);" onclick="deleteDoc(${doc.id})">删除</button>
+            </td>
           </tr>
         `).join("");
       } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8">${escapeHtml(error.message)}</td></tr>`;
+      }
+    }
+
+    async function toggleDocStatus(docId, currentStatus) {
+      try {
+        await api(`/api/v1/docs/${docId}`, {
+          method: "PUT",
+          body: JSON.stringify({ is_enabled: currentStatus ? 0 : 1 })
+        });
+        showToast("文档启停用状态已更新");
+        refreshDocs();
+      } catch (error) {
+        showToast(error.message);
+      }
+    }
+
+    async function editDocMetadata(docId, dept, ver, cat, user) {
+      const source_department = prompt("请输入来源部门 (Space/Dept):", dept) ?? dept;
+      const version = prompt("请输入版本号 (Version):", ver) ?? ver;
+      const category = prompt("请输入文档类别 (Category):", cat) ?? cat;
+      const uploader = prompt("请输入上传人 (Uploader):", user) ?? user;
+      try {
+        await api(`/api/v1/docs/${docId}`, {
+          method: "PUT",
+          body: JSON.stringify({ source_department, version, category, uploader })
+        });
+        showToast("文档元数据已更新");
+        refreshDocs();
+      } catch (error) {
+        showToast(error.message);
+      }
+    }
+
+    async function reindexDoc(docId) {
+      try {
+        await api(`/api/v1/docs/${docId}/reindex`, { method: "POST" });
+        showToast("已加入重建索引队列");
+        refreshDocs();
+      } catch (error) {
+        showToast(error.message);
+      }
+    }
+
+    async function deleteDoc(docId) {
+      if (!confirm("确定要删除此文档吗？对应的图谱切片和关联关系将被清空。")) return;
+      try {
+        await api(`/api/v1/docs/${docId}`, { method: "DELETE" });
+        showToast("文档已成功删除");
+        refreshDocs();
+      } catch (error) {
+        showToast(error.message);
       }
     }
 

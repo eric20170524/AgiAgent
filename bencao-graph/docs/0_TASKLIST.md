@@ -8,16 +8,27 @@
 ### Phase 13: 产品收缩与边界重置
 - [x] **Task 13.1: 独立产品定位**
   - 动作：明确 BenCao-Graph 作为知识引擎基础，产品名演进为 BenCao Evidence，不再依附 NanoMate/AgentMate 的数字人、IM、通用 Agent 执行叙事。
-  - AC：默认服务名和任务清单体现 BenCao Evidence；医疗产品文档不再把 NanoMate/AgentMate 作为默认组成部分。
-  - **技术决策**: 保留现有 Kùzu、DocChunk、FastAPI、风险标注和文档导入能力，优先演进证据工作台 API。
-- [x] **Task 13.2: PRD 与架构文档同步**
-  - 动作：更新 `1_PRD.md`、`2_ARCHITECTURE.md`、`README.md`，删除“科普问答优先”和“LLM 润色优先”的历史表述。
-  - AC：文档明确声明不做诊断、处方、患者自助问诊、电子病历读写和端侧系统命令执行。
-  - **技术决策**: 更新了 `1_PRD.md`, `2_ARCHITECTURE.md` 和 `README.md`，明确了 BenCao Evidence 作为一个无状态检索和证据工作流辅助工具，划定了明确的安全不做事项，去除了大模型润色及会话机制的历史描述。
-
-### Phase 14: 机构知识库 MVP
-- [ ] **Task 14.1: 文档元数据升级**
+  - AC：默认服务名和任务清单体现 BenCao Evidence；医疗产品文档不再把 NanoMate/AgentMate 
+- [x] **Task 14.1: 文档元数据升级**
   - 动作：为文档补充来源部门、版本号、生效日期、文档类别、启停用状态、上传人和文件 hash。
+  - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回。
+  - **技术决策**: 扩展了 SQLite 表 `document_metadata` 的 schema 以支持 `source_department`, `version`, `effective_date`, `category`, `is_enabled` 和 `uploader`。在 `_execute_doc_query` 步骤中获取所有 `is_enabled=0` 的文件路径，并自动从检索 recall 候选中过滤掉。
+- [x] **Task 14.2: 证据检索 API**
+  - 动作：新增 `POST /api/v1/evidence/search`，面向工作台返回 evidence cards，而不是默认给出诊疗式结论。
+  - AC：响应包含 `query`、`status`、`risk_level`、`evidence_cards`、`answer_policy`、`disclaimer`、`audit_event_id`。
+  - **技术决策**: 复用现有 NLU + QueryPlanner + GraphRetriever + DocChunk fallback，先将结果标准化为卡片。
+- [x] **Task 14.3: 无证据拒答策略**
+  - 动作：当检索不到证据时，接口返回 `status=refused_no_evidence` 和边界提示。
+  - AC：无证据时 `evidence_cards=[]`，不生成医学结论。
+  - **技术决策**: 证据搜索接口以证据数量作为回答闸门；chat 继续保留模板模式用于兼容。
+- [x] **Task 14.4: 基础审计日志**
+  - 动作：记录 evidence/search 与 chat 的查询、风险等级、证据数量、高风险触发、拒答状态和证据标识。
+  - AC：`GET /api/v1/audit/events` 可查看最近审计事件。
+  - **技术决策**: 在同一持久化目录下使用轻量 SQLite 审计库 `audit_events.db`；若当前运行环境不可写，则降级到系统临时目录，避免影响检索服务启动。
+- [x] **Task 14.5: 管理后台 API 补强**
+  - 动作：支持文档删除、禁用、版本管理、重建索引、导入报告。
+  - AC：管理员能看到文档处理状态、失败原因和最新版本。
+  - **技术决策**: 在 `docs_management.py` 中实现了 `PUT /api/v1/docs/{doc_id}` 用来动态修改 `is_enabled` 状态和元数据（如版本、部门、上传人），结合已有的 `DELETE` 和 `reindex` 接口完成了全套管理接口。在前端 HTML 中增加了元数据编辑表单、启停用滑动开关、重构和删除按钮，完成全套交互闭环。 hash。
   - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回。
 - [x] **Task 14.2: 证据检索 API**
   - 动作：新增 `POST /api/v1/evidence/search`，面向工作台返回 evidence cards，而不是默认给出诊疗式结论。
