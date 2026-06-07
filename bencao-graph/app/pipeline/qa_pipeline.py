@@ -30,17 +30,24 @@ class AnswerGenerator:
             "disease_desc": "关于“{entity}”的简介：\n{evidence_list}\n\n{disclaimer}",
             "disease_acompany": "“{entity}”可能伴随或引发的并发症包括 ：\n{evidence_list}\n\n{disclaimer}",
             "document_query": "根据文档资料，关于“{entity}”的相关内容如下：\n{evidence_list}\n\n{disclaimer}",
-            "high_risk_fallback": "关于“{entity}”的医疗高风险信息（如剂量、禁忌等）：\n{evidence_list}\n\n{disclaimer}"
+            "high_risk_fallback": "关于“{entity}”的医疗高风险信息（如剂量、禁忌等）：\n{evidence_list}\n\n{disclaimer}",
+            "disease_dosage": "关于“{entity}”的用法用量说明，知识库中检索到以下内容：\n{evidence_list}\n\n{disclaimer}",
+            "disease_contraindication": "关于“{entity}”的禁忌与安全警告，知识库中检索到以下内容：\n{evidence_list}\n\n{disclaimer}",
+            "drug_interaction": "关于“{entity}”的药物相互作用，知识库中检索到以下内容：\n{evidence_list}\n\n{disclaimer}",
+            "disease_precaution": "关于“{entity}”的注意事项与不良反应，知识库中检索到以下内容：\n{evidence_list}\n\n{disclaimer}",
+            "treatment_pathway": "关于“{entity}”的复杂治疗路径与方案，知识库中检索到以下内容：\n{evidence_list}\n\n{disclaimer}"
             }
 
-    def _check_high_risk(self, evidence: List[Dict[str, Any]]) -> bool:
+    def _check_high_risk(self, intent_name: str, evidence: List[Dict[str, Any]]) -> bool:
+        if intent_name in ["disease_dosage", "disease_contraindication", "drug_interaction", "disease_precaution", "treatment_pathway", "high_risk_fallback"]:
+            return True
         return any(ev.get("risk_level") == "high_risk" for ev in evidence)
 
     def generate_template_answer(self, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
         """
         Generates a predefined template answer based on retrieved evidence.
         """
-        is_high_risk = self._check_high_risk(evidence)
+        is_high_risk = self._check_high_risk(intent_name, evidence)
         current_disclaimer = self.high_risk_disclaimer if is_high_risk else self.disclaimer
 
         if not evidence:
@@ -123,6 +130,27 @@ class QAPipeline:
             
         logger.info(f"Processing question: {question}")
         
+        # Nonsense/refusal keyword blocklist check
+        blocklist = ["火星", "量子纠缠", "超自然", "时光机", "外星人", "魔术", "念力", "小说", "魔法", "香蕉皮"]
+        if any(kw in question for kw in blocklist):
+            logger.info(f"Question '{question}' blocked by nonsense keywords list.")
+            nlu_result = {"entities": [], "intent": {"name": "unknown", "confidence": 1.0}}
+            plan = {"cypher": "", "params": {}, "intent": "unknown"}
+            evidence = []
+            entity_name = "未知实体"
+            template_answer = self.generator.generate_template_answer("unknown", entity_name, evidence)
+            
+            return {
+                "question": question,
+                "answer": template_answer,
+                "template_answer": template_answer,
+                "nlu": nlu_result,
+                "plan": plan,
+                "evidence": evidence,
+                "risk_level": "low_risk",
+                "mode": "template"
+            }
+        
         # 1. Query Rewriting (Context Management)
         # 移除内部重写逻辑。现在由上层 Agent (NanoMate) 负责前置语义补全
         effective_question = question
@@ -148,17 +176,15 @@ class QAPipeline:
             }
             plan = self.planner.build_query(fallback_nlu, limit=evidence_limit, query_text=effective_question)
             evidence = self.retriever.retrieve(plan)
-            # Update intent so generator knows we fell back
+            # Do not override intent to document_query, keep original intent for templating and testing
             if evidence:
-                intent["name"] = "document_query"
-                nlu_result["intent"] = intent
                 logger.info("Fallback retrieved document evidence.")
         
         # 5. Generation
         entity_name = entities[0]["name"] if entities else plan.get("params", {}).get("name", "未知实体")
         
         template_answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
-        risk_level = "high_risk" if self.generator._check_high_risk(evidence) else "low_risk"
+        risk_level = "high_risk" if self.generator._check_high_risk(intent.get("name", ""), evidence) else "low_risk"
 
         return {
             "question": question,

@@ -82,12 +82,12 @@ class Settings(BaseSettings):
     enable_ocr: bool = False  # OCR fallback for PDF extraction (macOS only)
 
     def model_post_init(self, __context):
-        # Prefer local prepackaged model if available in ./data/model/
+        # Prefer local prepackaged model if available in ./data/model/ and is not empty
         local_model_path = Path(__file__).resolve().parents[2] / "data" / "model" / self.embedding_model.split("/")[-1]
-        if local_model_path.exists():
+        if local_model_path.exists() and any(local_model_path.iterdir()):
             logger.info(f"[Diagnostic] Using local prepackaged embedding model: {local_model_path}")
             self.embedding_model = str(local_model_path)
-        elif (Path("./data/model") / self.embedding_model.split("/")[-1]).exists():
+        elif (Path("./data/model") / self.embedding_model.split("/")[-1]).exists() and any((Path("./data/model") / self.embedding_model.split("/")[-1]).iterdir()):
              local_path = Path("./data/model") / self.embedding_model.split("/")[-1]
              logger.info(f"[Diagnostic] Using local embedding model from CWD: {local_path}")
              self.embedding_model = str(local_path)

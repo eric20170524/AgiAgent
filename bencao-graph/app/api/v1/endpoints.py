@@ -7,9 +7,11 @@ from loguru import logger
 from app.db.audit import audit_log_manager
 from app.pipeline.qa_pipeline import pipeline
 from app.api.v1 import docs_management
+from app.api.v1 import drafts
 
 router = APIRouter()
 router.include_router(docs_management.router, prefix="/docs", tags=["Knowledge Base"])
+router.include_router(drafts.router, prefix="/drafts", tags=["Draft Workflow"])
 
 class ChatRequest(BaseModel):
     question: str = Field(..., description="The user's medical question.")
