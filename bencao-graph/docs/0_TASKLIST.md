@@ -10,9 +10,10 @@
   - 动作：明确 BenCao-Graph 作为知识引擎基础，产品名演进为 BenCao Evidence，不再依附 NanoMate/AgentMate 的数字人、IM、通用 Agent 执行叙事。
   - AC：默认服务名和任务清单体现 BenCao Evidence；医疗产品文档不再把 NanoMate/AgentMate 作为默认组成部分。
   - **技术决策**: 保留现有 Kùzu、DocChunk、FastAPI、风险标注和文档导入能力，优先演进证据工作台 API。
-- [ ] **Task 13.2: PRD 与架构文档同步**
+- [x] **Task 13.2: PRD 与架构文档同步**
   - 动作：更新 `1_PRD.md`、`2_ARCHITECTURE.md`、`README.md`，删除“科普问答优先”和“LLM 润色优先”的历史表述。
   - AC：文档明确声明不做诊断、处方、患者自助问诊、电子病历读写和端侧系统命令执行。
+  - **技术决策**: 更新了 `1_PRD.md`, `2_ARCHITECTURE.md` 和 `README.md`，明确了 BenCao Evidence 作为一个无状态检索和证据工作流辅助工具，划定了明确的安全不做事项，去除了大模型润色及会话机制的历史描述。
 
 ### Phase 14: 机构知识库 MVP
 - [ ] **Task 14.1: 文档元数据升级**

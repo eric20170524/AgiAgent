@@ -42,6 +42,12 @@ class DocsMetadataManager:
                 "progress": "ALTER TABLE document_metadata ADD COLUMN progress INTEGER DEFAULT 0",
                 "stage": "ALTER TABLE document_metadata ADD COLUMN stage TEXT DEFAULT ''",
                 "error_message": "ALTER TABLE document_metadata ADD COLUMN error_message TEXT DEFAULT ''",
+                "source_department": "ALTER TABLE document_metadata ADD COLUMN source_department TEXT DEFAULT ''",
+                "version": "ALTER TABLE document_metadata ADD COLUMN version TEXT DEFAULT ''",
+                "effective_date": "ALTER TABLE document_metadata ADD COLUMN effective_date TEXT DEFAULT ''",
+                "category": "ALTER TABLE document_metadata ADD COLUMN category TEXT DEFAULT ''",
+                "is_enabled": "ALTER TABLE document_metadata ADD COLUMN is_enabled INTEGER DEFAULT 1",
+                "uploader": "ALTER TABLE document_metadata ADD COLUMN uploader TEXT DEFAULT ''",
             }
             for column, ddl in migrations.items():
                 if column not in existing_columns:
@@ -59,7 +65,9 @@ class DocsMetadataManager:
         cursor.execute(
             """
             SELECT id, file_path, file_hash, status, chunk_count,
-                   progress, stage, error_message, last_updated
+                   progress, stage, error_message, last_updated,
+                   source_department, version, effective_date, category,
+                   is_enabled, uploader
             FROM document_metadata
             WHERE file_path=?
             """,
@@ -75,6 +83,12 @@ class DocsMetadataManager:
         progress: int = 0,
         stage: str = "",
         error_message: str = "",
+        source_department: str = "",
+        version: str = "",
+        effective_date: str = "",
+        category: str = "",
+        is_enabled: int = 1,
+        uploader: str = "",
     ) -> Dict:
         try:
             file_hash = self._calculate_hash(file_path)
@@ -87,9 +101,10 @@ class DocsMetadataManager:
             cursor = conn.cursor()
             cursor.execute('''
                 INSERT INTO document_metadata (
-                    file_path, file_hash, status, chunk_count, progress, stage, error_message, last_updated
+                    file_path, file_hash, status, chunk_count, progress, stage, error_message, last_updated,
+                    source_department, version, effective_date, category, is_enabled, uploader
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(file_path) DO UPDATE SET
                     file_hash=excluded.file_hash,
                     status=excluded.status,
@@ -98,7 +113,8 @@ class DocsMetadataManager:
                     stage=excluded.stage,
                     error_message=excluded.error_message,
                     last_updated=excluded.last_updated
-            ''', (file_path, file_hash, status, chunk_count, progress, stage, error_message, now))
+            ''', (file_path, file_hash, status, chunk_count, progress, stage, error_message, now,
+                  source_department, version, effective_date, category, is_enabled, uploader))
             conn.commit()
             
             row = self._select_document(cursor, file_path)
@@ -142,6 +158,54 @@ class DocsMetadataManager:
                 return self._row_to_dict(row)
             return None
 
+    def update_document_metadata(
+        self,
+        file_path: str,
+        source_department: str = None,
+        version: str = None,
+        effective_date: str = None,
+        category: str = None,
+        is_enabled: int = None,
+        uploader: str = None
+    ) -> Optional[Dict]:
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            updates = []
+            values = []
+            if source_department is not None:
+                updates.append("source_department=?")
+                values.append(source_department)
+            if version is not None:
+                updates.append("version=?")
+                values.append(version)
+            if effective_date is not None:
+                updates.append("effective_date=?")
+                values.append(effective_date)
+            if category is not None:
+                updates.append("category=?")
+                values.append(category)
+            if is_enabled is not None:
+                updates.append("is_enabled=?")
+                values.append(is_enabled)
+            if uploader is not None:
+                updates.append("uploader=?")
+                values.append(uploader)
+            
+            if updates:
+                updates.append("last_updated=?")
+                values.append(datetime.now().isoformat())
+                values.append(file_path)
+                cursor.execute(
+                    f"UPDATE document_metadata SET {', '.join(updates)} WHERE file_path=?",
+                    values,
+                )
+                conn.commit()
+            
+            row = self._select_document(cursor, file_path)
+            if row:
+                return self._row_to_dict(row)
+            return None
+
     def get_document(self, file_path: str) -> Optional[Dict]:
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
@@ -156,7 +220,9 @@ class DocsMetadataManager:
             cursor.execute(
                 """
                 SELECT id, file_path, file_hash, status, chunk_count,
-                       progress, stage, error_message, last_updated
+                       progress, stage, error_message, last_updated,
+                       source_department, version, effective_date, category,
+                       is_enabled, uploader
                 FROM document_metadata
                 ORDER BY last_updated DESC
                 """
@@ -171,16 +237,24 @@ class DocsMetadataManager:
             conn.commit()
 
     def _row_to_dict(self, row) -> Dict:
+        if not row:
+            return {}
         return {
             "id": row[0],
             "file_path": row[1],
             "file_hash": row[2],
             "status": row[3],
             "chunk_count": row[4],
-            "progress": row[5] if len(row) > 5 else 0,
-            "stage": row[6] if len(row) > 6 else "",
-            "error_message": row[7] if len(row) > 7 else "",
-            "last_updated": row[8] if len(row) > 8 else "",
+            "progress": row[5],
+            "stage": row[6],
+            "error_message": row[7],
+            "last_updated": row[8],
+            "source_department": row[9] if len(row) > 9 else "",
+            "version": row[10] if len(row) > 10 else "",
+            "effective_date": row[11] if len(row) > 11 else "",
+            "category": row[12] if len(row) > 12 else "",
+            "is_enabled": row[13] if len(row) > 13 else 1,
+            "uploader": row[14] if len(row) > 14 else "",
         }
 
 docs_metadata_manager = DocsMetadataManager()

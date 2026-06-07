@@ -175,6 +175,16 @@ class GraphRetriever:
 
         candidates: List[Dict[str, Any]] = []
 
+        from app.docs_manager.metadata import docs_metadata_manager
+        try:
+            disabled_files = {
+                d["file_path"] for d in docs_metadata_manager.get_all_documents()
+                if not d.get("is_enabled", 1)
+            }
+        except Exception as e:
+            logger.warning(f"Failed to fetch disabled documents: {e}")
+            disabled_files = set()
+
         def collect(cypher: str, cypher_params: Dict[str, Any], source: str):
             try:
                 res = self.conn.execute(cypher, parameters=cypher_params)
@@ -190,6 +200,8 @@ class GraphRetriever:
                         ev["content"] = ev.pop("c.content")
                     if "e.name" in ev:
                         ev["entity"] = ev.pop("e.name")
+                    if ev.get("source_file") in disabled_files:
+                        continue
                     if not ocr_processor.is_readable(ev.get("content", ""), min_score=0.02):
                         continue
                     ev = self._annotate_evidence(ev, query_plan, source)

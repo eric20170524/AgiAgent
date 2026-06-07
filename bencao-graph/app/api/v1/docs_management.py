@@ -11,6 +11,11 @@ router = APIRouter()
 
 class DocumentImportRequest(BaseModel):
     file_paths: List[str] = Field(..., description="List of absolute paths to local files to be imported.")
+    source_department: str = ""
+    version: str = ""
+    effective_date: str = ""
+    category: str = ""
+    uploader: str = ""
 
 class DocumentResponse(BaseModel):
     id: int
@@ -23,6 +28,12 @@ class DocumentResponse(BaseModel):
     error_message: str = ""
     last_updated: str
     file_name: str
+    source_department: str = ""
+    version: str = ""
+    effective_date: str = ""
+    category: str = ""
+    is_enabled: int = 1
+    uploader: str = ""
 
 def get_file_name(path: str) -> str:
     return os.path.basename(path)
@@ -84,7 +95,18 @@ async def import_documents(request: DocumentImportRequest, background_tasks: Bac
              continue
         
         abs_path = os.path.abspath(file_path)
-        doc = docs_metadata_manager.add_or_update_document(abs_path, "Pending", progress=0, stage="排队中", error_message="")
+        doc = docs_metadata_manager.add_or_update_document(
+            abs_path,
+            status="Pending",
+            progress=0,
+            stage="排队中",
+            error_message="",
+            source_department=request.source_department,
+            version=request.version,
+            effective_date=request.effective_date,
+            category=request.category,
+            uploader=request.uploader
+        )
         doc['file_name'] = get_file_name(file_path)
         results.append(DocumentResponse(**doc))
         
@@ -156,3 +178,37 @@ async def delete_document(doc_id: int):
     except Exception as e:
         logger.error(f"Failed to delete document {file_path}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to delete document: {e}")
+
+class DocumentUpdateRequest(BaseModel):
+    source_department: str = None
+    version: str = None
+    effective_date: str = None
+    category: str = None
+    is_enabled: int = None
+    uploader: str = None
+
+@router.put("/{doc_id}", response_model=DocumentResponse)
+async def update_document(doc_id: int, request: DocumentUpdateRequest):
+    """
+    Update document metadata details or enabling/disabling status.
+    """
+    docs = docs_metadata_manager.get_all_documents()
+    target = next((d for d in docs if d["id"] == doc_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    
+    updated = docs_metadata_manager.update_document_metadata(
+        target["file_path"],
+        source_department=request.source_department,
+        version=request.version,
+        effective_date=request.effective_date,
+        category=request.category,
+        is_enabled=request.is_enabled,
+        uploader=request.uploader
+    )
+    if not updated:
+        raise HTTPException(status_code=500, detail="Failed to update document metadata.")
+    
+    updated["file_name"] = get_file_name(updated["file_path"])
+    updated["source_exists"] = os.path.exists(updated["file_path"])
+    return DocumentResponse(**updated)
