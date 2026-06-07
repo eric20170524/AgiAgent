@@ -43,6 +43,18 @@ class AnswerGenerator:
             return True
         return any(ev.get("risk_level") == "high_risk" for ev in evidence)
 
+    def resolve_risk_level(self, intent_name: str, evidence: List[Dict[str, Any]]) -> str:
+        if self._check_high_risk(intent_name, evidence):
+            return "high_risk"
+        ranks = {"public_basic": 0, "low_risk": 0, "clinical_context": 1, "high_risk": 2}
+        if not evidence:
+            return "public_basic"
+        risk_level = max(
+            (ev.get("risk_level", "public_basic") for ev in evidence),
+            key=lambda level: ranks.get(level, 0),
+        )
+        return "public_basic" if risk_level == "low_risk" else risk_level
+
     def generate_template_answer(self, intent_name: str, entity_name: str, evidence: List[Dict[str, Any]]) -> str:
         """
         Generates a predefined template answer based on retrieved evidence.
@@ -124,7 +136,13 @@ class QAPipeline:
         self._is_initialized = True
         logger.info("QAPipeline initialization complete.")
 
-    async def run(self, question: str, mode: str = "auto", top_k: int = None) -> Dict[str, Any]:
+    async def run(
+        self,
+        question: str,
+        mode: str = "auto",
+        top_k: int = None,
+        include_expired_documents: bool = False,
+    ) -> Dict[str, Any]:
         if not self._is_initialized:
             self.initialize()
             
@@ -147,7 +165,7 @@ class QAPipeline:
                 "nlu": nlu_result,
                 "plan": plan,
                 "evidence": evidence,
-                "risk_level": "low_risk",
+                "risk_level": "public_basic",
                 "mode": "template"
             }
         
@@ -165,6 +183,7 @@ class QAPipeline:
         # 3. Planning & Retrieval
         evidence_limit = top_k or settings.max_evidence_items
         plan = self.planner.build_query(nlu_result, limit=evidence_limit, query_text=effective_question)
+        plan.setdefault("params", {})["include_expired_documents"] = include_expired_documents
         evidence = self.retriever.retrieve(plan)
         
         # 4. Fallback to document_query if no graph evidence found
@@ -175,6 +194,7 @@ class QAPipeline:
                 "intent": {"name": "document_query"}
             }
             plan = self.planner.build_query(fallback_nlu, limit=evidence_limit, query_text=effective_question)
+            plan.setdefault("params", {})["include_expired_documents"] = include_expired_documents
             evidence = self.retriever.retrieve(plan)
             # Do not override intent to document_query, keep original intent for templating and testing
             if evidence:
@@ -184,7 +204,7 @@ class QAPipeline:
         entity_name = entities[0]["name"] if entities else plan.get("params", {}).get("name", "未知实体")
         
         template_answer = self.generator.generate_template_answer(intent.get("name", ""), entity_name, evidence)
-        risk_level = "high_risk" if self.generator._check_high_risk(intent.get("name", ""), evidence) else "low_risk"
+        risk_level = self.generator.resolve_risk_level(intent.get("name", ""), evidence)
 
         return {
             "question": question,

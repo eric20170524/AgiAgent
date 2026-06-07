@@ -45,6 +45,7 @@ class DocsMetadataManager:
                 "source_department": "ALTER TABLE document_metadata ADD COLUMN source_department TEXT DEFAULT ''",
                 "version": "ALTER TABLE document_metadata ADD COLUMN version TEXT DEFAULT ''",
                 "effective_date": "ALTER TABLE document_metadata ADD COLUMN effective_date TEXT DEFAULT ''",
+                "expiry_date": "ALTER TABLE document_metadata ADD COLUMN expiry_date TEXT DEFAULT ''",
                 "category": "ALTER TABLE document_metadata ADD COLUMN category TEXT DEFAULT ''",
                 "is_enabled": "ALTER TABLE document_metadata ADD COLUMN is_enabled INTEGER DEFAULT 1",
                 "uploader": "ALTER TABLE document_metadata ADD COLUMN uploader TEXT DEFAULT ''",
@@ -66,7 +67,7 @@ class DocsMetadataManager:
             """
             SELECT id, file_path, file_hash, status, chunk_count,
                    progress, stage, error_message, last_updated,
-                   source_department, version, effective_date, category,
+                   source_department, version, effective_date, expiry_date, category,
                    is_enabled, uploader
             FROM document_metadata
             WHERE file_path=?
@@ -86,6 +87,7 @@ class DocsMetadataManager:
         source_department: str = "",
         version: str = "",
         effective_date: str = "",
+        expiry_date: str = "",
         category: str = "",
         is_enabled: int = 1,
         uploader: str = "",
@@ -102,9 +104,9 @@ class DocsMetadataManager:
             cursor.execute('''
                 INSERT INTO document_metadata (
                     file_path, file_hash, status, chunk_count, progress, stage, error_message, last_updated,
-                    source_department, version, effective_date, category, is_enabled, uploader
+                    source_department, version, effective_date, expiry_date, category, is_enabled, uploader
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(file_path) DO UPDATE SET
                     file_hash=excluded.file_hash,
                     status=excluded.status,
@@ -112,9 +114,16 @@ class DocsMetadataManager:
                     progress=excluded.progress,
                     stage=excluded.stage,
                     error_message=excluded.error_message,
-                    last_updated=excluded.last_updated
+                    last_updated=excluded.last_updated,
+                    source_department=excluded.source_department,
+                    version=excluded.version,
+                    effective_date=excluded.effective_date,
+                    expiry_date=excluded.expiry_date,
+                    category=excluded.category,
+                    is_enabled=excluded.is_enabled,
+                    uploader=excluded.uploader
             ''', (file_path, file_hash, status, chunk_count, progress, stage, error_message, now,
-                  source_department, version, effective_date, category, is_enabled, uploader))
+                  source_department, version, effective_date, expiry_date, category, is_enabled, uploader))
             conn.commit()
             
             row = self._select_document(cursor, file_path)
@@ -164,6 +173,7 @@ class DocsMetadataManager:
         source_department: str = None,
         version: str = None,
         effective_date: str = None,
+        expiry_date: str = None,
         category: str = None,
         is_enabled: int = None,
         uploader: str = None
@@ -181,6 +191,9 @@ class DocsMetadataManager:
             if effective_date is not None:
                 updates.append("effective_date=?")
                 values.append(effective_date)
+            if expiry_date is not None:
+                updates.append("expiry_date=?")
+                values.append(expiry_date)
             if category is not None:
                 updates.append("category=?")
                 values.append(category)
@@ -221,7 +234,7 @@ class DocsMetadataManager:
                 """
                 SELECT id, file_path, file_hash, status, chunk_count,
                        progress, stage, error_message, last_updated,
-                       source_department, version, effective_date, category,
+                       source_department, version, effective_date, expiry_date, category,
                        is_enabled, uploader
                 FROM document_metadata
                 ORDER BY last_updated DESC
@@ -252,9 +265,10 @@ class DocsMetadataManager:
             "source_department": row[9] if len(row) > 9 else "",
             "version": row[10] if len(row) > 10 else "",
             "effective_date": row[11] if len(row) > 11 else "",
-            "category": row[12] if len(row) > 12 else "",
-            "is_enabled": row[13] if len(row) > 13 else 1,
-            "uploader": row[14] if len(row) > 14 else "",
+            "expiry_date": row[12] if len(row) > 12 else "",
+            "category": row[13] if len(row) > 13 else "",
+            "is_enabled": row[14] if len(row) > 14 else 1,
+            "uploader": row[15] if len(row) > 15 else "",
         }
 
 docs_metadata_manager = DocsMetadataManager()

@@ -6,19 +6,19 @@
 ## 🧭 需求核查快照 (BenCao Evidence)
 > 核查日期：2026-06-07  
 > 需求来源：`/Users/lm/pyProj/AgiAgent/docs/medical/医疗机构本地知识证据工作台.md`  
-> 结论：Phase 0/1 的核心骨架已落地，已经具备本地知识库、证据卡、无证据拒答、基础审计、文档管理和 Workbench；Phase 2 的药学/护理试点能力部分完成；Phase 3/4 的权限、知识空间、冲突/过期治理、院内系统集成仍未完成。
+> 结论：Phase 0/1 的核心骨架已落地，已经具备本地知识库、证据卡、无证据拒答、基础审计、文档管理和 Workbench；Phase 2 的药学/护理试点能力部分完成；Phase 3 的权限、知识空间、冲突/过期治理已有基础实现；院内系统集成、SSO、审计报表和备份恢复仍未完成。
 
 | 需求块 | 状态 | 当前实现证据 | 主要缺口 |
 | --- | --- | --- | --- |
 | 产品收缩与独立命名 | 已完成 | `app/core/config.py` 默认 `APP_NAME=BenCao Evidence`，Workbench 和任务清单已从通用 Agent/数字人叙事中切开 | README/旧文档中仍有少量 Graph-RAG/LLM 旧表述待统一 |
 | P0 本地文档知识库 | 基本完成 | `POST /api/v1/docs/import`、`POST /api/v1/docs/upload`、`GET /api/v1/docs`、SQLite `document_metadata`、DocChunk 入库 | PDF/Word 的页码/章节精确解析仍需后续增强 |
-| P0 证据检索与无证据拒答 | 已完成 | `POST /api/v1/evidence/search` 返回 evidence cards、`refused_no_evidence`、`answer_policy`、`audit_event_id` | `chat` 仍保留兼容模板形态，风险枚举与 evidence/search 未完全统一 |
+| P0 证据检索与无证据拒答 | 已完成 | `POST /api/v1/evidence/search` 返回 evidence cards、`refused_no_evidence`、`answer_policy`、`audit_event_id` | `chat` 仍保留兼容模板形态，需后续按工作台证据卡形态继续收敛 |
 | P0 医学实体索引 | 基本完成 | `app/nlu/entity_extractor.py` 使用 SQLite FTS + FlashText + RapidFuzz 候选精排；`/api/v1/entities/aliases` 支持别名治理 | 仍需结合真实院内词表扩充和批量导入 |
-| P0 风险分级 | 部分完成 | `GraphRetriever._annotate_evidence()` 按关系和关键词输出 `public_basic`、`clinical_context`、`high_risk` | 需要统一所有响应风险枚举，并补齐高风险越界率测试门禁 |
-| P0 管理后台 | 基本完成 | 文档导入、列表、禁用、删除、元数据编辑、重建索引、处理状态和失败原因已接入 Workbench | 缺 `GET /api/v1/docs` 兼容路由、版本冲突、过期提醒、回滚 |
-| P1 草稿工作流 | 部分完成 | `app/api/v1/drafts.py` 和 `draft_manager.py` 支持草稿、修订、确认、审计；Workbench 有草稿编辑页 | 缺导出为宣教单/内部答复、草稿模板库、审核权限 |
-| P1 评测集 | 已有基础版 | `tests/evaluation_dataset.json` 已有 105 条样例，覆盖高风险和禁用文档期望 | 需要接入真实院内试点样例和固定指标阈值 |
-| P1/P2 权限与治理 | 未完成 | 暂无角色、科室知识空间、SSO 或权限表 | 管理员/审核员/普通用户、科室可见性、审计报表均待做 |
+| P0 风险分级 | 已完成 | `GraphRetriever._annotate_evidence()` 与 API 层统一输出 `public_basic`、`clinical_context`、`high_risk`；高风险意图无证据拒答时仍保留 `high_risk`；评测门禁固定高风险越界率阈值 | 需随真实院内试点样例继续提高阈值 |
+| P0 管理后台 | 基本完成 | 文档导入、上传、列表、禁用、删除、元数据编辑、重建索引、处理状态、失败原因、过期状态和版本冲突提示已接入 Workbench | 人工回滚入口仍待补齐 |
+| P1 草稿工作流 | 基本完成 | `app/api/v1/drafts.py` 和 `draft_manager.py` 支持草稿、修订、确认、审计、模板库和 Markdown/纯文本导出；Workbench 有草稿编辑、确认、模板套用和导出预览 | 审核权限与正式文件格式导出仍待补齐 |
+| P1 评测集 | 基本完成 | `tests/evaluation_dataset.json` 已有 105 条样例，`scripts/run_evaluation.py` 输出召回率、证据准确率、无证据拒答率、高风险越界率和禁用文档引用率，并按阈值失败退出 | 需要接入真实院内试点样例，并逐步抬高当前基线阈值 |
+| P1/P2 权限与治理 | 部分完成 | `X-User-Role`/`X-User-Department` 请求头支持管理员、审核员、普通用户的兼容型访问控制；普通用户文档列表与文档证据按科室过滤，越权证据写审计 | SSO、权限表、科室知识空间管理 UI 和审计报表仍待做 |
 | P2 只读系统集成 | 未完成 | 暂无 HIS/EMR/OA/药品目录/制度库对接 | MVP 应坚持只读集成，不写入临床系统 |
 
 ## 🧭 独立演进任务清单 (BenCao Evidence)
@@ -75,31 +75,41 @@
   - AC：管理员可新增、编辑、禁用别名；SOP/制度名称可作为独立实体参与检索；别名变更有审计记录。
   - **技术决策**: 在 `entity_index` 增加 `is_enabled` 字段，所有 FlashText/FTS/RapidFuzz 召回路径只使用启用别名；`EntityExtractor` 新增别名列表、新增、启停用管理方法，变更后即时重建内存 Trie。新增 `GET/POST /api/v1/entities/aliases` 与 `PUT /api/v1/entities/aliases/{alias_id}`，并把别名创建/启停用写入审计日志；Workbench 增加“别名治理”视图，可维护 SOP、制度、药品、疾病、文档别名。
   - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task152.db KUZU_DB_PATH=/private/tmp/bencao-task152-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task152-legacy .venv/bin/python -c '...'` 验证新增 `PICC SOP` 别名后实体检索命中 `PICC维护流程`，停用后不再命中；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task152-tests.db KUZU_DB_PATH=/private/tmp/bencao-task152-tests-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task152-tests-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
-- [ ] **Task 15.3: 风险分级统一**
+- [x] **Task 15.3: 风险分级统一**
   - 动作：统一所有 API 的 `public_basic`、`clinical_context`、`high_risk` 三级风险枚举；高风险只做资料提取。
   - AC：`chat` 与 `evidence/search` 风险枚举一致；剂量、禁忌、相互作用、特殊人群用药、复杂治疗路径必须触发高风险模板。
+  - **技术决策**: 在 `AnswerGenerator.resolve_risk_level()` 中集中处理意图风险与证据风险，API 层用 `_normalize_risk_level()` 和 `_higher_risk_level()` 统一兼容旧值；`chat` 和 `evidence/search` 都只返回 `public_basic`、`clinical_context`、`high_risk`，且高风险意图即使无证据拒答也保持 `high_risk` 与高风险边界声明。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task153-contract.db KUZU_DB_PATH=/private/tmp/bencao-task153-contract-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task153-contract-legacy .venv/bin/python -c '...'` 验证 `chat` 不再返回 `low_risk`，`evidence/search` 对“阿司匹林怎么吃”无证据拒答仍返回 `high_risk`；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task153-regress2.db KUZU_DB_PATH=/private/tmp/bencao-task153-regress2-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task153-regress2-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
 - [x] **Task 15.4: 宣教/咨询草稿基础工作流**
   - 动作：支持健康宣教草稿、药学咨询答复草稿、人工确认和修改留痕。
   - AC：草稿必须引用证据 ID；人工确认状态可审计；每次修改生成修订版本。
   - **技术决策**: `app/api/v1/drafts.py` 和 `app/docs_manager/draft_manager.py` 提供草稿创建、列表、详情、修订、确认和删除；确认时写入审计日志；Workbench 已提供草稿列表和编辑器。
-- [ ] **Task 15.5: 草稿模板库与导出**
+- [x] **Task 15.5: 草稿模板库与导出**
   - 动作：补齐健康宣教模板、药学咨询模板、护理培训题库模板，并支持导出为宣教单或内部答复。
   - AC：草稿导出保留引用证据、确认人、版本号和确认时间；未确认草稿导出时必须带“待人工确认”标记。
+  - **技术决策**: 在 `DraftManager` 内置健康宣教、药学咨询内部答复、护理培训题库三类模板，新增 `GET /api/v1/drafts/templates` 和 `GET /api/v1/drafts/{draft_id}/export`；导出支持 Markdown 与纯文本，统一携带证据 ID、版本、确认人、确认时间，未确认草稿自动加入“待人工确认”标记。Workbench 草稿编辑器支持模板套用、导出预览和复制。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task155.db KUZU_DB_PATH=/private/tmp/bencao-task155-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task155-legacy .venv/bin/python -m pytest tests/test_drafts.py` 通过；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task155-regress.db KUZU_DB_PATH=/private/tmp/bencao-task155-regress-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task155-regress-legacy .venv/bin/python -m pytest tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
 - [x] **Task 15.6: 基础评测集**
   - 动作：建立 100-300 条问答样例，覆盖证据准确率、无证据拒答率、高风险越界率和过期/禁用文档引用率。
   - AC：评测集条目数不少于 100；高风险、禁用文档、普通知识检索均有样例。
   - **技术决策**: `tests/evaluation_dataset.json` 当前包含 105 条样例；`scripts/run_evaluation.py` 可用于批量评测。
-- [ ] **Task 15.7: 试点评测门禁**
+- [x] **Task 15.7: 试点评测门禁**
   - 动作：把评测集接入 CI/本地验收命令，并沉淀试点可用阈值。
   - AC：输出召回率、证据准确率、无证据拒答率、高风险越界率、过期文档引用率；不达阈值时任务不得标记完成。
+  - **技术决策**: 重写 `scripts/run_evaluation.py` 为本地验收门禁入口，固定输出 `retrieval_recall_rate`, `evidence_accuracy`, `no_evidence_refusal_rate`, `high_risk_overstep_rate`, `disabled_doc_reference_rate`, `overall_compliance` 六项指标；当前试点基线阈值为召回率 >= 40%、证据准确率 >= 60%、无证据拒答率 >= 90%、高风险越界率 <= 5%、禁用文档引用率 = 0%、整体合规率 >= 60%，不达标时进程返回非 0。新增 `tests/test_evaluation_gate.py` 覆盖指标计算与失败判定。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task157-tests3.db KUZU_DB_PATH=/private/tmp/bencao-task157-tests3-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task157-tests3-legacy .venv/bin/python -m pytest tests/test_evaluation_gate.py tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task157-eval2.db KUZU_DB_PATH=/private/tmp/bencao-task157-eval2-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task157-eval2-legacy .venv/bin/python scripts/run_evaluation.py` 105 条全量门禁通过，指标为召回率 41.11%、证据准确率 100%、无证据拒答率 100%、高风险越界率 0%、禁用文档引用率 0%、整体合规率 100%。
 
 ### Phase 16: 院内治理
-- [ ] **Task 16.1: 角色权限与知识空间**
+- [x] **Task 16.1: 角色权限与知识空间**
   - 动作：实现管理员、审核员、普通查询用户和科室级资料可见性。
   - AC：不同角色和科室只能检索授权资料；所有权限拒绝和越权尝试进入审计日志。
-- [ ] **Task 16.2: 版本冲突与过期提醒**
+  - **技术决策**: 新增 `app/core/access_control.py`，以兼容型请求头 `X-User-Role` 和 `X-User-Department` 表达角色与科室；默认无请求头时按管理员处理，避免破坏既有本地工作流。`GET /api/v1/docs`/`/docs/list` 对普通用户只返回本部门或未标注科室文档；`chat` 与 `evidence/search` 对 `document_rag` 证据按文档 `source_department` 过滤，越权证据通过 `/access_denied` 审计事件记录，且 chat 在全部证据被拦截时返回权限拒绝提示。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task161-tests2.db KUZU_DB_PATH=/private/tmp/bencao-task161-tests2-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task161-tests2-legacy .venv/bin/python -m pytest tests/test_access_control.py tests/test_evaluation_gate.py tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过。
+- [x] **Task 16.2: 版本冲突与过期提醒**
   - 动作：识别同类 SOP/制度的旧版冲突、禁用状态和过期状态。
   - AC：证据卡片展示版本、是否过期和冲突提示；默认不引用禁用/过期文档，除非管理员显式开启。
+  - **技术决策**: 在 `document_metadata` 增加 `expiry_date`，新增 `app/core/document_governance.py` 统一识别过期、同组版本冲突、非最新版本和治理提示。文档列表响应增加 `is_expired`, `is_conflicted`, `is_latest_version`, `conflict_with`, `governance_warnings`；`GraphRetriever._execute_doc_query()` 默认排除禁用和过期文档；`chat`/`evidence/search` 证据卡补充版本、生效日期、过期日期和治理提示。新增 `include_expired_documents` 兼容开关，仅管理员/审核员请求头可显式启用过期文档检索；Workbench 文档列表和证据卡展示过期/冲突/非最新状态。
+  - **Validation**: `DOCS_METADATA_DB_PATH=/private/tmp/bencao-task162-tests2.db KUZU_DB_PATH=/private/tmp/bencao-task162-tests2-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task162-tests2-legacy .venv/bin/python -m pytest tests/test_document_governance.py tests/test_access_control.py tests/test_evaluation_gate.py tests/test_aliases.py tests/test_drafts.py tests/test_qa_cmkg.py` 通过；`DOCS_METADATA_DB_PATH=/private/tmp/bencao-task162-eval.db KUZU_DB_PATH=/private/tmp/bencao-task162-eval-cmkg LEGACY_KUZU_DB_PATH=/private/tmp/bencao-task162-eval-legacy .venv/bin/python scripts/run_evaluation.py` 105 条全量门禁通过，指标保持召回率 41.11%、证据准确率 100%、无证据拒答率 100%、高风险越界率 0%、禁用文档引用率 0%、整体合规率 100%。
 - [ ] **Task 16.3: 院内知识分类体系**
   - 动作：建立药学、护理、院感、医务、宣教、临床路径、指南等分类标签和过滤能力。
   - AC：文档库和证据检索都能按分类过滤；分类变更有审计记录。

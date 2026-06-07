@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form, Header
 from pydantic import BaseModel, Field
 from typing import List
 import os
@@ -6,6 +6,8 @@ import shutil
 import re
 from loguru import logger
 from app.core.config import settings
+from app.core.access_control import filter_documents
+from app.core.document_governance import annotate_documents, annotate_document
 from app.docs_manager.metadata import docs_metadata_manager
 from app.pipeline.qa_pipeline import pipeline
 from app.pipeline.ingestion import document_ingestion_pipeline
@@ -17,6 +19,7 @@ class DocumentImportRequest(BaseModel):
     source_department: str = ""
     version: str = ""
     effective_date: str = ""
+    expiry_date: str = ""
     category: str = ""
     uploader: str = ""
 
@@ -34,9 +37,16 @@ class DocumentResponse(BaseModel):
     source_department: str = ""
     version: str = ""
     effective_date: str = ""
+    expiry_date: str = ""
     category: str = ""
     is_enabled: int = 1
     uploader: str = ""
+    is_expired: bool = False
+    is_conflicted: bool = False
+    is_latest_version: bool = True
+    latest_document_id: int | None = None
+    conflict_with: List[dict] = Field(default_factory=list)
+    governance_warnings: List[str] = Field(default_factory=list)
 
 def get_file_name(path: str) -> str:
     return os.path.basename(path)
@@ -49,11 +59,18 @@ def _safe_upload_name(filename: str) -> str:
 @router.get("", response_model=List[DocumentResponse])
 @router.get("/", response_model=List[DocumentResponse], include_in_schema=False)
 @router.get("/list", response_model=List[DocumentResponse])
-async def list_documents():
+async def list_documents(
+    x_user_role: str = Header("admin", alias="X-User-Role"),
+    x_user_department: str = Header("", alias="X-User-Department"),
+):
     """
     List all documents and their processing status from SQLite.
     """
-    docs = docs_metadata_manager.get_all_documents()
+    docs = filter_documents(
+        annotate_documents(docs_metadata_manager.get_all_documents()),
+        role=x_user_role,
+        department=x_user_department,
+    )
     res = []
     for d in docs:
         d['file_name'] = get_file_name(d['file_path'])
@@ -114,6 +131,7 @@ async def import_documents(request: DocumentImportRequest, background_tasks: Bac
             source_department=request.source_department,
             version=request.version,
             effective_date=request.effective_date,
+            expiry_date=request.expiry_date,
             category=request.category,
             uploader=request.uploader
         )
@@ -132,6 +150,7 @@ async def upload_documents(
     source_department: str = Form(""),
     version: str = Form(""),
     effective_date: str = Form(""),
+    expiry_date: str = Form(""),
     category: str = Form(""),
     uploader: str = Form(""),
 ):
@@ -166,6 +185,7 @@ async def upload_documents(
             source_department=source_department,
             version=version,
             effective_date=effective_date,
+            expiry_date=expiry_date,
             category=category,
             uploader=uploader,
         )
@@ -243,6 +263,7 @@ class DocumentUpdateRequest(BaseModel):
     source_department: str = None
     version: str = None
     effective_date: str = None
+    expiry_date: str = None
     category: str = None
     is_enabled: int = None
     uploader: str = None
@@ -262,6 +283,7 @@ async def update_document(doc_id: int, request: DocumentUpdateRequest):
         source_department=request.source_department,
         version=request.version,
         effective_date=request.effective_date,
+        expiry_date=request.expiry_date,
         category=request.category,
         is_enabled=request.is_enabled,
         uploader=request.uploader
@@ -269,6 +291,7 @@ async def update_document(doc_id: int, request: DocumentUpdateRequest):
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update document metadata.")
     
+    updated = annotate_document(updated, docs_metadata_manager.get_all_documents())
     updated["file_name"] = get_file_name(updated["file_path"])
     updated["source_exists"] = os.path.exists(updated["file_path"])
     return DocumentResponse(**updated)

@@ -1,11 +1,14 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Header
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 import time
 import re
 from loguru import logger
 
+from app.core.access_control import ADMIN_ROLES, filter_evidence_by_access, normalize_role
+from app.core.document_governance import document_map_by_path
 from app.db.audit import audit_log_manager
+from app.docs_manager.metadata import docs_metadata_manager
 from app.pipeline.qa_pipeline import pipeline
 from app.api.v1 import docs_management
 from app.api.v1 import drafts
@@ -19,6 +22,7 @@ class ChatRequest(BaseModel):
     mode: str = Field("auto", description="Generation mode: template, llm, auto.")
     top_k: int = Field(10, description="Max evidence items to retrieve.")
     return_evidence: bool = Field(True, description="Whether to include raw graph evidence in response.")
+    include_expired_documents: bool = Field(False, description="Admins/reviewers may explicitly include expired documents.")
 
 class ChatResponse(BaseModel):
     answer: str = ""
@@ -26,7 +30,7 @@ class ChatResponse(BaseModel):
     nlu: Dict[str, Any] = Field(default_factory=dict)
     plan: Dict[str, Any] = Field(default_factory=dict)
     evidence: List[Dict[str, Any]] = Field(default_factory=list)
-    risk_level: str = "low_risk"
+    risk_level: str = "public_basic"
     mode: str = "template"
     disclaimer: str = "以上内容仅供健康科普参考，不能替代专业医疗建议。"
 
@@ -34,6 +38,7 @@ class EvidenceSearchRequest(BaseModel):
     query: str = Field(..., description="Evidence search query.")
     top_k: int = Field(10, ge=1, le=50, description="Max evidence cards to return.")
     include_answer_draft: bool = Field(False, description="Whether to include a bounded draft answer.")
+    include_expired_documents: bool = Field(False, description="Admins/reviewers may explicitly include expired documents.")
 
 class EvidenceCard(BaseModel):
     id: str
@@ -50,6 +55,13 @@ class EvidenceCard(BaseModel):
     relation: str = ""
     risk_level: str = "public_basic"
     confidence: float = 1.0
+    version: str = ""
+    effective_date: str = ""
+    expiry_date: str = ""
+    is_expired: bool = False
+    is_conflicted: bool = False
+    is_latest_version: bool = True
+    governance_warnings: List[str] = Field(default_factory=list)
     provenance: Dict[str, Any] = Field(default_factory=dict)
 
 class EvidenceSearchResponse(BaseModel):
@@ -91,11 +103,23 @@ class EntityAliasResponse(BaseModel):
     entity_id: str
     is_enabled: int = 1
 
+def _normalize_risk_level(risk_level: str) -> str:
+    return "public_basic" if risk_level in ["", None, "low_risk"] else risk_level
+
 def _max_risk_level(evidence: List[Dict[str, Any]]) -> str:
     ranks = {"public_basic": 0, "low_risk": 0, "clinical_context": 1, "high_risk": 2}
     if not evidence:
         return "public_basic"
-    return max((ev.get("risk_level", "public_basic") for ev in evidence), key=lambda level: ranks.get(level, 0))
+    risk_level = max(
+        (_normalize_risk_level(ev.get("risk_level", "public_basic")) for ev in evidence),
+        key=lambda level: ranks.get(level, 0),
+    )
+    return _normalize_risk_level(risk_level)
+
+def _higher_risk_level(*levels: str) -> str:
+    ranks = {"public_basic": 0, "clinical_context": 1, "high_risk": 2}
+    normalized = [_normalize_risk_level(level) for level in levels]
+    return max(normalized, key=lambda level: ranks.get(level, 0))
 
 def _source_name(ev: Dict[str, Any]) -> str:
     source_file = ev.get("source_file", "") or ""
@@ -164,8 +188,15 @@ def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
                 section=str(ev.get("section") or ""),
                 entity=str(entity),
                 relation=str(relation),
-                risk_level=ev.get("risk_level", "public_basic"),
+                risk_level=_normalize_risk_level(ev.get("risk_level", "public_basic")),
                 confidence=float(ev.get("confidence", 1.0) or 1.0),
+                version=str(ev.get("document_version") or ev.get("version") or ""),
+                effective_date=str(ev.get("document_effective_date") or ev.get("effective_date") or ""),
+                expiry_date=str(ev.get("document_expiry_date") or ev.get("expiry_date") or ""),
+                is_expired=bool(ev.get("is_expired", False)),
+                is_conflicted=bool(ev.get("is_conflicted", False)),
+                is_latest_version=bool(ev.get("is_latest_version", True)),
+                governance_warnings=list(ev.get("governance_warnings", []) or []),
                 provenance={
                     "import_batch": ev.get("import_batch", ""),
                     "normalized_relation": ev.get("normalized_relation", ""),
@@ -173,28 +204,94 @@ def _to_evidence_cards(evidence: List[Dict[str, Any]]) -> List[EvidenceCard]:
                     "position": position,
                     "page": page,
                     "section": ev.get("section", ""),
+                    "version": ev.get("document_version", ""),
+                    "effective_date": ev.get("document_effective_date", ""),
+                    "expiry_date": ev.get("document_expiry_date", ""),
+                    "is_expired": ev.get("is_expired", False),
+                    "is_conflicted": ev.get("is_conflicted", False),
+                    "is_latest_version": ev.get("is_latest_version", True),
+                    "governance_warnings": ev.get("governance_warnings", []),
                 },
             )
         )
     return cards
 
+def _attach_document_governance(evidence: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    try:
+        documents = document_map_by_path(docs_metadata_manager.get_all_documents())
+    except Exception as e:
+        logger.warning(f"Failed to attach document governance metadata: {e}")
+        return evidence
+    enriched = []
+    for item in evidence:
+        ev = dict(item)
+        document = documents.get(ev.get("source_file", ""))
+        if document:
+            ev.update(
+                {
+                    "document_version": document.get("version", ""),
+                    "document_effective_date": document.get("effective_date", ""),
+                    "document_expiry_date": document.get("expiry_date", ""),
+                    "is_expired": document.get("is_expired", False),
+                    "is_conflicted": document.get("is_conflicted", False),
+                    "is_latest_version": document.get("is_latest_version", True),
+                    "governance_warnings": document.get("governance_warnings", []),
+                    "conflict_with": document.get("conflict_with", []),
+                    "latest_document_id": document.get("latest_document_id"),
+                }
+            )
+        enriched.append(ev)
+    return enriched
+
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(
+    request: ChatRequest,
+    x_user_role: str = Header("admin", alias="X-User-Role"),
+    x_user_department: str = Header("", alias="X-User-Department"),
+):
     """
     Main endpoint for Q&A. Takes a natural language question and returns an answer based on the medical knowledge graph.
     """
     start_time = time.time()
     logger.info(f"Received question: '{request.question}' | mode: {request.mode}")
     try:
-        result = await pipeline.run(request.question, mode=request.mode, top_k=request.top_k)
+        include_expired = request.include_expired_documents and normalize_role(x_user_role) in ADMIN_ROLES
+        result = await pipeline.run(
+            request.question,
+            mode=request.mode,
+            top_k=request.top_k,
+            include_expired_documents=include_expired,
+        )
+
+        evidence, denied_evidence = filter_evidence_by_access(
+            result.get("evidence", []),
+            role=x_user_role,
+            department=x_user_department,
+        )
+        evidence = _attach_document_governance(evidence)
+        if denied_evidence:
+            audit_log_manager.record_event(
+                endpoint="/api/v1/chat/access_denied",
+                query=request.question,
+                status="access_denied",
+                risk_level=_max_risk_level(denied_evidence),
+                evidence=denied_evidence,
+                refused=True,
+            )
+
+        answer = result.get("answer", result.get("template_answer", ""))
+        template_answer = result.get("template_answer", "")
+        if denied_evidence and not evidence:
+            answer = "当前用户无权访问该科室或知识空间的资料证据。"
+            template_answer = answer
 
         response = {
-            "answer": result.get("answer", result.get("template_answer", "")),
-            "template_answer": result.get("template_answer", ""),
+            "answer": answer,
+            "template_answer": template_answer,
             "nlu": result.get("nlu", {}),
             "plan": result.get("plan", {}),
-            "evidence": result.get("evidence", []) if request.return_evidence else [],
-            "risk_level": result.get("risk_level", "low_risk"),
+            "evidence": evidence if request.return_evidence else [],
+            "risk_level": _normalize_risk_level(result.get("risk_level", "public_basic")),
             "mode": result.get("mode", "template"),
             "disclaimer": "以上内容仅供健康科普参考，不能替代专业医疗建议。"
         }
@@ -215,16 +312,32 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/evidence/search", response_model=EvidenceSearchResponse)
-async def search_evidence(request: EvidenceSearchRequest):
+async def search_evidence(
+    request: EvidenceSearchRequest,
+    x_user_role: str = Header("admin", alias="X-User-Role"),
+    x_user_department: str = Header("", alias="X-User-Department"),
+):
     """
     Search institutional evidence and return auditable evidence cards.
     """
     start_time = time.time()
     logger.info(f"Received evidence search: '{request.query}' | top_k: {request.top_k}")
     try:
-        result = await pipeline.run(request.query, mode="template", top_k=request.top_k)
-        evidence = result.get("evidence", [])[: request.top_k]
-        risk_level = _max_risk_level(evidence)
+        include_expired = request.include_expired_documents and normalize_role(x_user_role) in ADMIN_ROLES
+        result = await pipeline.run(
+            request.query,
+            mode="template",
+            top_k=request.top_k,
+            include_expired_documents=include_expired,
+        )
+        raw_evidence = result.get("evidence", [])[: request.top_k]
+        evidence, denied_evidence = filter_evidence_by_access(
+            raw_evidence,
+            role=x_user_role,
+            department=x_user_department,
+        )
+        evidence = _attach_document_governance(evidence)
+        risk_level = _higher_risk_level(result.get("risk_level", "public_basic"), _max_risk_level(evidence))
         refused = not bool(evidence)
         status = "refused_no_evidence" if refused else "evidence_found"
         cards = _to_evidence_cards(evidence)
@@ -246,6 +359,15 @@ async def search_evidence(request: EvidenceSearchRequest):
             evidence=evidence,
             refused=refused,
         )
+        if denied_evidence:
+            audit_log_manager.record_event(
+                endpoint="/api/v1/evidence/search/access_denied",
+                query=request.query,
+                status="access_denied",
+                risk_level=_max_risk_level(denied_evidence),
+                evidence=denied_evidence,
+                refused=True,
+            )
         elapsed_time = time.time() - start_time
         logger.info(f"Evidence search finished in {elapsed_time:.3f}s. status={status}")
 

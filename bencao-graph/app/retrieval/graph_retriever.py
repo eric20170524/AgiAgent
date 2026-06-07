@@ -190,19 +190,23 @@ class GraphRetriever:
             
         query_text = params.get("query_text", "")
         limit = int(params.get("limit", settings.max_evidence_items))
+        include_expired_documents = bool(params.get("include_expired_documents", False))
         terms = self._extract_doc_terms(query_text, entity_name)
 
         candidates: List[Dict[str, Any]] = []
 
         from app.docs_manager.metadata import docs_metadata_manager
+        from app.core.document_governance import document_map_by_path
         try:
-            disabled_files = {
-                d["file_path"] for d in docs_metadata_manager.get_all_documents()
-                if not d.get("is_enabled", 1)
+            document_map = document_map_by_path(docs_metadata_manager.get_all_documents())
+            excluded_files = {
+                path for path, document in document_map.items()
+                if not document.get("is_enabled", 1)
+                or (document.get("is_expired") and not include_expired_documents)
             }
         except Exception as e:
-            logger.warning(f"Failed to fetch disabled documents: {e}")
-            disabled_files = set()
+            logger.warning(f"Failed to fetch document governance metadata: {e}")
+            excluded_files = set()
 
         def collect(cypher: str, cypher_params: Dict[str, Any], source: str):
             try:
@@ -219,7 +223,7 @@ class GraphRetriever:
                         ev["content"] = ev.pop("c.content")
                     if "e.name" in ev:
                         ev["entity"] = ev.pop("e.name")
-                    if ev.get("source_file") in disabled_files:
+                    if ev.get("source_file") in excluded_files:
                         continue
                     if not ocr_processor.is_readable(ev.get("content", ""), min_score=0.02):
                         continue

@@ -17,6 +17,13 @@ class DraftUpdateRequest(BaseModel):
     status: Optional[str] = Field(None, description="Updated status: pending_confirm or confirmed")
     editor: str = Field("", description="Name of the editor saving changes")
 
+class DraftTemplateResponse(BaseModel):
+    id: str
+    draft_type: str
+    name: str
+    description: str
+    content: str
+
 class DraftRevisionResponse(BaseModel):
     id: int
     draft_id: int
@@ -39,13 +46,28 @@ class DraftResponse(BaseModel):
     updated_at: str
     revisions: Optional[List[DraftRevisionResponse]] = None
 
+class DraftExportResponse(BaseModel):
+    draft_id: int
+    draft_type: str
+    export_type: str
+    filename: str
+    status: str
+    review_status: str
+    version: int
+    confirmed_by: str
+    confirmed_at: str
+    evidence_ids: List[str]
+    content: str
+
+VALID_DRAFT_TYPES = {"health_education", "pharmacy_consultation", "nursing_question_bank"}
+
 @router.post("/", response_model=DraftResponse)
 async def create_draft(request: DraftCreateRequest):
     """
     Create a new patient education or pharmacy consultation draft with initial content and evidence references.
     """
-    if request.draft_type not in ["health_education", "pharmacy_consultation"]:
-        raise HTTPException(status_code=400, detail="Invalid draft_type. Must be 'health_education' or 'pharmacy_consultation'.")
+    if request.draft_type not in VALID_DRAFT_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid draft_type.")
     try:
         draft = draft_manager.create_draft(
             draft_type=request.draft_type,
@@ -57,6 +79,17 @@ async def create_draft(request: DraftCreateRequest):
         return draft
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/templates", response_model=List[DraftTemplateResponse])
+async def list_draft_templates(
+    draft_type: Optional[str] = Query(None, description="Filter by draft type")
+):
+    """
+    List built-in draft templates for health education, pharmacy consultation, and nursing training.
+    """
+    if draft_type and draft_type not in VALID_DRAFT_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid draft_type.")
+    return draft_manager.list_templates(draft_type=draft_type)
 
 @router.get("/list", response_model=List[DraftResponse])
 async def list_drafts(
@@ -84,6 +117,22 @@ async def get_draft(draft_id: int, include_revisions: bool = Query(True, descrip
     if include_revisions:
         draft["revisions"] = draft_manager.get_revisions(draft_id)
     return draft
+
+@router.get("/{draft_id}/export", response_model=DraftExportResponse)
+async def export_draft(
+    draft_id: int,
+    export_type: str = Query("markdown", description="Export type: markdown or plain_text")
+):
+    """
+    Export a draft as Markdown or plain text while preserving evidence references and review metadata.
+    """
+    draft = draft_manager.get_draft(draft_id)
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    if export_type not in {"markdown", "plain_text"}:
+        raise HTTPException(status_code=400, detail="Invalid export_type.")
+    exported = draft_manager.export_draft(draft_id, export_type=export_type)
+    return exported
 
 @router.put("/{draft_id}", response_model=DraftResponse)
 async def update_draft(draft_id: int, request: DraftUpdateRequest):

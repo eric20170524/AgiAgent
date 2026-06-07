@@ -7,6 +7,30 @@ from loguru import logger
 from app.core.config import settings
 from app.db.audit import audit_log_manager
 
+DEFAULT_DRAFT_TEMPLATES: List[Dict[str, str]] = [
+    {
+        "id": "health_education_basic",
+        "draft_type": "health_education",
+        "name": "健康宣教单",
+        "description": "用于患者或家属阅读的健康宣教草稿。",
+        "content": "【宣教主题】\n\n【适用对象】\n\n【核心要点】\n1. \n2. \n3. \n\n【日常注意事项】\n\n【需要及时就医的情况】\n\n【引用证据】\n",
+    },
+    {
+        "id": "pharmacy_consultation_reply",
+        "draft_type": "pharmacy_consultation",
+        "name": "药学咨询内部答复",
+        "description": "用于院内药学咨询、制度答复或用药资料整理。",
+        "content": "【咨询问题】\n\n【资料结论】\n\n【证据摘要】\n1. \n2. \n\n【风险边界】\n本答复仅基于院内授权资料整理，不替代临床诊疗或个体化用药决策。\n\n【引用证据】\n",
+    },
+    {
+        "id": "nursing_question_bank",
+        "draft_type": "nursing_question_bank",
+        "name": "护理培训题库",
+        "description": "用于护理 SOP 培训题目、答案和解析沉淀。",
+        "content": "【培训主题】\n\n【题目】\n\n【选项】\nA. \nB. \nC. \nD. \n\n【参考答案】\n\n【解析】\n\n【引用证据】\n",
+    },
+]
+
 class DraftManager:
     def __init__(self, db_path: str = None):
         self.db_path = db_path or settings.docs_metadata_db_path
@@ -65,6 +89,17 @@ class DraftManager:
             conn.commit()
             
         return self.get_draft(draft_id)
+
+    def list_templates(self, draft_type: str = None) -> List[Dict[str, str]]:
+        if not draft_type:
+            return DEFAULT_DRAFT_TEMPLATES
+        return [template for template in DEFAULT_DRAFT_TEMPLATES if template["draft_type"] == draft_type]
+
+    def get_template(self, template_id: str) -> Optional[Dict[str, str]]:
+        for template in DEFAULT_DRAFT_TEMPLATES:
+            if template["id"] == template_id:
+                return template
+        return None
 
     def update_draft(self, draft_id: int, content: str = None, status: str = None, editor: str = "") -> Optional[Dict[str, Any]]:
         draft = self.get_draft(draft_id)
@@ -180,6 +215,70 @@ class DraftManager:
             ''', (draft_id,))
             rows = cursor.fetchall()
         return [dict(row) for row in rows]
+
+    def export_draft(self, draft_id: int, export_type: str = "markdown") -> Optional[Dict[str, Any]]:
+        draft = self.get_draft(draft_id)
+        if not draft:
+            return None
+
+        type_labels = {
+            "health_education": "健康宣教单",
+            "pharmacy_consultation": "药学咨询内部答复",
+            "nursing_question_bank": "护理培训题库",
+        }
+        export_labels = {
+            "markdown": "Markdown",
+            "plain_text": "Plain Text",
+        }
+        if export_type not in export_labels:
+            export_type = "markdown"
+
+        is_confirmed = draft["status"] == "confirmed"
+        review_status = "已确认" if is_confirmed else "待人工确认"
+        confirmer = draft["editor"] if is_confirmed else ""
+        confirmed_at = draft["updated_at"] if is_confirmed else ""
+        evidence_lines = "\n".join(f"- {evidence_id}" for evidence_id in draft["evidence_ids"]) or "- 无"
+        title = type_labels.get(draft["draft_type"], "草稿导出")
+        pending_marker = "" if is_confirmed else "\n> 待人工确认：该草稿尚未完成人工审核，请勿作为正式宣教单或内部答复发布。\n"
+
+        if export_type == "plain_text":
+            content = (
+                f"{title}\n"
+                f"{pending_marker.strip()}\n\n"
+                f"原始查询: {draft['query']}\n"
+                f"状态: {review_status}\n"
+                f"版本: V{draft['version']}\n"
+                f"确认人: {confirmer or '-'}\n"
+                f"确认时间: {confirmed_at or '-'}\n\n"
+                f"引用证据:\n{evidence_lines}\n\n"
+                f"正文:\n{draft['content']}\n"
+            )
+        else:
+            content = (
+                f"# {title}\n"
+                f"{pending_marker}\n"
+                f"- 原始查询: {draft['query']}\n"
+                f"- 状态: {review_status}\n"
+                f"- 版本: V{draft['version']}\n"
+                f"- 确认人: {confirmer or '-'}\n"
+                f"- 确认时间: {confirmed_at or '-'}\n\n"
+                f"## 引用证据\n{evidence_lines}\n\n"
+                f"## 正文\n{draft['content']}\n"
+            )
+
+        return {
+            "draft_id": draft["id"],
+            "draft_type": draft["draft_type"],
+            "export_type": export_type,
+            "filename": f"draft_{draft['id']}_v{draft['version']}.{ 'txt' if export_type == 'plain_text' else 'md' }",
+            "status": draft["status"],
+            "review_status": review_status,
+            "version": draft["version"],
+            "confirmed_by": confirmer,
+            "confirmed_at": confirmed_at,
+            "evidence_ids": draft["evidence_ids"],
+            "content": content,
+        }
 
     def delete_draft(self, draft_id: int) -> bool:
         with sqlite3.connect(self.db_path) as conn:

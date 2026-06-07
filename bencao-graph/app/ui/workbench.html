@@ -1224,6 +1224,7 @@
                     <option value="">全部类别</option>
                     <option value="health_education">健康宣教</option>
                     <option value="pharmacy_consultation">药学咨询</option>
+                    <option value="nursing_question_bank">护理培训题库</option>
                   </select>
                   <select id="filterDraftStatus" onchange="refreshDrafts()" style="height:32px; font-size:12px;">
                     <option value="">全部状态</option>
@@ -1350,6 +1351,7 @@
     const state = { activeView: "searchView" };
     let lastSearchResults = null;
     let selectedDraftId = null;
+    let draftTemplates = [];
 
     const $ = (selector) => document.querySelector(selector);
     const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -1390,6 +1392,15 @@
       return `badge ${String(value || "").replaceAll(" ", "_")}`;
     }
 
+    function draftTypeMeta(type) {
+      const meta = {
+        health_education: { label: "健康宣教", badge: "badge public_basic" },
+        pharmacy_consultation: { label: "药学咨询", badge: "badge clinical_context" },
+        nursing_question_bank: { label: "护理培训题库", badge: "badge ok" }
+      };
+      return meta[type] || { label: type || "草稿", badge: "badge" };
+    }
+
     function renderEvidence(result) {
       $("#resultStatus").className = badgeClass(result.status);
       $("#resultStatus").textContent = result.status;
@@ -1408,22 +1419,37 @@
         return;
       }
 
-      const cards = result.evidence_cards.map((card, idx) => `
-        <article class="evidence-card" style="animation-delay: ${idx * 0.05}s">
-          <div class="card-top">
-            <div class="card-title">${escapeHtml(card.title)}</div>
-            <span class="${badgeClass(card.risk_level)}">${escapeHtml(card.risk_level)}</span>
-          </div>
-          <div class="snippet">${escapeHtml(card.snippet)}</div>
-          <div class="meta">
-            <span>${escapeHtml(card.source_type)}</span>
-            <span>${escapeHtml(card.source_name)}</span>
-            <span>${escapeHtml(card.position || card.chunk_id || "")}</span>
-            <span>${escapeHtml(card.relation || "relation")}</span>
-            <span>${escapeHtml(card.confidence)}</span>
-          </div>
-        </article>
-      `).join("");
+      const cards = result.evidence_cards.map((card, idx) => {
+        const governance = [
+          card.version ? `版本 ${card.version}` : "",
+          card.effective_date ? `生效 ${card.effective_date}` : "",
+          card.expiry_date ? `到期 ${card.expiry_date}` : "",
+          card.is_expired ? "已过期" : "",
+          card.is_conflicted ? "版本冲突" : "",
+          card.is_latest_version === false ? "非最新" : ""
+        ].filter(Boolean).map(item => `<span>${escapeHtml(item)}</span>`).join("");
+        const warnings = (card.governance_warnings || []).length
+          ? `<div class="meta" style="color:#ffd166;">${card.governance_warnings.map(item => `<span>${escapeHtml(item)}</span>`).join("")}</div>`
+          : "";
+        return `
+          <article class="evidence-card" style="animation-delay: ${idx * 0.05}s">
+            <div class="card-top">
+              <div class="card-title">${escapeHtml(card.title)}</div>
+              <span class="${badgeClass(card.risk_level)}">${escapeHtml(card.risk_level)}</span>
+            </div>
+            <div class="snippet">${escapeHtml(card.snippet)}</div>
+            <div class="meta">
+              <span>${escapeHtml(card.source_type)}</span>
+              <span>${escapeHtml(card.source_name)}</span>
+              <span>${escapeHtml(card.position || card.chunk_id || "")}</span>
+              <span>${escapeHtml(card.relation || "relation")}</span>
+              <span>${escapeHtml(card.confidence)}</span>
+            </div>
+            ${governance ? `<div class="meta">${governance}</div>` : ""}
+            ${warnings}
+          </article>
+        `;
+      }).join("");
 
       const draft = result.answer_draft ? `
         <div class="draft-container" style="animation-delay: ${result.evidence_cards.length * 0.05}s">
@@ -1525,13 +1551,19 @@
           tbody.innerHTML = `<tr><td colspan="8">暂无文档</td></tr>`;
           return;
         }
-        tbody.innerHTML = docs.map(doc => `
+        tbody.innerHTML = docs.map(doc => {
+          const governance = [
+            doc.is_expired ? "已过期" : "",
+            doc.is_conflicted ? "版本冲突" : "",
+            doc.is_latest_version === false ? "非最新" : ""
+          ].filter(Boolean).join(" / ");
+          return `
           <tr class="${doc.is_enabled ? '' : 'disabled-row'}">
             <td title="${escapeHtml(doc.file_path)}">${escapeHtml(doc.file_name || doc.file_path)}</td>
             <td><span class="${badgeClass(doc.status)}">${escapeHtml(doc.status)}</span></td>
             <td>${escapeHtml(doc.chunk_count)}</td>
-            <td title="生效日期: ${escapeHtml(doc.effective_date)}">${escapeHtml(doc.source_department || "-")}</td>
-            <td>${escapeHtml(doc.version || "-")}</td>
+            <td title="生效: ${escapeHtml(doc.effective_date)} / 到期: ${escapeHtml(doc.expiry_date)}">${escapeHtml(doc.source_department || "-")}</td>
+            <td title="${escapeHtml(governance || '正常')}">${escapeHtml(doc.version || "-")}${governance ? ` · ${escapeHtml(governance)}` : ""}</td>
             <td title="类别: ${escapeHtml(doc.category)}">${escapeHtml(doc.uploader || "-")}</td>
             <td>
               <span class="switch" style="transform: scale(0.8);">
@@ -1540,12 +1572,13 @@
               </span>
             </td>
             <td>
-              <button class="command" style="height:26px; padding:0 6px; font-size:11px; margin-right:4px;" onclick="editDocMetadata(${doc.id}, '${escapeHtml(doc.source_department)}', '${escapeHtml(doc.version)}', '${escapeHtml(doc.category)}', '${escapeHtml(doc.uploader)}')">编辑</button>
+              <button class="command" style="height:26px; padding:0 6px; font-size:11px; margin-right:4px;" onclick="editDocMetadata(${doc.id}, '${escapeHtml(doc.source_department)}', '${escapeHtml(doc.version)}', '${escapeHtml(doc.category)}', '${escapeHtml(doc.uploader)}', '${escapeHtml(doc.effective_date)}', '${escapeHtml(doc.expiry_date)}')">编辑</button>
               <button class="command" style="height:26px; padding:0 6px; font-size:11px; margin-right:4px;" onclick="reindexDoc(${doc.id})">重构</button>
               <button class="command" style="height:26px; padding:0 6px; font-size:11px; color:#ff6b6b; border-color:rgba(239,68,68,0.2);" onclick="deleteDoc(${doc.id})">删除</button>
             </td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
       } catch (error) {
         tbody.innerHTML = `<tr><td colspan="8">${escapeHtml(error.message)}</td></tr>`;
       }
@@ -1564,15 +1597,17 @@
       }
     }
 
-    async function editDocMetadata(docId, dept, ver, cat, user) {
+    async function editDocMetadata(docId, dept, ver, cat, user, effective, expiry) {
       const source_department = prompt("请输入来源部门 (Space/Dept):", dept) ?? dept;
       const version = prompt("请输入版本号 (Version):", ver) ?? ver;
+      const effective_date = prompt("请输入生效日期 YYYY-MM-DD:", effective || "") ?? (effective || "");
+      const expiry_date = prompt("请输入过期日期 YYYY-MM-DD:", expiry || "") ?? (expiry || "");
       const category = prompt("请输入文档类别 (Category):", cat) ?? cat;
       const uploader = prompt("请输入上传人 (Uploader):", user) ?? user;
       try {
         await api(`/api/v1/docs/${docId}`, {
           method: "PUT",
-          body: JSON.stringify({ source_department, version, category, uploader })
+          body: JSON.stringify({ source_department, version, effective_date, expiry_date, category, uploader })
         });
         showToast("文档元数据已更新");
         refreshDocs();
@@ -1657,8 +1692,7 @@
         }
         
         listContainer.innerHTML = drafts.map(draft => {
-          const typeLabel = draft.draft_type === "health_education" ? "健康宣教" : "药学咨询";
-          const typeClass = draft.draft_type === "health_education" ? "badge public_basic" : "badge clinical_context";
+          const typeMeta = draftTypeMeta(draft.draft_type);
           const statusLabel = draft.status === "confirmed" ? "已确认" : "待确认";
           const statusClass = draft.status === "confirmed" ? "badge ok" : "badge";
           const activeClass = selectedDraftId === draft.id ? "active" : "";
@@ -1667,7 +1701,7 @@
             <div class="draft-item ${activeClass}" onclick="selectDraft(${draft.id})">
               <div class="draft-item-title">${escapeHtml(draft.query)}</div>
               <div class="draft-item-meta">
-                <span class="${typeClass}" style="transform: scale(0.9); font-size:10px;">${typeLabel}</span>
+                <span class="${typeMeta.badge}" style="transform: scale(0.9); font-size:10px;">${typeMeta.label}</span>
                 <span class="${statusClass}" style="transform: scale(0.9); font-size:10px;">${statusLabel}</span>
               </div>
             </div>
@@ -1675,6 +1709,50 @@
         }).join("");
       } catch (error) {
         listContainer.innerHTML = `<div class="error-box">${escapeHtml(error.message)}</div>`;
+      }
+    }
+
+    async function getDraftTemplates(draftType = "") {
+      if (!draftTemplates.length) {
+        draftTemplates = await api("/api/v1/drafts/templates");
+      }
+      return draftType ? draftTemplates.filter(template => template.draft_type === draftType) : draftTemplates;
+    }
+
+    function applyDraftTemplate() {
+      const select = $("#draftTemplateSelect");
+      const editor = $("#draftEditorContent");
+      if (!select || !editor || !select.value) return;
+      const template = draftTemplates.find(item => item.id === select.value);
+      if (!template) return;
+      if (editor.value.trim() && !confirm("当前草稿内容将被模板替换，是否继续？")) return;
+      editor.value = template.content;
+      showToast("模板已套用");
+    }
+
+    async function exportDraft(draftId) {
+      const button = $("#exportDraftBtn");
+      setBusy(button, true);
+      try {
+        const exported = await api(`/api/v1/drafts/${draftId}/export?export_type=markdown`);
+        $("#draftExportPanel").style.display = "block";
+        $("#draftExportContent").textContent = exported.content;
+        showToast("导出预览已生成");
+      } catch (error) {
+        showToast("导出失败: " + error.message);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function copyDraftExport() {
+      const text = $("#draftExportContent") ? $("#draftExportContent").textContent : "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("导出内容已复制");
+      } catch (error) {
+        showToast("复制失败");
       }
     }
 
@@ -1693,10 +1771,13 @@
       
       try {
         const draft = await api(`/api/v1/drafts/${draftId}?include_revisions=true`);
-        const typeLabel = draft.draft_type === "health_education" ? "健康宣教" : "药学咨询";
-        const typeClass = draft.draft_type === "health_education" ? "badge public_basic" : "badge clinical_context";
+        const typeMeta = draftTypeMeta(draft.draft_type);
         const statusLabel = draft.status === "confirmed" ? "已确认" : "待确认";
         const statusClass = draft.status === "confirmed" ? "badge ok" : "badge";
+        const templates = await getDraftTemplates(draft.draft_type);
+        const templateOptions = templates.map(template => (
+          `<option value="${escapeHtml(template.id)}">${escapeHtml(template.name)}</option>`
+        )).join("");
         
         const evidenceHtml = draft.evidence_ids.length 
           ? draft.evidence_ids.map(id => `<span>证据ID: ${escapeHtml(id)}</span>`).join("")
@@ -1713,12 +1794,13 @@
           <div class="panel-header">
             <div class="panel-title" style="display:flex; gap:8px; align-items:center;">
               编辑草稿 (ID: ${draft.id})
-              <span class="${typeClass}">${typeLabel}</span>
+              <span class="${typeMeta.badge}">${typeMeta.label}</span>
               <span class="${statusClass}" id="draftStatusBadge">${statusLabel}</span>
             </div>
             <div style="display:flex; gap:8px;">
               <button class="command primary" id="saveDraftBtn" onclick="saveDraft(${draft.id})">保存修改</button>
               <button class="command" id="confirmDraftBtn" ${draft.status === 'confirmed' ? 'disabled' : ''} onclick="confirmDraft(${draft.id})" style="border-color:var(--neon-teal); color:var(--neon-teal);">确认并归档</button>
+              <button class="command" id="exportDraftBtn" onclick="exportDraft(${draft.id})">导出</button>
               <button class="command" onclick="deleteDraft(${draft.id})" style="color:#ff6b6b; border-color:rgba(239,68,68,0.2);">删除</button>
             </div>
           </div>
@@ -1730,6 +1812,13 @@
             
             <div style="margin-bottom:14px;">
               <label for="draftEditorContent">草稿内容</label>
+              <div style="display:flex; gap:8px; margin-bottom:8px;">
+                <select id="draftTemplateSelect" style="max-width:260px; height:32px; font-size:12px;">
+                  <option value="">选择模板</option>
+                  ${templateOptions}
+                </select>
+                <button class="command" onclick="applyDraftTemplate()">套用模板</button>
+              </div>
               <textarea id="draftEditorContent" style="min-height:220px; font-family:'Noto Serif SC', serif; font-size:14px; line-height:1.8;">${escapeHtml(draft.content)}</textarea>
             </div>
             
@@ -1746,6 +1835,12 @@
             <div style="border-top: 1px solid rgba(255, 255, 255, 0.06); padding-top: 16px;">
               <label>修订留痕 (Revision History)</label>
               <div class="timeline">${timelineHtml}</div>
+            </div>
+
+            <div id="draftExportPanel" style="display:none; margin-top:16px; border-top: 1px solid rgba(255, 255, 255, 0.06); padding-top: 16px;">
+              <label>导出预览</label>
+              <pre id="draftExportContent" style="white-space:pre-wrap; max-height:260px; overflow:auto; background:rgba(0,0,0,0.16); border:1px solid rgba(255,255,255,0.06); border-radius:6px; padding:12px; font-size:12px; line-height:1.7;"></pre>
+              <button class="command" onclick="copyDraftExport()">复制导出内容</button>
             </div>
           </div>
         `;
