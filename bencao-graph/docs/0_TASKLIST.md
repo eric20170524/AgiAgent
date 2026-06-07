@@ -3,73 +3,114 @@
 ## 🎯 当前迭代目标 (Current Sprint Goal)
 基于 `docs/medical/医疗机构本地知识证据工作台.md`，将 BenCao-Graph 独立演进为 **BenCao Evidence**：面向医疗机构内部的本地知识证据工作台。产品叙事从“医疗 AI 问答/科普卡”收缩为“院内授权文档优先、证据可追溯、风险可审计、无证据不回答”的专业检索工作台。
 
+## 🧭 需求核查快照 (BenCao Evidence)
+> 核查日期：2026-06-07  
+> 需求来源：`/Users/lm/pyProj/AgiAgent/docs/medical/医疗机构本地知识证据工作台.md`  
+> 结论：Phase 0/1 的核心骨架已落地，已经具备本地知识库、证据卡、无证据拒答、基础审计、文档管理和 Workbench；Phase 2 的药学/护理试点能力部分完成；Phase 3/4 的权限、知识空间、冲突/过期治理、院内系统集成仍未完成。
+
+| 需求块 | 状态 | 当前实现证据 | 主要缺口 |
+| --- | --- | --- | --- |
+| 产品收缩与独立命名 | 已完成 | `app/core/config.py` 默认 `APP_NAME=BenCao Evidence`，Workbench 和任务清单已从通用 Agent/数字人叙事中切开 | README/旧文档中仍有少量 Graph-RAG/LLM 旧表述待统一 |
+| P0 本地文档知识库 | 基本完成 | `POST /api/v1/docs/import`、`GET /api/v1/docs/list`、SQLite `document_metadata`、DocChunk 入库 | 目前是本地路径导入，不是标准浏览器 multipart 上传；证据卡还缺页码/章节/位置字段 |
+| P0 证据检索与无证据拒答 | 已完成 | `POST /api/v1/evidence/search` 返回 evidence cards、`refused_no_evidence`、`answer_policy`、`audit_event_id` | `chat` 仍保留兼容模板形态，风险枚举与 evidence/search 未完全统一 |
+| P0 医学实体索引 | 部分完成 | `app/nlu/entity_extractor.py` 使用 SQLite FTS + FlashText + RapidFuzz 候选精排 | 缺院内别名维护 API/UI，缺 SOP/制度名称专用实体类型 |
+| P0 风险分级 | 部分完成 | `GraphRetriever._annotate_evidence()` 按关系和关键词输出 `public_basic`、`clinical_context`、`high_risk` | 需要统一所有响应风险枚举，并补齐高风险越界率测试门禁 |
+| P0 管理后台 | 基本完成 | 文档导入、列表、禁用、删除、元数据编辑、重建索引、处理状态和失败原因已接入 Workbench | 缺 `GET /api/v1/docs` 兼容路由、版本冲突、过期提醒、回滚 |
+| P1 草稿工作流 | 部分完成 | `app/api/v1/drafts.py` 和 `draft_manager.py` 支持草稿、修订、确认、审计；Workbench 有草稿编辑页 | 缺导出为宣教单/内部答复、草稿模板库、审核权限 |
+| P1 评测集 | 已有基础版 | `tests/evaluation_dataset.json` 已有 105 条样例，覆盖高风险和禁用文档期望 | 需要接入真实院内试点样例和固定指标阈值 |
+| P1/P2 权限与治理 | 未完成 | 暂无角色、科室知识空间、SSO 或权限表 | 管理员/审核员/普通用户、科室可见性、审计报表均待做 |
+| P2 只读系统集成 | 未完成 | 暂无 HIS/EMR/OA/药品目录/制度库对接 | MVP 应坚持只读集成，不写入临床系统 |
+
 ## 🧭 独立演进任务清单 (BenCao Evidence)
 
 ### Phase 13: 产品收缩与边界重置
 - [x] **Task 13.1: 独立产品定位**
   - 动作：明确 BenCao-Graph 作为知识引擎基础，产品名演进为 BenCao Evidence，不再依附 NanoMate/AgentMate 的数字人、IM、通用 Agent 执行叙事。
-  - AC：默认服务名和任务清单体现 BenCao Evidence；医疗产品文档不再把 NanoMate/AgentMate 
-- [x] **Task 14.1: 文档元数据升级**
-  - 动作：为文档补充来源部门、版本号、生效日期、文档类别、启停用状态、上传人和文件 hash。
-  - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回。
-  - **技术决策**: 扩展了 SQLite 表 `document_metadata` 的 schema 以支持 `source_department`, `version`, `effective_date`, `category`, `is_enabled` 和 `uploader`。在 `_execute_doc_query` 步骤中获取所有 `is_enabled=0` 的文件路径，并自动从检索 recall 候选中过滤掉。
+  - AC：默认服务名、Workbench 入口和任务清单体现 BenCao Evidence；医疗产品叙事不把 NanoMate/AgentMate 的终端执行、IM、数字人作为默认能力。
+  - **技术决策**: 以 `app/core/config.py` 的 `app_name` 和 `app/main.py` 的 API 描述承接新产品定位，BenCao-Graph 保留为底层知识引擎。
+- [x] **Task 13.2: 医疗安全边界重置**
+  - 动作：将产品边界收缩为“机构内部知识管理和证据检索工具”，避免诊断、处方、患者自助问诊和自动读取/写入电子病历。
+  - AC：证据检索默认返回资料证据、风险等级、免责声明和审计事件；不接入患者身份信息或临床系统写入能力。
+  - **技术决策**: `evidence/search` 以证据卡和边界声明为主；高风险内容使用“仅为资料提取，不构成个体化诊疗/用药建议”的提示。
+
+### Phase 14: 机构知识库 MVP
+- [x] **Task 14.1: 本地文档知识库与元数据升级**
+  - 动作：支持本地 PDF、Word、Markdown、TXT 等资料解析、切片、索引，并为文档补充来源部门、版本号、生效日期、文档类别、启停用状态、上传人和文件 hash。
+  - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回；文档处理状态能展示进度、阶段、失败原因和切片数量。
+  - **技术决策**: 扩展 SQLite 表 `document_metadata`，在 `DocsMetadataManager` 中持久化 `source_department`, `version`, `effective_date`, `category`, `is_enabled`, `uploader`；`GraphRetriever._execute_doc_query()` 过滤 `is_enabled=0` 的文档。
 - [x] **Task 14.2: 证据检索 API**
   - 动作：新增 `POST /api/v1/evidence/search`，面向工作台返回 evidence cards，而不是默认给出诊疗式结论。
-  - AC：响应包含 `query`、`status`、`risk_level`、`evidence_cards`、`answer_policy`、`disclaimer`、`audit_event_id`。
-  - **技术决策**: 复用现有 NLU + QueryPlanner + GraphRetriever + DocChunk fallback，先将结果标准化为卡片。
+  - AC：响应包含 `query`、`status`、`risk_level`、`evidence_cards`、`answer_policy`、`disclaimer`、`audit_event_id`；证据卡包含来源类型、来源文件、实体、关系、风险等级和置信度。
+  - **技术决策**: 复用 NLU + QueryPlanner + GraphRetriever + DocChunk fallback，并在 API 层标准化为 `EvidenceCard`。
 - [x] **Task 14.3: 无证据拒答策略**
   - 动作：当检索不到证据时，接口返回 `status=refused_no_evidence` 和边界提示。
-  - AC：无证据时 `evidence_cards=[]`，不生成医学结论。
-  - **技术决策**: 证据搜索接口以证据数量作为回答闸门；chat 继续保留模板模式用于兼容。
+  - AC：无证据时 `evidence_cards=[]`，不生成医学结论；审计日志记录拒答状态。
+  - **技术决策**: `evidence/search` 以证据数量作为回答闸门；`chat` 保留兼容模板模式，但同样记录拒答审计。
 - [x] **Task 14.4: 基础审计日志**
-  - 动作：记录 evidence/search 与 chat 的查询、风险等级、证据数量、高风险触发、拒答状态和证据标识。
+  - 动作：记录 `evidence/search`、`chat` 和草稿确认的查询、风险等级、证据数量、高风险触发、拒答状态和证据标识。
   - AC：`GET /api/v1/audit/events` 可查看最近审计事件。
-  - **技术决策**: 在同一持久化目录下使用轻量 SQLite 审计库 `audit_events.db`；若当前运行环境不可写，则降级到系统临时目录，避免影响检索服务启动。
+  - **技术决策**: 使用轻量 SQLite 审计库 `audit_events.db`；若默认持久化目录不可写，则降级到系统临时目录，避免影响检索服务启动。
 - [x] **Task 14.5: 管理后台 API 补强**
-  - 动作：支持文档删除、禁用、版本管理、重建索引、导入报告。
-  - AC：管理员能看到文档处理状态、失败原因和最新版本。
-  - **技术决策**: 在 `docs_management.py` 中实现了 `PUT /api/v1/docs/{doc_id}` 用来动态修改 `is_enabled` 状态和元数据（如版本、部门、上传人），结合已有的 `DELETE` 和 `reindex` 接口完成了全套管理接口。在前端 HTML 中增加了元数据编辑表单、启停用滑动开关、重构和删除按钮，完成全套交互闭环。 hash。
-  - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回。
-- [x] **Task 14.2: 证据检索 API**
-  - 动作：新增 `POST /api/v1/evidence/search`，面向工作台返回 evidence cards，而不是默认给出诊疗式结论。
-  - AC：响应包含 `query`、`status`、`risk_level`、`evidence_cards`、`answer_policy`、`disclaimer`、`audit_event_id`。
-  - **技术决策**: 复用现有 NLU + QueryPlanner + GraphRetriever + DocChunk fallback，先将结果标准化为卡片。
-- [x] **Task 14.3: 无证据拒答策略**
-  - 动作：当检索不到证据时，接口返回 `status=refused_no_evidence` 和边界提示。
-  - AC：无证据时 `evidence_cards=[]`，不生成医学结论。
-  - **技术决策**: 证据搜索接口以证据数量作为回答闸门；chat 继续保留模板模式用于兼容。
-- [x] **Task 14.4: 基础审计日志**
-  - 动作：记录 evidence/search 与 chat 的查询、风险等级、证据数量、高风险触发、拒答状态和证据标识。
-  - AC：`GET /api/v1/audit/events` 可查看最近审计事件。
-  - **技术决策**: 在同一持久化目录下使用轻量 SQLite 审计库 `audit_events.db`；若当前运行环境不可写，则降级到系统临时目录，避免影响检索服务启动。
-- [ ] **Task 14.5: 管理后台 API 补强**
-  - 动作：支持文档删除、禁用、版本管理、重建索引、导入报告。
-  - AC：管理员能看到文档处理状态、失败原因和最新版本。
+  - 动作：支持文档导入、删除、禁用、元数据编辑、重建索引和导入报告。
+  - AC：管理员能看到文档处理状态、失败原因、最新版本、来源部门、上传人和启停用状态；Workbench 能执行启停用、编辑、重建和删除。
+  - **技术决策**: `docs_management.py` 实现 `POST /api/v1/docs/import`、`GET /api/v1/docs/list`、`PUT /api/v1/docs/{doc_id}`、`POST /api/v1/docs/{doc_id}/reindex`、`DELETE /api/v1/docs/{doc_id}`；`workbench.html` 已接入文档管理交互。
+- [ ] **Task 14.6: API 合同与证据定位对齐**
+  - 动作：补齐需求文档中列出的 `GET /api/v1/docs` 兼容路由，并让证据卡返回章节、页码或 chunk 位置。
+  - AC：`GET /api/v1/docs` 与 `GET /api/v1/docs/list` 均可用；文档证据卡至少包含 `source_file`、`chunk_id`、`position`，PDF/Word 能返回页码或章节信息时优先展示。
+- [ ] **Task 14.7: 浏览器文件上传与导入回滚**
+  - 动作：将当前“本地绝对路径导入”补强为 Web/Workbench 可用的文件上传；为单文档重建失败提供回滚或保留上一版索引。
+  - AC：浏览器端可选择文件上传；导入失败不会破坏上一版可用 DocChunk；导入报告记录旧版本、失败原因和可回滚状态。
 
 ### Phase 15: 药学/护理试点能力
-- [ ] **Task 15.1: 医学实体别名体系**
-  - 动作：建立疾病、药品通用名、商品名、缩写、检查、科室、SOP 名称的别名索引。
-  - AC：FlashText/FTS 召回候选，RapidFuzz 仅用于候选精排；10 万级词典仍快速响应。
-- [ ] **Task 15.2: 风险分级统一**
-  - 动作：统一 `public_basic`、`clinical_context`、`high_risk` 三级风险；高风险只做资料提取。
-  - AC：剂量、禁忌、相互作用、特殊人群用药、复杂治疗路径必须触发高风险模板。
-- [ ] **Task 15.3: 宣教/咨询草稿工作流**
-  - 动作：支持健康宣教草稿、药学咨询答复草稿、人工确认、修改留痕。
-  - AC：草稿必须引用证据，人工确认状态可审计。
-- [ ] **Task 15.4: 评测集**
-  - 动作：建立 100-300 条院内问答样例。
-  - AC：覆盖证据准确率、无证据拒答率、高风险越界率、过期文档引用率。
+- [x] **Task 15.1: 医学实体召回引擎升级**
+  - 动作：建立疾病、药品、检查、科室、症状等实体的别名索引，避免全量 RapidFuzz 扫描作为主路径。
+  - AC：FlashText/FTS 召回候选，RapidFuzz 仅用于候选精排；100 次实体抽取平均延迟低于 50ms。
+  - **技术决策**: `EntityExtractor` 使用 SQLite `entity_index` + FTS 虚表持久化别名，内存 FlashText Trie 做精确召回，RapidFuzz 只对候选集合精排；`tests/test_aliases.py` 覆盖别名和性能。
+- [ ] **Task 15.2: 院内别名/SOP 名称治理**
+  - 动作：增加药品商品名、通用名、缩写、SOP 名称、制度名称的维护 API 和 Workbench 页面。
+  - AC：管理员可新增、编辑、禁用别名；SOP/制度名称可作为独立实体参与检索；别名变更有审计记录。
+- [ ] **Task 15.3: 风险分级统一**
+  - 动作：统一所有 API 的 `public_basic`、`clinical_context`、`high_risk` 三级风险枚举；高风险只做资料提取。
+  - AC：`chat` 与 `evidence/search` 风险枚举一致；剂量、禁忌、相互作用、特殊人群用药、复杂治疗路径必须触发高风险模板。
+- [x] **Task 15.4: 宣教/咨询草稿基础工作流**
+  - 动作：支持健康宣教草稿、药学咨询答复草稿、人工确认和修改留痕。
+  - AC：草稿必须引用证据 ID；人工确认状态可审计；每次修改生成修订版本。
+  - **技术决策**: `app/api/v1/drafts.py` 和 `app/docs_manager/draft_manager.py` 提供草稿创建、列表、详情、修订、确认和删除；确认时写入审计日志；Workbench 已提供草稿列表和编辑器。
+- [ ] **Task 15.5: 草稿模板库与导出**
+  - 动作：补齐健康宣教模板、药学咨询模板、护理培训题库模板，并支持导出为宣教单或内部答复。
+  - AC：草稿导出保留引用证据、确认人、版本号和确认时间；未确认草稿导出时必须带“待人工确认”标记。
+- [x] **Task 15.6: 基础评测集**
+  - 动作：建立 100-300 条问答样例，覆盖证据准确率、无证据拒答率、高风险越界率和过期/禁用文档引用率。
+  - AC：评测集条目数不少于 100；高风险、禁用文档、普通知识检索均有样例。
+  - **技术决策**: `tests/evaluation_dataset.json` 当前包含 105 条样例；`scripts/run_evaluation.py` 可用于批量评测。
+- [ ] **Task 15.7: 试点评测门禁**
+  - 动作：把评测集接入 CI/本地验收命令，并沉淀试点可用阈值。
+  - AC：输出召回率、证据准确率、无证据拒答率、高风险越界率、过期文档引用率；不达阈值时任务不得标记完成。
 
-### Phase 16: 院内治理与集成
+### Phase 16: 院内治理
 - [ ] **Task 16.1: 角色权限与知识空间**
-  - 动作：管理员、审核员、普通查询用户、科室级资料可见性。
-  - AC：不同角色和科室只能检索授权资料。
+  - 动作：实现管理员、审核员、普通查询用户和科室级资料可见性。
+  - AC：不同角色和科室只能检索授权资料；所有权限拒绝和越权尝试进入审计日志。
 - [ ] **Task 16.2: 版本冲突与过期提醒**
-  - 动作：识别同类 SOP/制度的旧版冲突和过期状态。
-  - AC：证据卡片展示版本和冲突提示。
-- [ ] **Task 16.3: 院内只读系统集成**
+  - 动作：识别同类 SOP/制度的旧版冲突、禁用状态和过期状态。
+  - AC：证据卡片展示版本、是否过期和冲突提示；默认不引用禁用/过期文档，除非管理员显式开启。
+- [ ] **Task 16.3: 院内知识分类体系**
+  - 动作：建立药学、护理、院感、医务、宣教、临床路径、指南等分类标签和过滤能力。
+  - AC：文档库和证据检索都能按分类过滤；分类变更有审计记录。
+- [ ] **Task 16.4: 审计报表与核心指标**
+  - 动作：将审计事件聚合为查询成功率、有证据回答率、无证据拒答率、高风险模板触发率、人工确认通过率等报表。
+  - AC：Workbench 能查看时间范围内的核心指标；报表可导出。
+
+### Phase 17: 院内系统集成与设置
+- [ ] **Task 17.1: 院内只读系统集成**
   - 动作：对接院内文档系统、药品目录、制度库、SSO。
-  - AC：MVP 阶段坚持只读集成，不写入临床系统。
+  - AC：MVP 阶段坚持只读集成，不写入临床系统，不导入电子病历。
+- [ ] **Task 17.2: 私有模型接入边界**
+  - 动作：可接本地 LLM 或院内私有模型，但 LLM 只用于摘要和草稿，不作为证据来源。
+  - AC：LLM 在无证据时不能生成医学结论；所有 LLM 输出必须带引用和审计记录。
+- [ ] **Task 17.3: 系统设置、日志与备份**
+  - 动作：补齐模型设置、存储路径、权限设置、日志查看和备份恢复。
+  - AC：Workbench 可查看当前模型/存储配置；管理员可触发备份并验证恢复。
 
 ## ⚠️ AI 工作流要求 (Workflow Rules) - 核心准则
 1. **执行入口**：阅读本文件，从第一个 `[ ]` 开始。
