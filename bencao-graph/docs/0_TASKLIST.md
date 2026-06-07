@@ -1,7 +1,63 @@
 # 0_TASKLIST.md: 开发任务与进度追踪 (Vibe Template)
 
 ## 🎯 当前迭代目标 (Current Sprint Goal)
-基于 Kùzu 和 RAG 技术，完成 BenCao-Graph 医疗知识问答系统核心架构的重构与 MVP 开发，实现从 JSON 数据到图谱查询及 LLM 增强问答的完整链路。
+基于 `docs/medical/医疗机构本地知识证据工作台.md`，将 BenCao-Graph 独立演进为 **BenCao Evidence**：面向医疗机构内部的本地知识证据工作台。产品叙事从“医疗 AI 问答/科普卡”收缩为“院内授权文档优先、证据可追溯、风险可审计、无证据不回答”的专业检索工作台。
+
+## 🧭 独立演进任务清单 (BenCao Evidence)
+
+### Phase 13: 产品收缩与边界重置
+- [x] **Task 13.1: 独立产品定位**
+  - 动作：明确 BenCao-Graph 作为知识引擎基础，产品名演进为 BenCao Evidence，不再依附 NanoMate/AgentMate 的数字人、IM、通用 Agent 执行叙事。
+  - AC：默认服务名和任务清单体现 BenCao Evidence；医疗产品文档不再把 NanoMate/AgentMate 作为默认组成部分。
+  - **技术决策**: 保留现有 Kùzu、DocChunk、FastAPI、风险标注和文档导入能力，优先演进证据工作台 API。
+- [ ] **Task 13.2: PRD 与架构文档同步**
+  - 动作：更新 `1_PRD.md`、`2_ARCHITECTURE.md`、`README.md`，删除“科普问答优先”和“LLM 润色优先”的历史表述。
+  - AC：文档明确声明不做诊断、处方、患者自助问诊、电子病历读写和端侧系统命令执行。
+
+### Phase 14: 机构知识库 MVP
+- [ ] **Task 14.1: 文档元数据升级**
+  - 动作：为文档补充来源部门、版本号、生效日期、文档类别、启停用状态、上传人和文件 hash。
+  - AC：`GET /api/v1/docs/list` 返回上述字段；禁用文档不进入证据检索默认召回。
+- [x] **Task 14.2: 证据检索 API**
+  - 动作：新增 `POST /api/v1/evidence/search`，面向工作台返回 evidence cards，而不是默认给出诊疗式结论。
+  - AC：响应包含 `query`、`status`、`risk_level`、`evidence_cards`、`answer_policy`、`disclaimer`、`audit_event_id`。
+  - **技术决策**: 复用现有 NLU + QueryPlanner + GraphRetriever + DocChunk fallback，先将结果标准化为卡片。
+- [x] **Task 14.3: 无证据拒答策略**
+  - 动作：当检索不到证据时，接口返回 `status=refused_no_evidence` 和边界提示。
+  - AC：无证据时 `evidence_cards=[]`，不生成医学结论。
+  - **技术决策**: 证据搜索接口以证据数量作为回答闸门；chat 继续保留模板模式用于兼容。
+- [x] **Task 14.4: 基础审计日志**
+  - 动作：记录 evidence/search 与 chat 的查询、风险等级、证据数量、高风险触发、拒答状态和证据标识。
+  - AC：`GET /api/v1/audit/events` 可查看最近审计事件。
+  - **技术决策**: 在同一持久化目录下使用轻量 SQLite 审计库 `audit_events.db`；若当前运行环境不可写，则降级到系统临时目录，避免影响检索服务启动。
+- [ ] **Task 14.5: 管理后台 API 补强**
+  - 动作：支持文档删除、禁用、版本管理、重建索引、导入报告。
+  - AC：管理员能看到文档处理状态、失败原因和最新版本。
+
+### Phase 15: 药学/护理试点能力
+- [ ] **Task 15.1: 医学实体别名体系**
+  - 动作：建立疾病、药品通用名、商品名、缩写、检查、科室、SOP 名称的别名索引。
+  - AC：FlashText/FTS 召回候选，RapidFuzz 仅用于候选精排；10 万级词典仍快速响应。
+- [ ] **Task 15.2: 风险分级统一**
+  - 动作：统一 `public_basic`、`clinical_context`、`high_risk` 三级风险；高风险只做资料提取。
+  - AC：剂量、禁忌、相互作用、特殊人群用药、复杂治疗路径必须触发高风险模板。
+- [ ] **Task 15.3: 宣教/咨询草稿工作流**
+  - 动作：支持健康宣教草稿、药学咨询答复草稿、人工确认、修改留痕。
+  - AC：草稿必须引用证据，人工确认状态可审计。
+- [ ] **Task 15.4: 评测集**
+  - 动作：建立 100-300 条院内问答样例。
+  - AC：覆盖证据准确率、无证据拒答率、高风险越界率、过期文档引用率。
+
+### Phase 16: 院内治理与集成
+- [ ] **Task 16.1: 角色权限与知识空间**
+  - 动作：管理员、审核员、普通查询用户、科室级资料可见性。
+  - AC：不同角色和科室只能检索授权资料。
+- [ ] **Task 16.2: 版本冲突与过期提醒**
+  - 动作：识别同类 SOP/制度的旧版冲突和过期状态。
+  - AC：证据卡片展示版本和冲突提示。
+- [ ] **Task 16.3: 院内只读系统集成**
+  - 动作：对接院内文档系统、药品目录、制度库、SSO。
+  - AC：MVP 阶段坚持只读集成，不写入临床系统。
 
 ## ⚠️ AI 工作流要求 (Workflow Rules) - 核心准则
 1. **执行入口**：阅读本文件，从第一个 `[ ]` 开始。

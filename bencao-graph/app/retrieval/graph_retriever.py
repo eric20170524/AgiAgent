@@ -48,7 +48,25 @@ class GraphRetriever:
             
         # 2. Determine Normalized Relation & Risk Level
         risk_level = "public_basic"
-        normalized_relation = "UNKNOWN"
+        intent_relation_map = {
+            "disease_symptom": "HAS_SYMPTOM",
+            "symptom_disease": "HAS_SYMPTOM",
+            "disease_cause": "HAS_CAUSE",
+            "disease_prevent": "HAS_PREVENTION",
+            "disease_not_food": "NO_EAT",
+            "food_not_disease": "NO_EAT",
+            "disease_check": "NEED_CHECK",
+            "check_disease": "NEED_CHECK",
+            "disease_department": "BELONGS_TO",
+            "disease_cureway": "HAS_TREATMENT",
+            "disease_lasttime": "HAS_TREATMENT_PERIOD",
+            "disease_cureprob": "HAS_PROGNOSIS",
+            "disease_easyget": "HAS_SUSCEPTIBLE_POPULATION",
+            "disease_desc": "HAS_DESCRIPTION",
+            "disease_acompany": "ACOMPANY_WITH",
+            "document_query": "DOCUMENT_MENTION",
+        }
+        normalized_relation = intent_relation_map.get(intent, "UNKNOWN")
         predicate = ev.get("predicate")
         
         if not predicate:

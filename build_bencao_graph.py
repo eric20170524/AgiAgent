@@ -81,6 +81,14 @@ def main():
     # 1. 复制核心代码和配置
     print_step("Copying bencao-graph app and configs...")
     shutil.copytree(bencao_src / "app", dist_dir / "app", dirs_exist_ok=True)
+    if (bencao_src / "bin").exists():
+        shutil.copytree(bencao_src / "bin", dist_dir / "bin", dirs_exist_ok=True)
+    if (bencao_src / "assets").exists():
+        shutil.copytree(bencao_src / "assets", dist_dir / "assets", dirs_exist_ok=True)
+    if (bencao_src / "scripts").exists():
+        shutil.copytree(bencao_src / "scripts", dist_dir / "scripts", dirs_exist_ok=True)
+    if (bencao_src / "run_bencao_evidence.py").exists():
+        shutil.copy(bencao_src / "run_bencao_evidence.py", dist_dir / "run_bencao_evidence.py")
     for f in ["pyproject.toml", "uv.lock", "README.md"]:
         if (bencao_src / f).exists():
             shutil.copy(bencao_src / f, dist_dir / f)

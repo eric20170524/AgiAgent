@@ -1,10 +1,6 @@
-import asyncio
 from typing import Dict, Any, List
 from loguru import logger
 from app.core.config import settings
-from app.nlu.entity_extractor import EntityExtractor
-from app.nlu.intent_classifier import IntentClassifier
-from app.retrieval.graph_retriever import GraphRetriever
 
 class AnswerGenerator:
     """
@@ -121,7 +117,7 @@ class QAPipeline:
         self._is_initialized = True
         logger.info("QAPipeline initialization complete.")
 
-    async def run(self, question: str, mode: str = "auto") -> Dict[str, Any]:
+    async def run(self, question: str, mode: str = "auto", top_k: int = None) -> Dict[str, Any]:
         if not self._is_initialized:
             self.initialize()
             
@@ -139,7 +135,8 @@ class QAPipeline:
         logger.info(f"NLU Match -> Intent: {intent.get('name')} (conf: {intent.get('confidence', 0):.2f}) | Entities: {[e.get('name') for e in entities]}")
 
         # 3. Planning & Retrieval
-        plan = self.planner.build_query(nlu_result, limit=settings.max_evidence_items, query_text=effective_question)
+        evidence_limit = top_k or settings.max_evidence_items
+        plan = self.planner.build_query(nlu_result, limit=evidence_limit, query_text=effective_question)
         evidence = self.retriever.retrieve(plan)
         
         # 4. Fallback to document_query if no graph evidence found
@@ -149,7 +146,7 @@ class QAPipeline:
                 "entities": nlu_result["entities"], 
                 "intent": {"name": "document_query"}
             }
-            plan = self.planner.build_query(fallback_nlu, limit=settings.max_evidence_items, query_text=effective_question)
+            plan = self.planner.build_query(fallback_nlu, limit=evidence_limit, query_text=effective_question)
             evidence = self.retriever.retrieve(plan)
             # Update intent so generator knows we fell back
             if evidence:
@@ -165,6 +162,7 @@ class QAPipeline:
 
         return {
             "question": question,
+            "answer": template_answer,
             "template_answer": template_answer,
             "nlu": nlu_result,
             "plan": plan,

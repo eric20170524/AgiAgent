@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
 from loguru import logger
 import os
 import sys
@@ -11,7 +12,7 @@ from app.core.config import initialize_persistent_data, settings
 
 initialize_persistent_data()
 
-from app.api.v1.endpoints import router as api_v1_router
+from app.api.v1.endpoints import router as api_v1_router  # noqa: E402
 
 # Filter out /health endpoint requests from uvicorn access logs
 class EndpointFilter(logging.Filter):
@@ -89,7 +90,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="A lightweight medical knowledge graph Q&A API",
+    description="A local medical knowledge evidence workbench API",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -104,6 +105,25 @@ app.add_middleware(
 )
 
 app.include_router(api_v1_router, prefix="/api/v1")
+
+@app.get("/", include_in_schema=False)
+async def root_workbench():
+    return await workbench()
+
+@app.get("/workbench", response_class=HTMLResponse, include_in_schema=False)
+async def workbench():
+    workbench_path = Path(__file__).resolve().parent / "ui" / "workbench.html"
+    return HTMLResponse(workbench_path.read_text(encoding="utf-8"))
+
+@app.get("/app-icon.png", include_in_schema=False)
+async def app_icon_png():
+    icon_path = Path(__file__).resolve().parents[1] / "assets" / "icons" / "bencao-evidence-icon.png"
+    return FileResponse(icon_path)
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    icon_path = Path(__file__).resolve().parents[1] / "assets" / "icons" / "bencao-evidence-icon.ico"
+    return FileResponse(icon_path)
 
 @app.get("/health", tags=["System"])
 async def health_check():

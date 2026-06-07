@@ -35,6 +35,9 @@ dev = [
     "pytest-asyncio>=0.23.7",
     "ruff>=0.4.8",
 ]
+desktop = [
+    "pywebview>=5.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

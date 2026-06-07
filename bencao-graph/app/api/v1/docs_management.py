@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field
-from typing import List, Dict, Any
+from typing import List
 import os
 from loguru import logger
 from app.docs_manager.metadata import docs_metadata_manager
