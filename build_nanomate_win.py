@@ -6,7 +6,7 @@ NanoMate Release Builder for Windows (Modular Package)
 1. 使用 PyArmor 对 Python 源代码（nanobot和backend）进行保护。
 2. 收集预构建好的前端 (NanoMate/web/dist)。
 3. 打包为 `NanoMate_v{version}_{date}_win.ai` 文件。
-4. 生成 Windows 一键启动脚本，支持检测并联合解压 bencao-graph.ai 和 agent-os.ai。
+4. 生成 Windows 一键启动脚本，支持检测并联合解压 agent-os.ai。
 """
 
 import os
@@ -371,38 +371,6 @@ echo 1 > "%INSTALL_FLAG%"
 
 :check_other_modules
 :: ==================== 检测并解密/解包附加独立模块 ====================
-:: Check and unpack bencao-graph.ai
-set "BENCAO_AI="
-for /f "delims=" %%I in ('dir /b /a-d /o-n "%~dp0bencao-graph*.ai" 2^>nul') do (
-    set "BENCAO_AI=%%I"
-    goto :found_bencao
-)
-:found_bencao
-if not "!BENCAO_AI!"=="" (
-    set "BENCAO_FLAG=%TARGET_DIR%\bencao-graph\.installed_!BENCAO_AI!"
-    if exist "!BENCAO_FLAG!" (
-        if not exist "%TARGET_DIR%\bencao-graph\pyproject.toml" del "!BENCAO_FLAG!" >nul 2>&1
-    )
-    if exist "!BENCAO_FLAG!" (
-        if not exist "%TARGET_DIR%\bencao-graph\packages" del "!BENCAO_FLAG!" >nul 2>&1
-    )
-    if not exist "!BENCAO_FLAG!" (
-        echo Unpacking bencao-graph: !BENCAO_AI!...
-        echo [%DATE% %TIME%] Unpacking !BENCAO_AI! to %TARGET_DIR%\bencao-graph... >> "%STARTUP_LOG%"
-        if exist "%TARGET_DIR%\bencao-graph" rmdir /s /q "%TARGET_DIR%\bencao-graph"
-        mkdir "%TARGET_DIR%\bencao-graph"
-        tar -xf "%~dp0!BENCAO_AI!" -C "%TARGET_DIR%\bencao-graph" >> "%STARTUP_LOG%" 2>&1
-        if !ERRORLEVEL! NEQ 0 (
-            echo [ERROR] Failed to extract !BENCAO_AI! archive!
-            echo [%DATE% %TIME%] [ERROR] Failed to extract !BENCAO_AI! archive! >> "%STARTUP_LOG%"
-            pause
-            exit /b 1
-        )
-        del "%TARGET_DIR%\bencao-graph\.installed_*.ai" >nul 2>&1
-        echo 1 > "!BENCAO_FLAG!"
-    )
-)
-
 :: Check and unpack agent-os.ai
 set "AGENTOS_AI="
 for /f "delims=" %%I in ('dir /b /a-d /o-n "%~dp0agent-os*.ai" 2^>nul') do (
@@ -484,75 +452,6 @@ if exist "packages" (
     )
 ) else (
     "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras > logs\install.log 2>&1
-)
-
-if exist "bencao-graph" (
-    echo Syncing bencao-graph dependencies...
-    echo [%DATE% %TIME%] --- Syncing bencao-graph dependencies --- >> "%STARTUP_LOG%"
-    cd bencao-graph
-    if exist .venv (
-        if not exist .venv\Scripts\python.exe (
-            echo   [Diagnostic] Corrupted or incomplete bencao-graph virtual environment detected. Cleaning up...
-            rmdir /s /q .venv >nul 2>&1
-            if exist .venv (
-                echo   [WARNING] .venv is locked. Attempting to rename...
-                set "BAK_NAME=.venv_bak_!RANDOM!"
-                move .venv "!BAK_NAME!" >nul 2>&1
-                start /b cmd /c "rmdir /s /q ""!BAK_NAME!"" >nul 2>&1"
-            )
-        )
-    )
-    if not exist .venv (
-        echo   Creating virtual environment for bencao-graph...
-        echo [%DATE% %TIME%] Creating virtual env... >> "..\logs\install.log"
-        "!UV_EXE!" venv --python "!PYTHON_EXE!" .venv >> "..\logs\install.log" 2>&1
-    )
-    set "BENCAO_VENV_PY=!TARGET_DIR!\bencao-graph\.venv\Scripts\python.exe"
-    echo   Installing dependencies from wheels/local mirror...
-    set "SYNC_FAILED=0"
-    if exist "packages" (
-        "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" --no-index --find-links packages -e . >> "..\logs\install.log" 2>&1
-        if !ERRORLEVEL! NEQ 0 (
-            echo   WARNING: Offline wheel sync failed. Trying online fallback...
-            echo [%DATE% %TIME%] Offline wheel sync failed, trying online fallback... >> "..\logs\install.log"
-            "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" -e . >> "..\logs\install.log" 2>&1
-            if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
-        )
-    ) else (
-        "!UV_EXE!" pip install --python "!BENCAO_VENV_PY!" -e . >> "..\logs\install.log" 2>&1
-        if !ERRORLEVEL! NEQ 0 set "SYNC_FAILED=1"
-    )
-    
-    if "!SYNC_FAILED!"=="1" (
-        echo.
-        echo ============================================================
-        echo [ERROR] bencao-graph dependency installation failed!
-        echo Please inspect logs\install.log for detailed errors.
-        echo showing last 20 lines of logs\install.log below:
-        echo ------------------------------------------------------------
-        powershell -NoProfile -Command "Get-Content -Path '..\logs\install.log' | Select-Object -Last 20"
-        echo ============================================================
-        echo.
-        pause
-    ) else (
-        echo   Verifying virtual environment integrity...
-        "!BENCAO_VENV_PY!" -c "import sys, kuzu; print('    Python version:', sys.version); print('    Kuzu version:', kuzu.__version__)" >> "..\logs\install.log" 2>&1
-        if !ERRORLEVEL! NEQ 0 (
-            echo.
-            echo ============================================================
-            echo [ERROR] bencao-graph verification failed!
-            echo Core dependencies like Kuzu cannot be loaded inside the venv.
-            echo showing error diagnostic output below:
-            echo ------------------------------------------------------------
-            "!BENCAO_VENV_PY!" -c "import kuzu"
-            echo ============================================================
-            echo.
-            pause
-        ) else (
-            echo   bencao-graph environment verified successfully.
-        )
-    )
-    cd ..
 )
 
 if exist "agent-os" (

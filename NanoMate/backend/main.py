@@ -64,7 +64,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from app.api.v1.endpoints import nanobot, llm_proxy, knowledge, engineering, license as license_endpoint
+from app.api.v1.endpoints import nanobot, llm_proxy, engineering, license as license_endpoint
 from app.utils.logger import get_logger, api_logger
 
 # 创建根日志记录器，合并写入 nanobot.log
@@ -206,16 +206,6 @@ async def shutdown_event():
         await service.agent_stop()
         root_logger.info("Successfully stopped nanobot daemon processes.")
 
-        # Ensure bencao-graph service started by the GUI is also stopped
-        root_logger.info("Stopping associated bencao-graph service if running...")
-        import subprocess
-        subprocess.run(
-            "pkill -f 'uvicorn app.main:app --host 0.0.0.0 --port'", 
-            shell=True, 
-            stdout=subprocess.DEVNULL, 
-            stderr=subprocess.DEVNULL
-        )
-        root_logger.info("Associated bencao-graph service stopped.")
     except Exception as e:
         root_logger.error(f"Error during shutdown: {e}", exc_info=True)
 
@@ -224,7 +214,6 @@ async def shutdown_event():
 app.include_router(license_endpoint.router, prefix="/api/v1/license", tags=["license"])
 app.include_router(nanobot.router, prefix="/api/v1/nanobot", tags=["nanomate"])
 app.include_router(llm_proxy.router, prefix="/api/v1/llm/v1", tags=["llm-proxy"])
-app.include_router(knowledge.router, prefix="/api/v1/nanobot/knowledge", tags=["knowledge-proxy"])
 app.include_router(engineering.router, prefix="/api/v1/nanomate/engineering", tags=["engineering"])
 
 

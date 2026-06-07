@@ -79,8 +79,6 @@ class API:
     """
     def __init__(self, port):
         self.port = port
-        self.bencao_port = None
-        self.bencao_process = None
 
     def get_backend_port(self):
         """Returns the dynamic port the backend is running on."""
@@ -133,81 +131,6 @@ class API:
                     continue
             return ""
         
-    def start_bencao_graph(self):
-        """Starts bencao-graph service on an available dynamic port."""
-        if self.bencao_process and self.bencao_process.poll() is None:
-            return {"status": "success", "port": self.bencao_port}
-            
-        import subprocess
-        import portpicker
-        import platform
-        try:
-            self.bencao_port = portpicker.pick_unused_port()
-            logger.info(f"Starting bencao-graph on dynamic port {self.bencao_port}")
-            
-            # Locate bencao-graph directory (handles both dev and packaged environments)
-            bencao_dir = os.path.abspath(os.path.join(base_dir, "bencao-graph")) # Packaged
-            if not os.path.exists(bencao_dir):
-                bencao_dir = os.path.abspath(os.path.join(base_dir, "..", "bencao-graph")) # Dev
-            if not os.path.exists(bencao_dir):
-                bencao_dir = os.path.abspath(os.path.join(os.getcwd(), "bencao-graph")) # Fallback
-            
-            venv_python = os.path.join(bencao_dir, ".venv", "Scripts", "python.exe")
-            if os.path.exists(venv_python):
-                cmd = [venv_python, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(self.bencao_port)]
-            else:
-                cmd = ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(self.bencao_port)]
-
-            env = os.environ.copy()
-            env["PORT"] = str(self.bencao_port)
-            # Inject NanoMate's dynamic port so bencao-graph can reach the LLM proxy
-            env["NANOMATE_PORT"] = str(self.port)
-            # Override LLM_BASE_URL via pydantic_settings environment variable mapping
-            env["LLM_BASE_URL"] = f"http://127.0.0.1:{self.port}/api/v1/llm/v1"
-            # Explicitly enable embedding feature in packaged environments
-            env["ENABLE_EMBEDDING"] = "true"
-
-            # Use CREATE_NEW_PROCESS_GROUP to allow sending CTRL_BREAK_EVENT or taskkill tree
-            CREATE_NEW_PROCESS_GROUP = 0x00000200
-            self.bencao_process = subprocess.Popen(cmd, env=env, cwd=bencao_dir, creationflags=CREATE_NEW_PROCESS_GROUP)
-            return {"status": "success", "port": self.bencao_port}
-        except Exception as e:
-            logger.error(f"Failed to start bencao-graph: {e}")
-            self.bencao_port = None
-            self.bencao_process = None
-            return {"status": "error", "error": str(e)}
-
-    def stop_bencao_graph(self):
-        """Stops the dynamically started bencao-graph service."""
-        if not self.bencao_process:
-            return {"status": "success"}
-            
-        import subprocess
-        try:
-            logger.info(f"Stopping bencao-graph process PID {self.bencao_process.pid} on port {self.bencao_port}")
-            self.bencao_process.terminate()
-            try:
-                self.bencao_process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                logger.warning("bencao-graph did not terminate gracefully, killing it.")
-                self.bencao_process.kill()
-            
-            self.bencao_port = None
-            self.bencao_process = None
-            return {"status": "success"}
-        except Exception as e:
-            logger.error(f"Failed to stop bencao-graph: {e}")
-            return {"status": "error", "error": str(e)}
-
-    def get_bencao_status(self):
-        """Returns the status and port of bencao-graph."""
-        is_running = self.bencao_process is not None and self.bencao_process.poll() is None
-        return {
-            "status": "success",
-            "running": is_running,
-            "port": self.bencao_port if is_running else None
-        }
-
     def run_local_command(self, command: str):
         """Execute a local shell command in the background (used for managing external services)."""
         import subprocess
@@ -218,30 +141,6 @@ class API:
             return {"status": "success"}
         except Exception as e:
             logger.error(f"Failed to execute local command: {e}")
-            return {"status": "error", "error": str(e)}
-
-    def select_local_files(self):
-        """Opens a native file dialog to select local documents for import."""
-        try:
-            global gui_window
-            if not gui_window:
-                return {"status": "error", "error": "GUI window not found."}
-                
-            file_types = ('Document Files (*.pdf;*.docx;*.txt;*.md)', 'All files (*.*)')
-            result = gui_window.create_file_dialog(
-                webview.OPEN_DIALOG,
-                allow_multiple=True,
-                file_types=file_types
-            )
-            
-            # result is a tuple of file paths if successful, or None if cancelled
-            if result:
-                return {"status": "success", "files": list(result)}
-            else:
-                return {"status": "cancelled", "files": []}
-                
-        except Exception as e:
-            logger.error(f"Error selecting local files: {e}")
             return {"status": "error", "error": str(e)}
 
     def open_workspace_file(self, path):
@@ -265,10 +164,6 @@ class API:
         except Exception as e:
             logger.error(f"Error opening file {path}: {e}")
             return {"status": "error", "error": str(e)}
-
-    def open_local_file(self, path):
-        """Opens an arbitrary local file selected by the user during document import."""
-        return self.open_workspace_file(path)
 
     def open_in_file_manager(self, path):
         """Opens the directory or parent directory of a file in the system file manager."""
