@@ -48,23 +48,57 @@ class GraphRetriever:
             
         # 2. Determine Normalized Relation & Risk Level
         risk_level = "public_basic"
-        normalized_relation = "UNKNOWN"
+        intent_relation_map = {
+            "disease_symptom": "HAS_SYMPTOM",
+            "symptom_disease": "HAS_SYMPTOM",
+            "disease_cause": "HAS_CAUSE",
+            "disease_prevent": "HAS_PREVENTION",
+            "disease_not_food": "NO_EAT",
+            "food_not_disease": "NO_EAT",
+            "disease_check": "NEED_CHECK",
+            "check_disease": "NEED_CHECK",
+            "disease_department": "BELONGS_TO",
+            "disease_cureway": "HAS_TREATMENT",
+            "disease_lasttime": "HAS_TREATMENT_PERIOD",
+            "disease_cureprob": "HAS_PROGNOSIS",
+            "disease_easyget": "HAS_SUSCEPTIBLE_POPULATION",
+            "disease_desc": "HAS_DESCRIPTION",
+            "disease_acompany": "ACOMPANY_WITH",
+            "document_query": "DOCUMENT_MENTION",
+        }
+        normalized_relation = intent_relation_map.get(intent, "UNKNOWN")
         predicate = ev.get("predicate")
         
-        if not predicate:
-            if "drug" in intent or "cureway" in intent or "cureprob" in intent:
-                risk_level = "clinical_context"
-        else:
-            normalized_relation = predicate
-            if predicate in ["COMMON_DRUG", "RECOMMEND_DRUG", "HAS_TREATMENT", "HAS_INDICATION"]:
-                risk_level = "clinical_context"
-            elif predicate in ["HAS_DOSAGE", "HAS_CONTRAINDICATION", "HAS_INTERACTION", "HAS_ADVERSE_REACTION", "HAS_PRECAUTION"]:
+        if ev.get("source") == "document_rag":
+            content = ev.get("content", "") or ""
+            # Check high risk keywords
+            high_risk_keywords = ["剂量", "用法", "用量", "服用", "禁忌", "相互作用", "不良反应", "副作用", "注意事项", "孕妇", "儿童", "老人", "孕期", "哺乳期", "肝肾功能", "治疗路径", "治疗方案"]
+            clinical_keywords = ["治疗", "药物", "手术", "疗效", "诊断"]
+            
+            if any(k in content for k in high_risk_keywords):
                 risk_level = "high_risk"
-            elif predicate in ["HAS_SYMPTOM", "NEED_CHECK", "BELONGS_TO", "DO_EAT", "NO_EAT", "RECOMMEND_EAT", "ACOMPANY_WITH"]:
+            elif any(k in content for k in clinical_keywords):
+                risk_level = "clinical_context"
+            else:
                 risk_level = "public_basic"
+        else:
+            if not predicate:
+                if any(k in intent for k in ["drug", "cureway", "cureprob", "dosage", "contraindication", "interaction", "precaution", "pathway"]):
+                    if any(k in intent for k in ["dosage", "contraindication", "interaction", "precaution", "pathway"]):
+                        risk_level = "high_risk"
+                    else:
+                        risk_level = "clinical_context"
+            else:
+                normalized_relation = predicate
+                if predicate in ["COMMON_DRUG", "RECOMMEND_DRUG", "HAS_TREATMENT", "HAS_INDICATION"]:
+                    risk_level = "clinical_context"
+                elif predicate in ["HAS_DOSAGE", "HAS_CONTRAINDICATION", "HAS_INTERACTION", "HAS_ADVERSE_REACTION", "HAS_PRECAUTION", "HAS_TREATMENT_PATHWAY"]:
+                    risk_level = "high_risk"
+                elif predicate in ["HAS_SYMPTOM", "NEED_CHECK", "BELONGS_TO", "DO_EAT", "NO_EAT", "RECOMMEND_EAT", "ACOMPANY_WITH"]:
+                    risk_level = "public_basic"
 
         # Explicit intent overrides for high risk queries (future-proofing)
-        if intent in ["disease_dosage", "disease_contraindication", "drug_interaction"]:
+        if intent in ["disease_dosage", "disease_contraindication", "drug_interaction", "disease_precaution", "treatment_pathway", "high_risk_fallback"]:
             risk_level = "high_risk"
 
         ev["normalized_relation"] = normalized_relation
@@ -151,11 +185,24 @@ class GraphRetriever:
     def _execute_doc_query(self, query_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         params = query_plan.get("params", {})
         entity_name = params.get("name", "")
+        if not entity_name:
+            return []
+            
         query_text = params.get("query_text", "")
         limit = int(params.get("limit", settings.max_evidence_items))
         terms = self._extract_doc_terms(query_text, entity_name)
 
         candidates: List[Dict[str, Any]] = []
+
+        from app.docs_manager.metadata import docs_metadata_manager
+        try:
+            disabled_files = {
+                d["file_path"] for d in docs_metadata_manager.get_all_documents()
+                if not d.get("is_enabled", 1)
+            }
+        except Exception as e:
+            logger.warning(f"Failed to fetch disabled documents: {e}")
+            disabled_files = set()
 
         def collect(cypher: str, cypher_params: Dict[str, Any], source: str):
             try:
@@ -172,8 +219,18 @@ class GraphRetriever:
                         ev["content"] = ev.pop("c.content")
                     if "e.name" in ev:
                         ev["entity"] = ev.pop("e.name")
+                    if ev.get("source_file") in disabled_files:
+                        continue
                     if not ocr_processor.is_readable(ev.get("content", ""), min_score=0.02):
                         continue
+                    
+                    # Filter out candidate chunks where entity_name is not present in filename or content
+                    content = ev.get("content", "") or ""
+                    source_file = ev.get("source_file", "") or ""
+                    filename = os.path.basename(source_file)
+                    if entity_name and (entity_name not in filename and entity_name not in content):
+                        continue
+                        
                     ev = self._annotate_evidence(ev, query_plan, source)
                     candidates.append(ev)
             except Exception as e:

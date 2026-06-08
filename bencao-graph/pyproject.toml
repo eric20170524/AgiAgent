@@ -27,6 +27,7 @@ dependencies = [
     "pillow>=10.0.0",
     "watchdog>=4.0.1",
     "flashtext>=2.7",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -34,6 +35,9 @@ dev = [
     "pytest>=8.2.2",
     "pytest-asyncio>=0.23.7",
     "ruff>=0.4.8",
+]
+desktop = [
+    "pywebview>=5.0",
 ]
 
 [tool.setuptools.packages.find]

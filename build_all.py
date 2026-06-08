@@ -3,15 +3,15 @@
 AgiAgent 统一构建脚本 (build_all.py)
 
 用法:
-    python build_all.py                          # 构建全部模块（当前平台）
+    python build_all.py                          # 构建默认模块（NanoMate + Agent-OS，当前平台）
     python build_all.py --modules nanomate       # 只构建 NanoMate
-    python build_all.py --modules nanomate bencao_graph agent_os
+    python build_all.py --modules bencao_graph   # 独立构建 BenCao-Graph
     python build_all.py --platform win           # 指定目标平台 mac / win
     python build_all.py --list-versions          # 显示各模块当前版本
 
 支持的模块:
     nanomate      - NanoMate GUI + backend（PyArmor 混淆）
-    bencao_graph  - 草本知识图谱（含 Kuzu DB + Embedding 模型）
+    bencao_graph  - 独立医疗知识证据引擎（含 Kuzu DB + Embedding 模型）
     agent_os      - Agent-OS 后台服务
 
 输出目录:
@@ -213,6 +213,7 @@ BUILD_FUNCS = {
 }
 
 ALL_MODULES = list(BUILD_FUNCS.keys())
+DEFAULT_MODULES = ["nanomate", "agent_os"]
 
 
 def summarize(results: dict[str, bool], platform: str, start_time: datetime.datetime):
@@ -260,10 +261,10 @@ def parse_args():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
-  python build_all.py                              # 构建全部模块（自动检测平台）
-  python build_all.py --platform win               # 为 Windows 构建全部
+  python build_all.py                              # 构建默认模块（NanoMate + Agent-OS）
+  python build_all.py --platform win               # 为 Windows 构建默认模块
   python build_all.py --modules nanomate           # 只构建 NanoMate
-  python build_all.py --modules bencao_graph agent_os --platform mac
+  python build_all.py --modules bencao_graph --platform mac
   python build_all.py --list-versions              # 查看各模块版本
         """,
     )
@@ -301,7 +302,7 @@ def main():
         return
 
     platform = args.platform
-    modules  = args.modules or ALL_MODULES
+    modules  = args.modules or DEFAULT_MODULES
 
     banner(f"AgiAgent 统一构建器   platform={platform}   modules={', '.join(modules)}")
 

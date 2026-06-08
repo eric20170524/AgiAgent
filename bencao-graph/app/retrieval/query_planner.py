@@ -83,7 +83,27 @@ class QueryPlanner:
             },
             "document_query": {
                 "cypher": "MATCH (c:DocChunk)-[r:MENTIONS_DISEASE|MENTIONS_DRUG]->(e) WHERE e.name = $name RETURN e.name, c.source_file, c.content LIMIT $limit",
-                "entity_type": "Disease" # Matches either Disease or Drug based on what NLU finds, but Disease is primary. 
+                "entity_type": "Disease" 
+            },
+            "disease_dosage": {
+                "cypher": "MATCH (d:Disease)-[:HAS_DOSAGE]->(r) WHERE d.name = $name RETURN d.name, r.name LIMIT $limit",
+                "entity_type": "Disease"
+            },
+            "disease_contraindication": {
+                "cypher": "MATCH (d:Disease)-[:HAS_CONTRAINDICATION]->(r) WHERE d.name = $name RETURN d.name, r.name LIMIT $limit",
+                "entity_type": "Disease"
+            },
+            "drug_interaction": {
+                "cypher": "MATCH (d:Disease)-[:HAS_INTERACTION]->(r) WHERE d.name = $name RETURN d.name, r.name LIMIT $limit",
+                "entity_type": "Disease"
+            },
+            "disease_precaution": {
+                "cypher": "MATCH (d:Disease)-[:HAS_PRECAUTION]->(r) WHERE d.name = $name RETURN d.name, r.name LIMIT $limit",
+                "entity_type": "Disease"
+            },
+            "treatment_pathway": {
+                "cypher": "MATCH (d:Disease)-[:HAS_TREATMENT_PATHWAY]->(r) WHERE d.name = $name RETURN d.name, r.name LIMIT $limit",
+                "entity_type": "Disease"
             }
         }
 

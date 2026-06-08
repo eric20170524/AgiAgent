@@ -6,7 +6,7 @@ NanoMate Release Builder for macOS/Linux (Modular Package)
 1. 使用 PyArmor 对 Python 源代码（nanobot和backend）进行保护。
 2. 收集预构建好的前端 (NanoMate/web/dist)。
 3. 打包为 `NanoMate_v{version}_{date}_mac.ai` 文件。
-4. 生成 Mac 一键启动脚本，支持检测并联合解压 bencao-graph.ai 和 agent-os.ai。
+4. 生成 Mac 一键启动脚本，支持检测并联合解压 agent-os.ai。
 """
 
 import os
@@ -343,28 +343,6 @@ if [ "$NEED_INSTALL" = true ]; then
     echo "$CURRENT_ARCHIVE_SIG" > "$INSTALLED_VERSION_FILE"
 fi
 
-# ==================== 检测并解密/解包附加独立模块 ====================
-# 检查是否存在 bencao-graph.ai 并解压
-BENCAO_AI=$(ls "$SCRIPT_DIR"/bencao-graph*.ai 2>/dev/null | sort -V | tail -n 1)
-if [ -n "$BENCAO_AI" ] && [ -f "$BENCAO_AI" ]; then
-    BENCAO_VER_FILE="$TARGET_DIR/bencao-graph/.installed_version"
-    BENCAO_CUR_NAME=$(basename "$BENCAO_AI")
-    BENCAO_CUR_SIG=$(archive_signature "$BENCAO_AI")
-    BENCAO_NEED_UNPACK=true
-    if [ -f "$BENCAO_VER_FILE" ]; then
-        if [ "$(cat "$BENCAO_VER_FILE")" == "$BENCAO_CUR_SIG" ]; then
-            BENCAO_NEED_UNPACK=false
-        fi
-    fi
-    if [ "$BENCAO_NEED_UNPACK" = true ]; then
-        echo "📦 Unpacking bencao-graph..."
-        rm -rf "$TARGET_DIR/bencao-graph"
-        mkdir -p "$TARGET_DIR/bencao-graph"
-        unzip -q -o "$BENCAO_AI" -d "$TARGET_DIR/bencao-graph"
-        echo "$BENCAO_CUR_SIG" > "$BENCAO_VER_FILE"
-    fi
-fi
-
 # 检查是否存在 agent-os.ai 并解压
 AGENTOS_AI=$(ls "$SCRIPT_DIR"/agent-os*.ai 2>/dev/null | sort -V | tail -n 1)
 if [ -n "$AGENTOS_AI" ] && [ -f "$AGENTOS_AI" ]; then
@@ -424,20 +402,7 @@ else
     uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
 fi
 
-# 2. Sync bencao-graph if present
-if [ -d "bencao-graph" ]; then
-    echo "Syncing bencao-graph dependencies..."
-    cd bencao-graph
-    if [ -d "packages" ]; then
-        uv sync --python 3.11 --all-extras --no-index --find-links packages >> "$LOG_FILE" 2>&1 || \\
-        uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
-    else
-        uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
-    fi
-    cd ..
-fi
-
-# 3. Sync agent-os if present
+# 2. Sync agent-os if present
 if [ -d "agent-os" ]; then
     echo "Syncing agent-os dependencies..."
     cd agent-os

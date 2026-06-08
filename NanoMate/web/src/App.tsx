@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { NanobotChat, NanobotDashboard, KnowledgeBase } from './pages/Nanobot';
+import { NanobotChat, NanobotDashboard } from './pages/Nanobot';
 import { Sidebar } from './components/Sidebar';
 import { JsonlViewerModal } from './components/JsonlViewerModal';
 import { licenseApi, LicenseStatus } from './services/nanobotService';
 import { LicenseActivationScreen } from './components/LicenseActivationScreen';
 
 const App: React.FC = () => {
-  const [activePage, setActivePage] = useState<'chat' | 'dashboard' | 'knowledgeBase'>('chat');
+  const [activePage, setActivePage] = useState<'chat' | 'dashboard'>('chat');
   const [jsonlPath, setJsonlPath] = useState<string | null>(null);
   
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
@@ -73,9 +73,6 @@ const App: React.FC = () => {
         <div className={`flex-1 flex flex-col min-h-0 ${activePage === 'dashboard' ? 'flex' : 'hidden'}`}>
           <NanobotDashboard />
         </div>
-        <div className={`flex-1 flex flex-col min-h-0 ${activePage === 'knowledgeBase' ? 'flex' : 'hidden'}`}>
-          <KnowledgeBase />
-        </div>
       </main>
       
 
@@ -86,4 +83,3 @@ const App: React.FC = () => {
 };
 
 export default App;
-

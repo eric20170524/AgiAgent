@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { History, MessageSquare, Terminal, Bot, LayoutDashboard, Hexagon, User, Languages, Database } from 'lucide-react';
+import { History, MessageSquare, Terminal, Bot, LayoutDashboard, Hexagon, User, Languages } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { getSessions } from '../services/nanobotService';
 
 interface SidebarProps {
   activePage: string;
-  setActivePage: (page: 'chat' | 'dashboard' | 'knowledgeBase') => void;
+  setActivePage: (page: 'chat' | 'dashboard') => void;
 }
 
 const LanguageSwitcher: React.FC = () => {
@@ -96,17 +96,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ activePage, setActivePage }) =
         >
           <LayoutDashboard size={18} className={activePage === 'dashboard' ? 'text-indigo-600' : 'text-slate-400'} />
           <span>{t('app.dashboard')}</span>
-        </button>
-        <button
-          onClick={() => setActivePage('knowledgeBase')}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-            activePage === 'knowledgeBase'
-              ? 'bg-emerald-50 text-emerald-700 shadow-sm border border-emerald-100/50'
-              : 'text-slate-600 hover:bg-slate-100 border border-transparent'
-          }`}
-        >
-          <Database size={18} className={activePage === 'knowledgeBase' ? 'text-emerald-600' : 'text-slate-400'} />
-          <span>{t('app.knowledgeBase')}</span>
         </button>
       </div>
 

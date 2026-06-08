@@ -17,7 +17,6 @@ const translations: Record<Locale, Translations> = {
     // App
     'app.chat': '对话',
     'app.dashboard': '仪表盘',
-    'app.knowledgeBase': '知识库',
     'app.user': '用户',
     'app.email': '邮件',
 
@@ -314,7 +313,6 @@ const translations: Record<Locale, Translations> = {
     // App
     'app.chat': 'Chat',
     'app.dashboard': 'Dashboard',
-    'app.knowledgeBase': 'Knowledge Base',
     'app.user': 'User',
     'app.email': 'Email',
 
@@ -646,4 +644,3 @@ export const useI18n = (): I18nContextType => {
   }
   return context;
 };
-

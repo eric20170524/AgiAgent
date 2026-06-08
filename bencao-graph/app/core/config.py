@@ -16,7 +16,7 @@ def initialize_persistent_data():
     try:
         # Local prepackaged data folder in code distribution
         local_data_dir = Path(__file__).resolve().parents[2] / "data"
-        logger.info(f"[Diagnostic] Initializing persistent data directories.")
+        logger.info("[Diagnostic] Initializing persistent data directories.")
         logger.info(f"[Diagnostic] PERSISTENT_DATA_DIR = {PERSISTENT_DATA_DIR}")
         logger.info(f"[Diagnostic] local_data_dir = {local_data_dir}")
         
@@ -25,7 +25,7 @@ def initialize_persistent_data():
             logger.info(f"[Diagnostic] Creating PERSISTENT_DATA_DIR: {PERSISTENT_DATA_DIR}")
             PERSISTENT_DATA_DIR.mkdir(parents=True, exist_ok=True)
         else:
-            logger.info(f"[Diagnostic] PERSISTENT_DATA_DIR already exists.")
+            logger.info("[Diagnostic] PERSISTENT_DATA_DIR already exists.")
         
         # 1. Copy docs_metadata.db if not present
         docs_db_name = "docs_metadata.db"
@@ -35,7 +35,7 @@ def initialize_persistent_data():
             if src_docs_db.exists():
                 logger.info(f"[Diagnostic] Copying prepackaged docs_metadata.db to persistent location: {dest_docs_db}")
                 shutil.copy2(src_docs_db, dest_docs_db)
-                logger.info(f"[Diagnostic] docs_metadata.db successfully copied.")
+                logger.info("[Diagnostic] docs_metadata.db successfully copied.")
             else:
                 logger.warning(f"[Diagnostic] Prepackaged docs_metadata.db not found at source: {src_docs_db}")
         else:
@@ -61,7 +61,7 @@ def initialize_persistent_data():
         logger.error(f"[Diagnostic] Failed to initialize persistent database directories: {e}", exc_info=True)
 
 class Settings(BaseSettings):
-    app_name: str = "BenCao-Graph"
+    app_name: str = "BenCao Evidence"
     app_env: str = "dev"
     app_host: str = "0.0.0.0"
     app_port: int = Field(default=18010, alias="PORT")
@@ -82,12 +82,12 @@ class Settings(BaseSettings):
     enable_ocr: bool = False  # OCR fallback for PDF extraction (macOS only)
 
     def model_post_init(self, __context):
-        # Prefer local prepackaged model if available in ./data/model/
+        # Prefer local prepackaged model if available in ./data/model/ and is not empty
         local_model_path = Path(__file__).resolve().parents[2] / "data" / "model" / self.embedding_model.split("/")[-1]
-        if local_model_path.exists():
+        if local_model_path.exists() and any(local_model_path.iterdir()):
             logger.info(f"[Diagnostic] Using local prepackaged embedding model: {local_model_path}")
             self.embedding_model = str(local_model_path)
-        elif (Path("./data/model") / self.embedding_model.split("/")[-1]).exists():
+        elif (Path("./data/model") / self.embedding_model.split("/")[-1]).exists() and any((Path("./data/model") / self.embedding_model.split("/")[-1]).iterdir()):
              local_path = Path("./data/model") / self.embedding_model.split("/")[-1]
              logger.info(f"[Diagnostic] Using local embedding model from CWD: {local_path}")
              self.embedding_model = str(local_path)

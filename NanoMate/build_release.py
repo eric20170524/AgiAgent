@@ -248,8 +248,6 @@ def main():
 
     import hashlib
     uv_lock_path = root_dir / "uv.lock"
-    bencao_src = root_dir.parent / "bencao-graph"
-    bencao_lock_path = bencao_src / "uv.lock"
     pkg_cache_dir = root_dir / ".pkg_cache"
     cache_packages_dir = pkg_cache_dir / "packages"
     cache_md5_file = pkg_cache_dir / "uv_lock_md5.txt"
@@ -257,9 +255,6 @@ def main():
     current_md5 = ""
     if uv_lock_path.exists():
         with open(uv_lock_path, "rb") as f:
-            current_md5 += hashlib.md5(f.read()).hexdigest()
-    if bencao_lock_path.exists():
-        with open(bencao_lock_path, "rb") as f:
             current_md5 += hashlib.md5(f.read()).hexdigest()
             
     cache_valid = False
@@ -280,12 +275,6 @@ def main():
         req_file = release_dir / "requirements.txt"
         run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--no-dev", "--output-file", str(req_file), "--all-extras"], cwd=root_dir)
 
-        bencao_req_file = None
-        # 同样导出 bencao-graph 的需求文件（不合并，以避免精确版本冲突）
-        if bencao_src.exists() and bencao_lock_path.exists():
-            bencao_req_file = release_dir / "bencao_requirements.txt"
-            run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--output-file", str(bencao_req_file)], cwd=bencao_src)
-
         # Ensure pip uses the same index if configured
         pip_args = []
         if "UV_INDEX_URL" in os.environ:
@@ -301,10 +290,6 @@ def main():
         
         print("  Downloading NanoMate dependencies...")
         run_cmd([sys.executable, "-m", "pip", "wheel"] + pip_args + ["-r", str(req_file), "--wheel-dir", str(cache_packages_dir)], cwd=root_dir)
-
-        if bencao_req_file and bencao_req_file.exists():
-            print("  Downloading bencao-graph dependencies...")
-            run_cmd([sys.executable, "-m", "pip", "wheel"] + pip_args + ["-r", str(bencao_req_file), "--wheel-dir", str(cache_packages_dir)], cwd=bencao_src)
 
         # 同时把基础构建工具也带上，确保万无一失
         run_cmd([sys.executable, "-m", "pip", "download"] + pip_args + ["setuptools", "hatchling", "uv", "wheel", "packaging", "--dest", str(cache_packages_dir)])
@@ -327,98 +312,6 @@ def main():
     shutil.copytree(web_dist, dist_dir / "web" / "dist", dirs_exist_ok=True)
     print("Web frontend copied successfully.")
     
-    # 4.5 集成 bencao-graph 知识库
-    print_step("Integrating bencao-graph knowledge base...")
-    bencao_src = root_dir.parent / "bencao-graph"
-    bencao_dist = dist_dir / "bencao-graph"
-    if bencao_src.exists():
-        bencao_dist.mkdir(parents=True, exist_ok=True)
-        
-        # 复制核心代码和配置
-        print("  Copying bencao-graph app and configs...")
-        shutil.copytree(bencao_src / "app", bencao_dist / "app", dirs_exist_ok=True)
-        for f in ["pyproject.toml", "uv.lock", "README.md"]:
-            if (bencao_src / f).exists():
-                shutil.copy(bencao_src / f, bencao_dist / f)
-                
-        # 精确复制数据库和元数据
-        print("  Copying Kuzu database and metadata...")
-        dest_data_dir = bencao_dist / "data"
-        dest_data_dir.mkdir(parents=True, exist_ok=True)
-        
-        # 1. Kuzu Databases (Legacy and CMKG)
-        for db_name in ["kuzu_db", "cmkg_kuzu_db"]:
-            bencao_db_src = bencao_src / "data" / db_name
-            if bencao_db_src.exists():
-                if bencao_db_src.is_dir():
-                    shutil.copytree(bencao_db_src, dest_data_dir / db_name, dirs_exist_ok=True)
-                else:
-                    shutil.copy(bencao_db_src, dest_data_dir / db_name)
-            else:
-                if db_name == "cmkg_kuzu_db":
-                    print_warning(f"data/{db_name} not found in bencao-graph. CMKG knowledge base might be missing.")
-            
-        # 2. docs_metadata.db
-        docs_db_src = bencao_src / "data" / "docs_metadata.db"
-        if docs_db_src.exists():
-            shutil.copy(docs_db_src, dest_data_dir / "docs_metadata.db")
-            
-        # 3. processed csv (only nodes for NLU entity extraction)
-        bencao_processed_src = bencao_src / "data" / "processed"
-        if bencao_processed_src.exists():
-            dest_processed_dir = dest_data_dir / "processed"
-            dest_processed_dir.mkdir(parents=True, exist_ok=True)
-            for csv_file in bencao_processed_src.glob("nodes_*.csv"):
-                shutil.copy(csv_file, dest_processed_dir / csv_file.name)
-            
-            # Phase 11: Copy CMKG processed nodes if they exist
-            bencao_cmkg_processed_src = bencao_processed_src / "cmkg"
-            if bencao_cmkg_processed_src.exists():
-                dest_cmkg_processed_dir = dest_processed_dir / "cmkg"
-                dest_cmkg_processed_dir.mkdir(parents=True, exist_ok=True)
-                for csv_file in bencao_cmkg_processed_src.glob("nodes_*.csv"):
-                    shutil.copy(csv_file, dest_cmkg_processed_dir / csv_file.name)
-        
-        # 4. intent files
-        bencao_intent_src = bencao_src / "data" / "intent"
-        if bencao_intent_src.exists():
-            shutil.copytree(bencao_intent_src, dest_data_dir / "intent", dirs_exist_ok=True)
-            
-        # 4.6 Copy model files (offline embedding models if present, or download them)
-        bencao_model_src = bencao_src / "data" / "model"
-        model_dir = bencao_model_src / "bge-small-zh-v1.5"
-        if not model_dir.exists():
-            print("  Model not found locally. Downloading BAAI/bge-small-zh-v1.5 via uv run to cache it before packaging...")
-            try:
-                # Use HF mirror for Chinese network environments
-                env = os.environ.copy()
-                env["HF_ENDPOINT"] = "https://hf-mirror.com"
-                
-                # Make sure the directory exists
-                model_dir.mkdir(parents=True, exist_ok=True)
-                
-                # Run uv run to download and save the model
-                download_cmd = [
-                    "uv", "run", "--with", "sentence-transformers", "python", "-c",
-                    f"from sentence_transformers import SentenceTransformer; "
-                    f"model = SentenceTransformer('BAAI/bge-small-zh-v1.5'); "
-                    f"model.save('{model_dir.as_posix()}')"
-                ]
-                print(f"  Running: {' '.join(download_cmd)}")
-                subprocess.run(download_cmd, check=True, env=env)
-                print("  Model downloaded and saved successfully.")
-            except Exception as e:
-                print(f"  WARNING: Failed to download model: {e}")
-                print("  Please ensure the model is manually placed in bencao-graph/data/model/bge-small-zh-v1.5")
-
-        if bencao_model_src.exists():
-            print("  Copying pre-downloaded Embedding models...")
-            shutil.copytree(bencao_model_src, dest_data_dir / "model", dirs_exist_ok=True)
-            
-        print("bencao-graph integrated successfully.")
-    else:
-        print_warning(f"bencao-graph source not found at {bencao_src}. Skipping integration.")
-
     # 5. 打包为自定义后缀文件 (.ai)
     now_str = datetime.datetime.now().strftime("%Y%m%d")
     archive_name = f"NanoMate_v{pkg_version}_{now_str}.ai"
@@ -556,21 +449,6 @@ if [ "$NEED_INSTALL" = true ]; then
             fi
         fi
         
-        if [ -d "bencao-graph" ]; then
-            echo "Installing bencao-graph dependencies..."
-            cd bencao-graph
-            if ! uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1; then
-                echo "⚠️ Offline bencao-graph sync failed. Trying online sync fallback..."
-                if ! uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1; then
-                    echo "❌ Error: Online bencao-graph sync failed!"
-                    echo "===================== ERROR LOG ====================="
-                    tail -n 30 "$LOG_FILE"
-                    echo "====================================================="
-                    exit 1
-                fi
-            fi
-            cd ..
-        fi
     else
         echo "Local cache not found (or empty), performing full sync..."
         if ! uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1; then
@@ -581,18 +459,6 @@ if [ "$NEED_INSTALL" = true ]; then
             exit 1
         fi
         
-        if [ -d "bencao-graph" ]; then
-            echo "Installing bencao-graph dependencies..."
-            cd bencao-graph
-            if ! uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1; then
-                echo "❌ Error: bencao-graph sync failed!"
-                echo "===================== ERROR LOG ====================="
-                tail -n 30 "$LOG_FILE"
-                echo "====================================================="
-                exit 1
-            fi
-            cd ..
-        fi
     fi
     
     # 记录当前已安装的版本

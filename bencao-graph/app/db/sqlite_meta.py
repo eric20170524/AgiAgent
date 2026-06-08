@@ -37,6 +37,12 @@ class SQLiteMetadataDB:
                 "progress": "ALTER TABLE document_metadata ADD COLUMN progress INTEGER DEFAULT 0",
                 "stage": "ALTER TABLE document_metadata ADD COLUMN stage TEXT DEFAULT ''",
                 "error_message": "ALTER TABLE document_metadata ADD COLUMN error_message TEXT DEFAULT ''",
+                "source_department": "ALTER TABLE document_metadata ADD COLUMN source_department TEXT DEFAULT ''",
+                "version": "ALTER TABLE document_metadata ADD COLUMN version TEXT DEFAULT ''",
+                "effective_date": "ALTER TABLE document_metadata ADD COLUMN effective_date TEXT DEFAULT ''",
+                "category": "ALTER TABLE document_metadata ADD COLUMN category TEXT DEFAULT ''",
+                "is_enabled": "ALTER TABLE document_metadata ADD COLUMN is_enabled INTEGER DEFAULT 1",
+                "uploader": "ALTER TABLE document_metadata ADD COLUMN uploader TEXT DEFAULT ''",
             }
             for column, ddl in migrations.items():
                 if column not in existing_columns:

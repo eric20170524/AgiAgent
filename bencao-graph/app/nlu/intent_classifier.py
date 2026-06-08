@@ -66,23 +66,71 @@ class IntentClassifier:
         # Rule-based fallback for common intents before attempting embeddings
         # This prevents unnecessary model loading and works without embeddings
         rules = {
+            "用量": "disease_dosage",
+            "剂量": "disease_dosage",
+            "怎么吃": "disease_dosage",
+            "用法": "disease_dosage",
+            "禁忌": "disease_contraindication",
+            "过敏体质": "disease_contraindication",
+            "相互作用": "drug_interaction",
+            "冲突": "drug_interaction",
+            "配伍": "drug_interaction",
+            "药物拮抗": "drug_interaction",
+            "拮抗": "drug_interaction",
+            "副作用": "disease_precaution",
+            "注意事项": "disease_precaution",
+            "不良反应": "disease_precaution",
+            "治疗路径": "treatment_pathway",
+            "治疗方案": "treatment_pathway",
+            "诊疗规范": "treatment_pathway",
             "吃什么药": "disease_drug",
             "用什么药": "disease_drug",
-            "药": "disease_drug",
-            "症状": "disease_symptom",
-            "表现": "disease_symptom",
             "挂什么科": "disease_department",
             "科室": "disease_department",
+            "应该挂": "disease_department",
+            "需要挂": "disease_department",
             "怎么治": "disease_cureway",
-            "治疗": "disease_cureway",
-            "检查": "disease_check",
-            "并发症": "disease_acompany"
+            "并发症": "disease_acompany",
+            
+            # symptom_disease overrides
+            "什么疾病的症状": "symptom_disease",
+            "什么病的症状": "symptom_disease",
+            "常见于哪些疾病": "symptom_disease",
+            "可能是由于什么病": "symptom_disease",
+            "可能是由于什么疾病": "symptom_disease",
+            "是得了什么病": "symptom_disease",
+            "可能是什么病": "symptom_disease",
+            "的可能病因": "symptom_disease",
+            "的可能原因": "symptom_disease",
+            
+            # disease_prevent overrides
+            "控制传染源": "disease_prevent",
+            "切断": "disease_prevent",
+            "怎么预防": "disease_prevent",
+            "如何预防": "disease_prevent",
+            
+            # disease_cause overrides
+            "为什么会发生": "disease_cause",
+            "为什么会出现": "disease_cause",
+            "发病机制": "disease_cause",
+            "传播途径": "disease_cause",
+            "生存环境": "disease_cause",
+            "病原体": "disease_cause",
+            "传染源": "disease_cause",
+            
+            # check_disease overrides
+            "用于什么检查": "check_disease",
+            "能诊断": "check_disease",
+            
+            "症状": "disease_symptom"
         }
         
         clean_text = text
         if extracted_entities:
             for ent in extracted_entities:
                 clean_text = clean_text.replace(ent["name"], "")
+                if "matched_alias" in ent and ent["matched_alias"]:
+                    clean_text = clean_text.replace(ent["matched_alias"], "")
                 
         for keyword, intent_name in rules.items():
             if keyword in clean_text:
