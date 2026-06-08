@@ -4,22 +4,19 @@
 
 ---
 
-## 1. 生产环境概览 (Environment Overview)
+## 1. 生产环境 概览 (Environment Overview)
 
-*   **服务器**: Ubuntu 20.04/22.04+
-*   **目标 IP**: 66.42.50.92 (用户: `root`)
+> [!NOTE]
+> 生产环境1（旧服务器 66.42.50.92）已停用。域名 `www.neosoul.me` 已指向生产环境2（新服务器 39.97.58.220）。
+
+*   **服务器**: Ubuntu 20.04/22.04+ (2 核 vCPU, 4 GiB 内存)
+*   **目标 IP**: 39.97.58.220 (用户: `root`)
 *   **域名**: `www.neosoul.me`
-*   **登录凭据**: 项目根目录 `doc/SSHKey/id_ed25519`
+*   **登录凭据 (SSH 密钥)**: `~/.ssh/mbrb-60-202603.pem`
 *   **部署目录**: `/opt/AgentMate`
 *   **备份目录**: `/opt/AgentMate_backups` (自动保留最近3个版本)
 *   **超级管理员**: `root@agentmate.ai` (初始密码由 `.env` 的 `Mate_2026@88!88` 控制)
 
-# 生产服务2 地址：
-- ubuntu (2 核 (vCPU) 4 GiB)
-- 39.97.58.220
-- root
-- 密钥：～/.ssh/mbrb-60-202603.pem
-- 版本部署目录：`/opt/AgentMate`
 
 ### 架构红线
 1.  **零环境变量兜底**: LLM API Key 等凭证不再通过 `.env` 或环境变量读取。部署后必须登录超管后台的 `Providers` 面板进行动态配置。

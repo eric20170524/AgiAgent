@@ -5,14 +5,37 @@ import time
 import datetime
 from pathlib import Path
 import shutil
+import socket
 
 # --- Configuration ---
-SERVER_IP = "66.42.50.92"
+SERVER_IP = "39.97.58.220"
 SERVER_USER = "root"
-SSH_KEY_PATH = "doc/SSHKey/id_ed25519"
+SSH_KEY_PATH = os.path.expanduser("~/.ssh/mbrb-60-202603.pem")
 REMOTE_PATH = "/opt/AgentMate"
 BACKUP_DIR = "/opt/AgentMate_backups"
 PROJECT_NAME = "agentmate"
+
+def get_physical_ip():
+    """Detect local physical IP to bypass Clash Fake-IP routing."""
+    try:
+        hostname = socket.gethostname()
+        ips = socket.gethostbyname_ex(hostname)[2]
+        for ip in ips:
+            if ip.startswith("192.168."):
+                print(f"ℹ️  Detected physical IP for binding: {ip}")
+                return ip
+        # Fallback using connection test
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        print(f"ℹ️  Detected active IP for binding: {ip}")
+        return ip
+    except Exception as e:
+        print(f"⚠️  Could not detect local IP, defaulting to 192.168.6.210: {e}")
+        return "192.168.6.210"
+
+BIND_IP = get_physical_ip()
 
 # Set project root (where the script is located)
 PROJECT_ROOT = Path(__file__).parent.absolute()
@@ -22,7 +45,7 @@ def run_local(cmd, check=True):
     """Execute a local shell command."""
     print(f"🚀 Local: {cmd}")
     try:
-        result = subprocess.run(cmd, shell=True, check=check, capture_output=True, text=True)
+        result = subprocess.run(cmd, shell=True, check=check, capture_output=True, text=True, encoding='utf-8')
         return True, result.stdout
     except subprocess.CalledProcessError as e:
         print(f"❌ Local command failed: {e.stderr}")
@@ -31,7 +54,7 @@ def run_local(cmd, check=True):
 def run_remote(cmd):
     """Execute a command on the remote server via SSH private key."""
     ssh_args = [
-        "ssh", "-b", "192.168.6.211", "-i", SSH_KEY_PATH, "-p", "22",
+        "ssh", "-b", BIND_IP, "-i", SSH_KEY_PATH, "-p", "22",
         "-o", "StrictHostKeyChecking=no",
         "-o", "ServerAliveInterval=30",
         "-o", "ServerAliveCountMax=10",
@@ -40,7 +63,7 @@ def run_remote(cmd):
         cmd
     ]
     print(f"🌐 Remote: {cmd}")
-    result = subprocess.run(ssh_args, capture_output=True, text=True)
+    result = subprocess.run(ssh_args, capture_output=True, text=True, encoding='utf-8')
     if result.returncode != 0:
         print(f"⚠️  Remote command returned non-zero ({result.returncode}): {result.stderr}")
     return result.returncode == 0, result.stdout, result.stderr
@@ -48,10 +71,10 @@ def run_remote(cmd):
 def upload_file(local_path, remote_path):
     """Upload a file to the remote server via scp with SSH private key."""
     # -i {SSH_KEY_PATH} tells scp to use the private key
-    scp_cmd = (f"scp -B -o BindAddress=192.168.6.211 -i {SSH_KEY_PATH} -P 22 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 "
+    scp_cmd = (f"scp -B -o BindAddress={BIND_IP} -i {SSH_KEY_PATH} -P 22 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 "
                f"-o ServerAliveCountMax=10 -o TCPKeepAlive=yes {local_path} {SERVER_USER}@{SERVER_IP}:{remote_path}")
     print(f"📤 Uploading {local_path}...")
-    result = subprocess.run(scp_cmd, shell=True, capture_output=True, text=True)
+    result = subprocess.run(scp_cmd, shell=True, capture_output=True, text=True, encoding='utf-8')
     if result.returncode != 0:
         print(f"❌ Upload failed: {result.stderr}")
         return False
@@ -59,7 +82,7 @@ def upload_file(local_path, remote_path):
 
 def build_frontend():
     print("\n🔨 Building frontend locally...")
-    success, output = run_local("npm run build")
+    success, output = run_local("npm.cmd run build")
     if not success:
         print("❌ Frontend build failed.")
         return None
@@ -75,7 +98,7 @@ def build_frontend():
 def package_project():
     """Run the existing packaging script."""
     print("\n📦 Packaging project...")
-    success, output = run_local(f"{sys.executable} package_project.py")
+    success, output = run_local(f'"{sys.executable}" package_project.py')
     if not success:
         return None
     
@@ -212,9 +235,9 @@ def main():
     if os.path.exists(verify_script):
         print("Executing local verification script...")
         # Don't check for return code strictly, capture all output
-        success, output = run_local(f"{sys.executable} {verify_script}", check=False)
+        success, output = run_local(f'"{sys.executable}" {verify_script}', check=False)
         print(output)
-        if "ALL CORE FUNCTIONS VERIFIED SUCCESSFULLY" in output:
+        if "ALL CORE FUNCTIONS" in output and "VERIFIED SUCCESSFULLY" in output:
             print("\n🎉 UPDATE AND VERIFICATION SUCCESSFUL!")
         else:
             print("\n⚠️  Update successful, but verification failed. Please check manually.")

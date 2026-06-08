@@ -13,3 +13,4 @@ agentmate.db
 *.sql
 *.omg/
 *.venv/
+*.zip
