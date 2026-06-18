@@ -58,7 +58,7 @@ NanoMate 构建了多维度的记忆与心智演化机制，使 Agent 具备自�
 
 ### 3.3 技能与外部扩展 (Skills Extension)
 - **Vibe-Coder & Closed-Loop**: 核心稳定性守护技能与闭环验证技能，被标记为常驻 (`always: true`)。
-- **OpenClaw Skills**: 动态挂载外部开源技能库 (Git Submodule)，丰富 Agent 的原子操作。
+- **Bundled Skills**: 精选 OpenClaw 技能已合并进 `nanobot_core/nanobot/skills`，由核心加载器原生管理，丰富 Agent 的原子操作。
 
 ## 4. 关键库引用
 

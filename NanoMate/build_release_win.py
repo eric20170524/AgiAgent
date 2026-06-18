@@ -134,21 +134,20 @@ def main():
         print("  Copying nanobot bridge...")
         shutil.copytree(bridge_src_dir, dist_dir / "nanobot" / "bridge", dirs_exist_ok=True)
 
-    # 混淆 nanomate_ext，但排除插件和外部技能目录 (如果存在)
+    # 混淆 nanomate_ext，但排除无需混淆的资源目录 (如果存在)
     nanomate_ext_src = root_dir / "nanomate_ext"
     if nanomate_ext_src.exists():
-        print("  Obfuscating nanomate_ext (excluding skills and external)...")
+        print("  Obfuscating nanomate_ext (excluding skills and templates)...")
         run_cmd([
             "pyarmor", "gen", "-i", "-O", str(dist_dir)
         ] + platforms + [
             "--exclude", "nanomate_ext/skills",
-            "--exclude", "nanomate_ext/external",
             "--exclude", "nanomate_ext/templates",
             "-r", "nanomate_ext"
         ], cwd=root_dir)
 
         # 补填被排除的 nanomate_ext 目录
-        for folder in ["skills", "external", "templates"]:
+        for folder in ["skills", "templates"]:
             folder_src = root_dir / "nanomate_ext" / folder
             if folder_src.exists():
                 print(f"  Copying nanomate_ext/{folder} (no obfuscation)...")

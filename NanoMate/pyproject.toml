@@ -121,8 +121,12 @@ allow-direct-references = true
 include = [
     "nanobot_core/nanobot/**/*.py",
     "nanobot_core/nanobot/templates/**/*.md",
-    "nanobot_core/nanobot/skills/**/*.md",
-    "nanobot_core/nanobot/skills/**/*.sh",
+    "nanobot_core/nanobot/skills/**/*",
+]
+exclude = [
+    "nanobot_core/nanobot/skills/**/.DS_Store",
+    "nanobot_core/nanobot/skills/**/__pycache__",
+    "nanobot_core/nanobot/skills/**/*.pyc",
 ]
 
 [tool.hatch.build.targets.wheel]

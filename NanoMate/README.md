@@ -9,8 +9,9 @@ NanoMate is an extensible AI agent framework based on `nanobot_core`. It uses a 
 - **Python 3.11+**
 - **[uv](https://astral.sh/uv/)** (Required for dependency management)
 
-### 1. Initialize Submodules
-NanoMate relies on git submodules for its core and external skills. Run this first:
+### 1. Prepare Checkout
+NanoMate ships bundled skills directly under `NanoMate/nanobot_core/nanobot/skills`.
+If your checkout contains submodules for other components, initialize them first:
 ```bash
 git submodule update --init --recursive
 ```
@@ -64,18 +65,14 @@ uv run ./run_nanomate.py run
 
 ## 🧩 Extensions & Skills Integration
 
-NanoMate dynamically mounts external skill libraries (like `openclaw-master-skills`) at runtime.
+NanoMate loads custom workspace skills from `<workspace>/skills` and bundled skills from
+`NanoMate/nanobot_core/nanobot/skills`. The curated OpenClaw skill set is vendored into the
+bundled skills directory, so runtime submodule mounting is no longer required.
 
-### Update Skill Libraries
-To pull the latest community skills:
-```bash
-git submodule update --remote nanomate_ext/external/openclaw-master-skills
-```
+### Add or Update Skills
+Add project-specific skills to your active workspace `skills/` directory. For bundled skill
+updates, edit or replace the corresponding directory in `NanoMate/nanobot_core/nanobot/skills`.
 
-### Troubleshooting Submodules
-If `nanomate_ext/external/` directories are empty, try a forced re-addition:
-```bash
-rm -rf nanomate_ext/external/openclaw-master-skills
-git submodule add --force https://github.com/LeoYeAI/openclaw-master-skills.git nanomate_ext/external/openclaw-master-skills
-git submodule update --init --recursive --remote nanomate_ext/external/openclaw-master-skills
-```
+### Troubleshooting Skills
+If a skill is missing, check that its directory contains a `SKILL.md` file and that it appears
+under either the workspace `skills/` directory or `NanoMate/nanobot_core/nanobot/skills`.

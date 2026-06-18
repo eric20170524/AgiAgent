@@ -27,7 +27,7 @@
 
 ### 3.4 丰富的技能引擎与生态扩展 (Skills Store)
 - **本地原生技能库**：内置专属氛围编程技能 `vibe-coder` 等，深度优化 Agent 处理本地代码工程的能力。
-- **海量外部技能挂载**：通过 Git Submodule 动态挂载 `openclaw-master-skills`，为 Agent 提供数百个开箱即用的优质技能，包含搜索、数据处理、自动化脚本等，无需修改底层代码。
+- **统一内置精选技能库**：将精选 OpenClaw 技能合并进 `nanobot_core/nanobot/skills`，为 Agent 提供开箱即用的搜索、数据处理、自动化脚本等能力，同时减少外部挂载和路径补丁。
 
 ### 3.5 去中心化身份与设备授权 (DID & Security)
 - **设备指纹 (DID)**：系统为每台运行的 NanoMate 边缘设备生成独立的 Ed25519 非对称公私钥对，作为设备的唯一去中心化身份凭证。
@@ -39,7 +39,7 @@ NanoMate 采用严格的单向依赖插件化架构：
 
 - **Web (前端)**：采用 Tailwind CSS 提供流畅且响应式的终端级界面体验。
 - **Backend (后端)**：FastAPI 封装底层命令行，提供 REST API 和 SSE 流接口，管理子进程生命周期。
-- **Ext (扩展层)**：负责核心拦截、动态技能挂载、记忆增强和专属 AgentMate MQTT 云端协同信道。
+- **Ext (扩展层)**：负责核心拦截、记忆增强和专属 AgentMate MQTT 云端协同信道；通用技能由 `nanobot_core/nanobot/skills` 原生管理。
 
 ## 5. 快速上手指南
 
@@ -103,4 +103,3 @@ Session.get_history() 的实现非常精妙：
  - 前端界面的 Web 聊天室其实只是一个“纯显示层”。
  - 真正的“大脑海马体”在后端的 ~/.nanobot/workspace/sessions/*.jsonl 里。每次你按回车发送消息，底层都会加载对应的 Session
    文件，提取最近合法的 Token 窗口，附带上 System Prompt 丢给大模型，拿到回复后再原样追加回这个 JSONL 文件中。
-

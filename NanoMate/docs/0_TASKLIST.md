@@ -294,17 +294,17 @@
   - *分析*：由于用户的配置目录（如 `~/.nanobot/workspace`）往往未初始化为 Git 仓库，底层核心库的 `gitstore` 模块会抛出警告 `WARNING | nanobot.utils.gitstore:init`。此信息对于终端用户无实际意义，还会破坏前端的展示。
   - *备注*：实施了双重过滤。首先在 `nanomate_ext/__init__.py` 中的静默模式判断下，增加 `logger.disable("nanobot.utils.gitstore")`，从底层阻断日志打印；其次在 `backend/app/services/nanobot/api/agent.py` 中的流式读取 `noise_patterns` 中增加针对此信息的过滤关键字，确保最终输出到前台的流绝对纯净。
 
-### Phase 5: 引入精选外部 Skills (openclaw-master-skills)
-- [x] **Task 5.1: 添加 Git Submodule**
-  - *备注：已成功将 openclaw-master-skills 仓库添加至 nanomate_ext/external/openclaw-master-skills。*
+### Phase 5: 引入精选 Skills（已由内置合并方案取代）
+- [x] **Task 5.1: 历史引入外部精选技能目录**
+  - *历史备注：最初曾通过 openclaw-master-skills 外部目录引入精选技能；后续已统一合并至 `nanobot_core/nanobot/skills`。*
 - [x] **Task 5.2: 确定精选列表**
   - *备注：根据用户需求，引入了该仓库中的所有精选技能。*
 - [x] **Task 5.3: 建立映射 (直接路径挂载)**
-  - *备注：为避免 Windows 和打包工具（PyInstaller）在处理软链接时出现兼容性问题，我们彻底废弃了物理的 `nanomate_ext/skills/` 软链接目录。改为直接在加载器逻辑中配置子模块的目标绝对路径。*
+  - *历史备注：曾改为加载器直连外部目录；后续已进一步收敛为单一内置技能目录。*
 - [x] **Task 5.4: 挂载加载逻辑**
-  - *备注：在 `nanomate_ext/__init__.py` 中添加了 `patch_skills_loader`，利用现有的 Registry 机制，将外部子模块目录（`nanomate_ext/external/openclaw-master-skills/skills`）动态挂载注入到系统中，规避了操作系统的软链接限制。*
+  - *历史备注：动态挂载方案已废弃，当前由 `nanobot.agent.skills.SkillsLoader` 原生加载 `nanobot_core/nanobot/skills`。*
 - [x] **Task 5.5: 验证与文档说明**
-  - *备注：通过临时测试脚本验证了 `SkillsLoader` 可以正确加载 300+ 个外部精选技能，且未出现报错。已在 `README-cn.md` 文件中补充了使用 `git submodule update` 更新精选 skills 的说明。*
+  - *备注：精选技能已随仓库版本化，不再通过 `git submodule update` 更新。*
 
 ### Phase 6: 路径规范化与统一 (Path Unification)
 - [x] **Task 6.1:** 统一 NanoMate 工作空间与存储路径。将 `.nanomate/.keys` 和 `.nanomate/memory` 规范统一到用户目录下（默认 `~/.nanobot/workspace/`），实现数据与代码的彻底分离。
@@ -736,10 +736,10 @@
 ### Phase 5: 核心架构原生化重构 (NanoMate Core Consolidation)
 - [x] **Task 5.1**: 合并 Skills 与 External 模块
   - 将 `nanomate_ext/skills/*` 移动至 `nanobot_core/nanobot/skills/`
-  - 迁移 Git Submodule `openclaw-master-skills` 至 `nanobot_core/nanobot/external/`
-  - 更新 `nanobot_core/nanobot/agent/skills.py` 原生支持 External 路径
+  - 将精选 OpenClaw skills 合并至 `nanobot_core/nanobot/skills/`
+  - 更新 `nanobot_core/nanobot/agent/skills.py`，移除 External 路径扫描
   - 清理 `nanomate_ext/__init__.py` 中的 `_register_extra_skills` 注入逻辑
-  - **AC**: 系统启动时不抛出 Skills 缺失错误，且 `nanobot_core` 原生管理外部与项目级技能。
+  - **AC**: 系统启动时不抛出 Skills 缺失错误，且 `nanobot_core` 原生管理内置与项目级技能。
 - [x] **Task 5.2**: 合并 Templates 模块
   - 将 `nanomate_ext/templates/MEMORY.md` 增量内容合并至 `nanobot_core/nanobot/templates/memory/MEMORY.md`
   - 移除已过时的只读依赖等描述。
@@ -924,6 +924,4 @@
   - 手端桌面自检运行：运行桌面 GUI 并实测右键跳转与终端拉起执行。
   - 更新 `NanoMate/docs/0_TASKLIST.md` 记录本次修改和技术备注。
   - *备注: 成功在 `web/` 目录下完成 `npm run build` 的前端编译及 `tsc` 类型检查，100% 编译通过无任何警告/错误；使用 `python3 -m py_compile` 验证了后端文件的语法正确性，全链路通过自测。*
-
-
 

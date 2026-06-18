@@ -28,7 +28,7 @@ NanoMate 是一个为底层 AI Agent (基于 nanobot) 提供全功能桌面端 G
   - 安全与核心机制（nanobot_core）：Human-in-the-loop (HITL) 拦截器，防范破坏性系统命令、财务操作及隐私凭证泄露；原生提供沙盒环境（Crucible）与记忆系统。
   - 特定业务扩展层（nanomate_ext）：仅保留如 AgentMate 专属 MQTT 通信协议等轻量化业务插件，通过标准 Registry 挂载。
   - **自定义技能引擎 (Custom Skills Engine)**：内置了专为 Atmosphere 氛围编程范式量身定制的 `vibe-coder` 和 `closed-loop-execution` 沙盒闭环验证技能。
-  - **海量外部技能库集成**：通过 Git Submodule 无侵入式引入 `openclaw-master-skills`，为 Agent 提供数百个预设的精选技能（Skills），支持动态挂载与本地化极速读取。
+  - **统一内置精选技能库**：将精选 OpenClaw 技能合并进 `nanobot_core/nanobot/skills`，为 Agent 提供预设技能（Skills），避免运行时动态挂载和外部子模块路径问题。
 - **P1（最好有）:** 
   - 运行时技能固化（Skill Chip）与端云特征字典自动同步。
 

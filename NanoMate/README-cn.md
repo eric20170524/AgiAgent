@@ -1,16 +1,11 @@
 # NanoMate 扩展说明
 
 ## “核心库依赖化 + 插件化扩展”
-本项目采用 Git 子模块（Submodule）机制来管理底层核心代码 `nanobot_core` 和外部技能库，从而彻底避免了合并更新时的 Git 冲突问题。
+本项目以 `nanobot_core` 作为核心运行库，并将精选技能统一收敛到 `NanoMate/nanobot_core/nanobot/skills`，减少运行时动态挂载和路径补丁带来的复杂度。
 
 * 首次拉取代码后，请确保初始化所有子模块：
   ```bash
   git submodule update --init --recursive
-  ```
-* 更新上游代码：
-  您只需运行启动脚本或直接使用 Git 命令即可更新核心库，由于是子模块，更新将**绝不产生合并冲突**：
-  ```bash
-  git submodule update --remote nanobot_core
   ```
 * 运行方式：
     * 使用命令行时，请改用 `./run_nanomate.py [原nanobot命令]`（例如
@@ -19,42 +14,32 @@
 
 ## 🛠️ 扩展与技能 (Skills) 集成
 
-NanoMate 使用外部仓库 (`openclaw-master-skills`) 作为 Git 子模块，动态提供数百个社区精选技能。
+NanoMate 现在从两个稳定位置加载技能：
+
+- 工作空间技能：`<workspace>/skills`
+- 内置精选技能：`NanoMate/nanobot_core/nanobot/skills`
+
+原先来自 `openclaw-master-skills` 的精选技能已经合并进内置技能目录，不再需要 Git Submodule 或启动时动态挂载。
 
 ### 如何添加与修复技能库
 
-若您是首次安装，或者发现 `nanomate_ext/external/openclaw-master-skills` 目录为空（Git 索引同步异常），请在项目根目录运行以下命令**强制重装**子模块：
-
-```bash
-# 清理可能残留的损坏记录（谨慎操作，确保该目录下无个人文件）
-rm -rf nanomate_ext/external/openclaw-master-skills
-rm -rf .git/modules/nanomate_ext/external/openclaw-master-skills
-
-# 重新强制添加并同步子模块
-git submodule add --force https://github.com/LeoYeAI/openclaw-master-skills.git nanomate_ext/external/openclaw-master-skills
-git submodule update --init --recursive --remote nanomate_ext/external/openclaw-master-skills
-```
+若您需要添加项目专属技能，请放入当前工作空间的 `skills/` 目录；若需要维护随 NanoMate 分发的内置技能，请直接修改 `NanoMate/nanobot_core/nanobot/skills/<skill-name>`。
 
 ### 如何更新技能库
 
-要将这些外部技能更新到最新版本，请在项目根目录运行以下命令：
-
-```bash
-git submodule update --remote nanomate_ext/external/openclaw-master-skills
-```
+内置技能随代码仓库一起版本化。更新精选技能时，将新的 skill 目录合并到 `NanoMate/nanobot_core/nanobot/skills`，并保留已有同名内置技能的行为兼容性。
 
 ### 架构说明
 
-这些外部技能**没有使用任何在 Windows 或打包工具（如 PyInstaller）中存在隐患的物理软链接**。
-而是通过 `nanomate_ext/__init__.py` 中的动态反射与补丁（Monkey Patching）逻辑，在系统启动时直接将 `nanomate_ext/external/openclaw-master-skills/skills` 目录挂载到 `nanobot` 的运行时技能注册表中。
+技能加载逻辑已经原生收敛到 `nanobot.agent.skills.SkillsLoader`：先加载工作空间技能，再加载内置技能，最后加载显式注册的额外技能目录。
 
-这种无侵入式的设计既解决了跨平台打包问题，也确保了核心代码 (`nanobot/`) 的纯净性与 100% 可升级性。
+这种设计避免了外部子模块、软链接和启动时猴子补丁，让打包和本地调试路径更直观。
 
 ---
 
-⏺ 子模块有两个：                                                                                                                                                                                                                                                                                                   
-  - nanobot_core → https://github.com/HKUDS/nanobot.git
-  - nanomate_ext/external/openclaw-master-skills → https://github.com/LeoYeAI/openclaw-master-skills.git    
+⏺ 当前技能来源：
+  - 工作空间技能：`<workspace>/skills`
+  - 内置精选技能：`NanoMate/nanobot_core/nanobot/skills`
 
 
 ---
@@ -104,4 +89,3 @@ git submodule update --remote nanomate_ext/external/openclaw-master-skills
 
                                                                                                                                                                                                                                                                                                                    
  
-

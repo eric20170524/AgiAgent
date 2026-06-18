@@ -10,4 +10,4 @@
 
 先深入分析问题，再输出最佳实践思路，之后输出 todo list 更新到 0_TASKLIST.md ，再开始执行
 
-openclaw-master-skills
+精选 OpenClaw skills 已合并至 `nanobot_core/nanobot/skills`。

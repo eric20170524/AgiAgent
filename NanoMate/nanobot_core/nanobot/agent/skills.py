@@ -8,7 +8,6 @@ from pathlib import Path
 
 # Default builtin skills directory (relative to this file)
 BUILTIN_SKILLS_DIR = Path(__file__).parent.parent / "skills"
-EXTERNAL_SKILLS_DIR = Path(__file__).parent.parent / "external"
 
 _EXTRA_SKILL_DIRS: list[Path] = []
 
@@ -30,7 +29,6 @@ class SkillsLoader:
         self.workspace_skills = workspace / "skills"
         self.builtin_skills = builtin_skills_dir or BUILTIN_SKILLS_DIR
         self.extra_skill_dirs = extra_skill_dirs or _EXTRA_SKILL_DIRS
-        self.external_skills_base = EXTERNAL_SKILLS_DIR
 
     def list_skills(self, filter_unavailable: bool = True) -> list[dict[str, str]]:
         """
@@ -59,18 +57,6 @@ class SkillsLoader:
                     skill_file = skill_dir / "SKILL.md"
                     if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
                         skills.append({"name": skill_dir.name, "path": str(skill_file), "source": "builtin"})
-
-        # External submodules
-        if self.external_skills_base.exists():
-            for submodule_dir in self.external_skills_base.iterdir():
-                if submodule_dir.is_dir():
-                    skills_dir = submodule_dir / "skills"
-                    if skills_dir.exists() and skills_dir.is_dir():
-                        for skill_dir in skills_dir.iterdir():
-                            if skill_dir.is_dir():
-                                skill_file = skill_dir / "SKILL.md"
-                                if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
-                                    skills.append({"name": skill_dir.name, "path": str(skill_file), "source": "external"})
 
         # Extra skills
         for extra_dir in self.extra_skill_dirs:
@@ -106,14 +92,6 @@ class SkillsLoader:
             builtin_skill = self.builtin_skills / name / "SKILL.md"
             if builtin_skill.exists():
                 return builtin_skill.read_text(encoding="utf-8")
-
-        # Check external submodules
-        if self.external_skills_base.exists():
-            for submodule_dir in self.external_skills_base.iterdir():
-                if submodule_dir.is_dir():
-                    external_skill = submodule_dir / "skills" / name / "SKILL.md"
-                    if external_skill.exists():
-                        return external_skill.read_text(encoding="utf-8")
 
         # Check extra
         for extra_dir in self.extra_skill_dirs:
