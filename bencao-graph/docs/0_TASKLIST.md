@@ -142,8 +142,8 @@
 - [待记录]
 
 ## 🐛 遗留问题与技术债 (Icebox / Known Issues)
-- [x] **BugFix:** 修复 `bin/run_api.sh` 中对 Kùzu 数据库存在的误判问题 (单文件vs目录)，将 `! -d` 修改为 `! -e`，以兼容 Kùzu v0.4+ 单文件存储格式。
-  - AC: 确保数据存在时，直接运行 `./bin/run_api.sh` 不再出现 `data/kuzu_db not found` 的阻塞警告。
+- [x] **BugFix:** 修复启动脚本中对 Kùzu 数据库存在的误判问题 (单文件vs目录)，将 `! -d` 修改为 `! -e`，以兼容 Kùzu v0.4+ 单文件存储格式。
+  - AC: 确保数据存在时，直接运行 `./bin/start_bencao_evidence.sh --api` 不再出现 `data/kuzu_db not found` 的阻塞警告。
 
 ---
 
@@ -205,7 +205,7 @@
 ### Phase 7: 部署与启动配置 (Deployment & Startup)
 - [x] **Task 7.1:** 编写跨平台启动与构建脚本
   - 动作：在项目中增加自动化脚本用于一键构建数据和启动服务。
-  - AC：提供 `bin/run_api.sh`, `bin/run_api.bat` 和 `bin/build_data.sh`。脚本包含基本的环境检查和防呆提示。
+  - AC：提供 `bin/start_bencao_evidence.sh`, `bin/start_bencao_evidence.bat` 和 `bin/build_data.sh`。脚本包含基本的环境检查和防呆提示。
   - **技术决策**: 创建了 `bin` 目录来存放工具脚本，使得开发者能更便捷地执行数据清洗和 API 启动，增强了开发者体验（DX）。
 - [x] **Task 6.1:** 引入与清洗全量 `medical.json` 数据
   - 动作：下载或引入原项目的全量 `medical.json` 到 `data/raw/` 目录。

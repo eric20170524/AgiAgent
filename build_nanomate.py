@@ -6,7 +6,7 @@ NanoMate Release Builder for macOS/Linux (Modular Package)
 1. 使用 PyArmor 对 Python 源代码（nanobot和backend）进行保护。
 2. 收集预构建好的前端 (NanoMate/web/dist)。
 3. 打包为 `NanoMate_v{version}_{date}_mac.ai` 文件。
-4. 生成 Mac 一键启动脚本，支持检测并联合解压 agent-os.ai。
+4. 生成 Mac 一键启动脚本，NanoMate 包内直接包含 Agent-OS。
 """
 
 import os
@@ -16,7 +16,10 @@ import subprocess
 import zipfile
 import datetime
 import re
+import argparse
 from pathlib import Path
+
+from build_release_common import append_agent_os_requirements, copy_agent_os_bundle
 
 
 class Colors:
@@ -106,11 +109,25 @@ def check_dependencies():
 
 
 def main():
-    if sys.platform == "win32":
-        print_error("This script is optimized for macOS/Linux. Please run build_nanomate_win.py on Windows.")
-        sys.exit(1)
-    
+    parser = argparse.ArgumentParser(description="NanoMate + Agent-OS release builder")
+    parser.add_argument(
+        "--platform",
+        choices=["mac", "win"],
+        default="win" if sys.platform == "win32" else "mac",
+        help="Target platform (mac or win)",
+    )
+    args = parser.parse_args()
+
     workspace_root = Path(__file__).resolve().parent
+    if args.platform == "win":
+        return subprocess.run(
+            [sys.executable, str(workspace_root / "build_nanomate_win.py")],
+            cwd=workspace_root,
+        ).returncode
+
+    if sys.platform == "win32":
+        print_warning("Building the mac package from Windows may have unexpected results.")
+
     nanomate_dir = workspace_root / "NanoMate"
     release_dir = workspace_root / "release_build"
     dist_dir = release_dir / "nanomate_dist"
@@ -194,6 +211,8 @@ def main():
     for doc_file in ["README.md", "README-cn.md", "LICENSE", "nanomate_tray.png"]:
         if (nanomate_dir / doc_file).exists():
             shutil.copy(nanomate_dir / doc_file, dist_dir / doc_file)
+
+    copy_agent_os_bundle(workspace_root, dist_dir, run_cmd, print_step, print_warning)
     
     # 3. 下载离线依赖包
     print_step("Downloading and compiling offline dependency packages (from uv.lock)...")
@@ -206,10 +225,11 @@ def main():
     cache_packages_dir = pkg_cache_dir / "packages"
     cache_md5_file = pkg_cache_dir / "uv_lock_md5.txt"
     
-    current_md5 = ""
-    if uv_lock_path.exists():
-        with open(uv_lock_path, "rb") as f:
-            current_md5 = hashlib.md5(f.read()).hexdigest()
+    md5 = hashlib.md5()
+    for lock_path in [uv_lock_path, workspace_root / "agent-os" / "uv.lock"]:
+        if lock_path.exists():
+            md5.update(lock_path.read_bytes())
+    current_md5 = md5.hexdigest()
             
     cache_valid = False
     if cache_md5_file.exists() and cache_packages_dir.exists():
@@ -227,6 +247,8 @@ def main():
         
         req_file = release_dir / "requirements.txt"
         run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--no-dev", "--output-file", str(req_file), "--all-extras"], cwd=nanomate_dir)
+
+        append_agent_os_requirements(workspace_root, release_dir, req_file, run_cmd)
 
         # Filter out editable installs and local file paths
         req_content = req_file.read_text(encoding="utf-8")
@@ -332,7 +354,7 @@ fi
 
 if [ "$NEED_INSTALL" = true ]; then
     echo "Cleaning up old code directories..."
-    rm -rf "$TARGET_DIR/backend" "$TARGET_DIR/nanobot" "$TARGET_DIR/web" "$TARGET_DIR/packages"
+    rm -rf "$TARGET_DIR/backend" "$TARGET_DIR/nanobot" "$TARGET_DIR/web" "$TARGET_DIR/packages" "$TARGET_DIR/agent-os"
     
     echo "📦 Unpacking $CURRENT_ARCHIVE_NAME..."
     if ! unzip -q -o "$AI_FILE" -d "$TARGET_DIR"; then
@@ -341,27 +363,6 @@ if [ "$NEED_INSTALL" = true ]; then
     fi
     xattr -cr "$TARGET_DIR" >/dev/null 2>&1 || true
     echo "$CURRENT_ARCHIVE_SIG" > "$INSTALLED_VERSION_FILE"
-fi
-
-# 检查是否存在 agent-os.ai 并解压
-AGENTOS_AI=$(ls "$SCRIPT_DIR"/agent-os*.ai 2>/dev/null | sort -V | tail -n 1)
-if [ -n "$AGENTOS_AI" ] && [ -f "$AGENTOS_AI" ]; then
-    AGENTOS_VER_FILE="$TARGET_DIR/agent-os/.installed_version"
-    AGENTOS_CUR_NAME=$(basename "$AGENTOS_AI")
-    AGENTOS_CUR_SIG=$(archive_signature "$AGENTOS_AI")
-    AGENTOS_NEED_UNPACK=true
-    if [ -f "$AGENTOS_VER_FILE" ]; then
-        if [ "$(cat "$AGENTOS_VER_FILE")" == "$AGENTOS_CUR_SIG" ]; then
-            AGENTOS_NEED_UNPACK=false
-        fi
-    fi
-    if [ "$AGENTOS_NEED_UNPACK" = true ]; then
-        echo "📦 Unpacking agent-os..."
-        rm -rf "$TARGET_DIR/agent-os"
-        mkdir -p "$TARGET_DIR/agent-os"
-        unzip -q -o "$AGENTOS_AI" -d "$TARGET_DIR/agent-os"
-        echo "$AGENTOS_CUR_SIG" > "$AGENTOS_VER_FILE"
-    fi
 fi
 
 cd "$TARGET_DIR"
@@ -406,10 +407,9 @@ fi
 if [ -d "agent-os" ]; then
     echo "Syncing agent-os dependencies..."
     cd agent-os
-    # agent-os refers to ../NanoMate; the release layout exposes that path as
-    # a symlink to the unpacked app root.
-    if [ -d "packages" ]; then
-        uv sync --python 3.11 --all-extras --no-index --find-links packages >> "$LOG_FILE" 2>&1 || \\
+    # The bundled agent-os pyproject points nanobot-ai to the parent NanoMate root.
+    if [ -d "../packages" ]; then
+        uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
     else
         uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
@@ -448,4 +448,4 @@ wait
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

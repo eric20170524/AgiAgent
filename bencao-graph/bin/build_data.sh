@@ -1,22 +1,20 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# BenCao-Graph ETL and Data Build Script
-
-set -e
-
-if [ ! -d ".venv" ]; then
-    echo "❌ Error: Virtual environment .venv not found."
+cd "$(dirname "$0")/.."
+PYTHON=".venv/bin/python"
+if [ ! -x "$PYTHON" ]; then
+    echo "[Error] .venv not found."
+    echo "Run: uv sync"
     exit 1
 fi
 
-source .venv/bin/activate
-
-echo "🚀 Starting Data Build Pipeline..."
+echo "Starting data build pipeline..."
 echo "1/2: Running Polars ETL (JSON -> CSV)..."
-python scripts/etl_polars.py
+"$PYTHON" scripts/etl_polars.py
 
 echo "2/2: Importing CSVs into Kuzu Database..."
 rm -rf data/kuzu_db
-python scripts/import_kuzu.py
+"$PYTHON" scripts/import_kuzu.py
 
-echo "✅ Data Build Complete."
+echo "Data build complete."

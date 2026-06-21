@@ -1,25 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="BenCao Evidence"
-export APP_NAME="${APP_NAME_OVERRIDE:-$APP_NAME}"
-PORT="${PORT:-18010}"
-HOST="${HOST:-127.0.0.1}"
-OPEN_BROWSER="${OPEN_BROWSER:-1}"
-ENTRY_PATH="${ENTRY_PATH:-/workbench}"
-RELOAD="${RELOAD:-0}"
-AUTO_PORT="${AUTO_PORT:-1}"
+usage() {
+    cat <<'EOF'
+Usage:
+  bash bin/start_bencao_evidence.sh [--workbench|--api|--desktop] [args]
+
+Modes:
+  --workbench  Start the local Workbench in a browser. This is the default.
+  --api        Start the FastAPI docs/dev server profile.
+  --desktop    Start the pywebview desktop shell via run_bencao_evidence.py.
+
+Examples:
+  bash bin/start_bencao_evidence.sh
+  bash bin/start_bencao_evidence.sh --api
+  bash bin/start_bencao_evidence.sh --desktop --width 1440 --height 900
+EOF
+}
+
+MODE="${BENCAO_MODE:-workbench}"
+case "${1:-}" in
+    --workbench|workbench) MODE="workbench"; shift ;;
+    --api|api) MODE="api"; shift ;;
+    --desktop|desktop) MODE="desktop"; shift ;;
+    -h|--help) usage; exit 0 ;;
+esac
 
 cd "$(dirname "$0")/.."
 
-if [ ! -d ".venv" ]; then
+PYTHON=".venv/bin/python"
+if [ ! -x "$PYTHON" ]; then
     echo "[Error] .venv not found."
     echo "Run: uv sync"
     exit 1
 fi
 
+if [ "$MODE" = "desktop" ]; then
+    exec "$PYTHON" run_bencao_evidence.py "$@"
+fi
+
+if [ "$MODE" = "api" ]; then
+    export APP_NAME="${APP_NAME_OVERRIDE:-BenCao-Graph API}"
+    HOST="${HOST:-0.0.0.0}"
+    OPEN_BROWSER="${OPEN_BROWSER:-0}"
+    ENTRY_PATH="${ENTRY_PATH:-/docs}"
+    RELOAD="${RELOAD:-1}"
+else
+    export APP_NAME="${APP_NAME_OVERRIDE:-BenCao Evidence}"
+    HOST="${HOST:-127.0.0.1}"
+    OPEN_BROWSER="${OPEN_BROWSER:-1}"
+    ENTRY_PATH="${ENTRY_PATH:-/workbench}"
+    RELOAD="${RELOAD:-0}"
+fi
+
+PORT="${PORT:-18010}"
+AUTO_PORT="${AUTO_PORT:-1}"
+
+open_url() {
+    [ "$OPEN_BROWSER" = "1" ] || return 0
+    if command -v open >/dev/null 2>&1; then
+        open "$1" >/dev/null 2>&1 || true
+    elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$1" >/dev/null 2>&1 || true
+    fi
+}
+
 PREFLIGHT_OUTPUT="$(
-    .venv/bin/python scripts/port_preflight.py \
+    "$PYTHON" scripts/port_preflight.py \
         --host "$HOST" \
         --port "$PORT" \
         --auto-port "$AUTO_PORT"
@@ -31,13 +78,7 @@ if [ "$PREFLIGHT_STATUS" = "already_running" ]; then
     URL="http://${HOST}:${PREFLIGHT_PORT}${ENTRY_PATH}"
     echo "${APP_NAME} is already running."
     echo "Docs: ${URL}"
-    if [ "$OPEN_BROWSER" = "1" ]; then
-        if command -v open >/dev/null 2>&1; then
-            open "$URL" >/dev/null 2>&1 || true
-        elif command -v xdg-open >/dev/null 2>&1; then
-            xdg-open "$URL" >/dev/null 2>&1 || true
-        fi
-    fi
+    open_url "$URL"
     exit 0
 fi
 
@@ -70,14 +111,7 @@ echo "Stop: Ctrl+C"
 echo "--------------------------------------------------------"
 
 if [ "$OPEN_BROWSER" = "1" ]; then
-    (
-        sleep 2
-        if command -v open >/dev/null 2>&1; then
-            open "$URL" >/dev/null 2>&1 || true
-        elif command -v xdg-open >/dev/null 2>&1; then
-            xdg-open "$URL" >/dev/null 2>&1 || true
-        fi
-    ) &
+    { sleep 2; open_url "$URL"; } &
 fi
 
 UVICORN_ARGS=(app.main:app --host "$HOST" --port "$PORT")
@@ -85,4 +119,4 @@ if [ "$RELOAD" = "1" ]; then
     UVICORN_ARGS+=(--reload)
 fi
 
-exec .venv/bin/python -m uvicorn "${UVICORN_ARGS[@]}"
+exec "$PYTHON" -m uvicorn "${UVICORN_ARGS[@]}"

@@ -54,17 +54,60 @@ pip install -e .[dev]
 ```bash
 # 自动清洗数据并生成 Kùzu 本地库 (存放在 data/kuzu_db)
 bash bin/build_data.sh
-# Windows 用户请运行 bin\run_data.bat
 ```
+Windows 当前未提供对应的数据构建 `.bat` 脚本；可在激活 `.venv` 后参考 `bin/build_data.sh`，手动执行 `python scripts\etl_polars.py` 与 `python scripts\import_kuzu.py`。
+
 *(注：首次执行可能需要下载 BGE-small 向量模型缓存。)*
 
 ### 4. 启动服务
 ```bash
-# 启动 FastAPI 服务
-bash bin/run_api.sh
-# Windows 用户请运行 bin\run_api.bat
+# 启动本地 Workbench（默认打开 /workbench）
+bash bin/start_bencao_evidence.sh
+
+# 仅启动 API / Swagger Docs 开发入口
+bash bin/start_bencao_evidence.sh --api
 ```
-看到 `Application startup complete` 即表示服务启动成功，默认监听在 `http://127.0.0.1:18010`。
+Windows 用户请运行 `bin\start_bencao_evidence.bat`，并使用相同的 `--api` / `--desktop` 参数。看到 `Application startup complete` 即表示服务启动成功，默认监听在 `http://127.0.0.1:18010`。
+
+---
+
+## 🧰 bin 脚本使用说明
+
+所有 Shell 脚本都会自动切换到项目根目录 `bencao-graph/`，因此可从任意目录执行。
+
+| 脚本 | 用途 | 典型命令 |
+| --- | --- | --- |
+| `bin/build_data.sh` | 执行数据构建流水线：原始 JSON 清洗为 CSV，并导入 Kùzu 图数据库。会重建 `data/kuzu_db`。 | `bash bin/build_data.sh` |
+| `bin/start_bencao_evidence.sh` | 统一启动入口。默认启动 Workbench，也支持 API 开发模式和桌面壳模式。 | `bash bin/start_bencao_evidence.sh --api` |
+
+Windows 下使用对应的 `bin\start_bencao_evidence.bat`。
+
+### `start_bencao_evidence` 启动模式
+
+```bash
+# Workbench 模式：默认值，启动 Web 服务并打开 /workbench
+bash bin/start_bencao_evidence.sh
+
+# API 模式：监听 0.0.0.0，启用 reload，入口为 /docs，不自动打开浏览器
+bash bin/start_bencao_evidence.sh --api
+
+# Desktop 模式：转交 run_bencao_evidence.py，使用 pywebview 桌面窗口
+bash bin/start_bencao_evidence.sh --desktop --width 1440 --height 900 --path /workbench
+```
+
+Workbench / API 模式支持通过环境变量配置启动行为：
+
+```bash
+PORT=18011 HOST=127.0.0.1 OPEN_BROWSER=0 RELOAD=1 bash bin/start_bencao_evidence.sh
+```
+
+常用环境变量：
+- `PORT`：默认 `18010`。
+- `HOST`：默认 `127.0.0.1`。
+- `OPEN_BROWSER`：默认 `1`，设为 `0` 可禁止自动打开浏览器。
+- `ENTRY_PATH`：默认 `/workbench`。
+- `RELOAD`：默认 `0`，设为 `1` 启用 uvicorn reload。
+- `AUTO_PORT`：默认 `1`，端口被占用时自动选择可用端口；设为 `0` 时端口占用会直接报错。
 
 ---
 

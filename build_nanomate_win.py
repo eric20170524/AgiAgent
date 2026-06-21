@@ -6,7 +6,7 @@ NanoMate Release Builder for Windows (Modular Package)
 1. 使用 PyArmor 对 Python 源代码（nanobot和backend）进行保护。
 2. 收集预构建好的前端 (NanoMate/web/dist)。
 3. 打包为 `NanoMate_v{version}_{date}_win.ai` 文件。
-4. 生成 Windows 一键启动脚本，支持检测并联合解压 agent-os.ai。
+4. 生成 Windows 一键启动脚本，NanoMate 包内直接包含 Agent-OS。
 """
 
 import os
@@ -17,6 +17,8 @@ import zipfile
 import datetime
 import re
 from pathlib import Path
+
+from build_release_common import append_agent_os_requirements, copy_agent_os_bundle
 
 # 防止 Windows 终端下 UnicodeEncodeError
 if sys.platform == "win32":
@@ -168,6 +170,15 @@ def main():
     for doc_file in ["README.md", "README-cn.md", "LICENSE", "nanomate_tray.png", "nanomate_tray.ico"]:
         if (nanomate_dir / doc_file).exists():
             shutil.copy(nanomate_dir / doc_file, dist_dir / doc_file)
+
+    copy_agent_os_bundle(
+        workspace_root,
+        dist_dir,
+        run_cmd,
+        print_step,
+        print_warning,
+        npm_shell=sys.platform == "win32",
+    )
     
     # 3. 下载离线依赖包
     print_step("Downloading and compiling offline dependency packages (from uv.lock)...")
@@ -225,10 +236,11 @@ def main():
     cache_packages_dir = pkg_cache_dir / "packages"
     cache_md5_file = pkg_cache_dir / "uv_lock_md5.txt"
     
-    current_md5 = ""
-    if uv_lock_path.exists():
-        with open(uv_lock_path, "rb") as f:
-            current_md5 = hashlib.md5(f.read()).hexdigest()
+    md5 = hashlib.md5()
+    for lock_path in [uv_lock_path, workspace_root / "agent-os" / "uv.lock"]:
+        if lock_path.exists():
+            md5.update(lock_path.read_bytes())
+    current_md5 = md5.hexdigest()
             
     cache_valid = False
     if cache_md5_file.exists() and cache_packages_dir.exists():
@@ -246,6 +258,8 @@ def main():
         
         req_file = release_dir / "requirements.txt"
         run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--no-dev", "--output-file", str(req_file), "--all-extras"], cwd=nanomate_dir)
+
+        append_agent_os_requirements(workspace_root, release_dir, req_file, run_cmd)
 
         # Filter out editable installs and local file paths
         req_content = req_file.read_text(encoding="utf-8")
@@ -339,7 +353,7 @@ timeout /t 2 /nobreak >nul
 
 echo Cleaning up old code directories...
 echo [%DATE% %TIME%] Cleaning up old code directories... >> "%STARTUP_LOG%"
-set "DIRS_TO_CLEAN=backend nanobot web packages nanomate_ext tools"
+set "DIRS_TO_CLEAN=backend nanobot web packages nanomate_ext tools agent-os"
 for %%D in (%DIRS_TO_CLEAN%) do (
     if exist "%TARGET_DIR%\%%D" (
         rmdir /s /q "%TARGET_DIR%\%%D" 2>nul
@@ -370,36 +384,6 @@ del "%TARGET_DIR%\.installed_*.ai" 2>nul
 echo 1 > "%INSTALL_FLAG%"
 
 :check_other_modules
-:: ==================== 检测并解密/解包附加独立模块 ====================
-:: Check and unpack agent-os.ai
-set "AGENTOS_AI="
-for /f "delims=" %%I in ('dir /b /a-d /o-n "%~dp0agent-os*.ai" 2^>nul') do (
-    set "AGENTOS_AI=%%I"
-    goto :found_agentos
-)
-:found_agentos
-if not "!AGENTOS_AI!"=="" (
-    set "AGENTOS_FLAG=%TARGET_DIR%\agent-os\.installed_!AGENTOS_AI!"
-    if exist "!AGENTOS_FLAG!" (
-        if not exist "%TARGET_DIR%\agent-os\pyproject.toml" del "!AGENTOS_FLAG!" >nul 2>&1
-    )
-    if exist "!AGENTOS_FLAG!" (
-        if not exist "%TARGET_DIR%\agent-os\packages" del "!AGENTOS_FLAG!" >nul 2>&1
-    )
-    if not exist "!AGENTOS_FLAG!" (
-        echo Unpacking agent-os...
-        if exist "%TARGET_DIR%\agent-os" rmdir /s /q "%TARGET_DIR%\agent-os"
-        mkdir "%TARGET_DIR%\agent-os"
-        tar -xf "%~dp0!AGENTOS_AI!" -C "%TARGET_DIR%\agent-os" >> "%STARTUP_LOG%" 2>&1
-        if !ERRORLEVEL! NEQ 0 (
-            echo [ERROR] Failed to extract !AGENTOS_AI! archive!
-            pause
-            exit /b 1
-        )
-        del "%TARGET_DIR%\agent-os\.installed_*.ai" >nul 2>&1
-        echo 1 > "!AGENTOS_FLAG!"
-    )
-)
 
 cd /d "%TARGET_DIR%"
 
@@ -478,8 +462,8 @@ if exist "agent-os" (
     set "AGENTOS_VENV_PY=!TARGET_DIR!\agent-os\.venv\Scripts\python.exe"
     echo   Installing dependencies from wheels/local mirror...
     set "SYNC_FAILED=0"
-    if exist "packages" (
-        "!UV_EXE!" pip install --python "!AGENTOS_VENV_PY!" --no-index --find-links packages --find-links ..\packages redis pydantic fastapi uvicorn .. >> "..\logs\install.log" 2>&1
+    if exist "..\packages" (
+        "!UV_EXE!" pip install --python "!AGENTOS_VENV_PY!" --no-index --find-links ..\packages redis pydantic fastapi uvicorn .. >> "..\logs\install.log" 2>&1
         if !ERRORLEVEL! NEQ 0 (
             echo   WARNING: Offline wheel sync failed. Trying online fallback...
             echo [%DATE% %TIME%] Offline wheel sync failed, trying online fallback... >> "..\logs\install.log"
