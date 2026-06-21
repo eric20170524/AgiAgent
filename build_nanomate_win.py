@@ -343,6 +343,16 @@ def main():
         if cache_md5_file.read_text(encoding="utf-8").strip() == current_md5:
             cache_valid = True
             
+    req_file = dist_dir / "requirements.txt"
+    run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--no-dev", "--output-file", str(req_file), "--all-extras"], cwd=nanomate_dir)
+
+    append_agent_os_requirements(workspace_root, release_dir, req_file, run_cmd)
+
+    # Filter out editable installs and local file paths
+    req_content = req_file.read_text(encoding="utf-8")
+    filtered_lines = [line for line in req_content.splitlines() if not line.strip().startswith("-e") and "file://" not in line]
+    req_file.write_text("\n".join(filtered_lines), encoding="utf-8")
+
     if cache_valid:
         print("  Using cached dependencies from .pkg_cache_nanomate_win")
         shutil.copytree(cache_packages_dir, packages_dir, dirs_exist_ok=True)
@@ -352,16 +362,6 @@ def main():
             shutil.rmtree(pkg_cache_dir)
         cache_packages_dir.mkdir(parents=True)
         
-        req_file = release_dir / "requirements.txt"
-        run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--no-dev", "--output-file", str(req_file), "--all-extras"], cwd=nanomate_dir)
-
-        append_agent_os_requirements(workspace_root, release_dir, req_file, run_cmd)
-
-        # Filter out editable installs and local file paths
-        req_content = req_file.read_text(encoding="utf-8")
-        filtered_lines = [line for line in req_content.splitlines() if not line.strip().startswith("-e") and "file://" not in line]
-        req_file.write_text("\n".join(filtered_lines), encoding="utf-8")
-
         pip_args = ["--retries", "10", "--timeout", "60", "--prefer-binary"]
         if "UV_INDEX_URL" in os.environ:
             pip_args += ["-i", os.environ["UV_INDEX_URL"]]
@@ -547,12 +547,12 @@ if exist "%TARGET_DIR%\tools\dlls" (
 :: ====================== Dependencies ======================
 echo Syncing NanoMate dependencies...
 if exist "packages" (
-    "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras --no-index --find-links packages > logs\install.log 2>&1
+    "!UV_EXE!" pip install --python "!NANOMATE_VENV_PY!" --no-index --find-links packages -r requirements.txt . > logs\install.log 2>&1
     if !ERRORLEVEL! NEQ 0 (
-        "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras > logs\install.log 2>&1
+        "!UV_EXE!" pip install --python "!NANOMATE_VENV_PY!" -r requirements.txt . > logs\install.log 2>&1
     )
 ) else (
-    "!UV_EXE!" sync --python "!NANOMATE_VENV_PY!" --no-dev --all-extras > logs\install.log 2>&1
+    "!UV_EXE!" pip install --python "!NANOMATE_VENV_PY!" -r requirements.txt . > logs\install.log 2>&1
 )
 
 if exist "agent-os" (

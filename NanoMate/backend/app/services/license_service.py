@@ -13,7 +13,7 @@ from app.utils.logger import get_logger
 logger = get_logger("license", "nanobot.log")
 
 SALT = b"NanoMate#2026@LicenseSalt"
-SERVER_URL = "https://www.chuangyi.chat/api/v1/licenses/activate"
+SERVER_URL = "https://www.chuangyi.chat/api2/licenses/activate"
 APP_ID = "nanomate"
 
 def get_license_cache_path() -> Path:
