@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { Plus, Edit2, Trash2, Save, X, Cpu, HardDrive, Activity, Tag, ShieldCheck, Loader2, CheckCircle, XCircle, AlertCircle, RefreshCw, Terminal, Download, LayoutGrid, Package } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Cpu, HardDrive, Activity, Tag, ShieldCheck, Loader2, CheckCircle, XCircle, AlertCircle, RefreshCw, Terminal, Download, Package } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { NanoMateDevice } from '../types';
@@ -29,8 +29,6 @@ export default function NanoMates() {
 
   const [winPackage, setWinPackage] = useState<any>(null);
   const [macPackage, setMacPackage] = useState<any>(null);
-  const [agentOsWinPackage, setAgentOsWinPackage] = useState<any>(null);
-  const [agentOsMacPackage, setAgentOsMacPackage] = useState<any>(null);
   const [bencaoGraphWinPackage, setBencaoGraphWinPackage] = useState<any>(null);
   const [bencaoGraphMacPackage, setBencaoGraphMacPackage] = useState<any>(null);
 
@@ -69,11 +67,6 @@ export default function NanoMates() {
       const mac = packages.find(p => p.moduleType === 'nanomate' && p.platform === 'mac');
       setWinPackage(win || null);
       setMacPackage(mac || null);
-
-      const aoWin = packages.find(p => p.moduleType === 'agent_os' && p.platform === 'windows');
-      const aoMac = packages.find(p => p.moduleType === 'agent_os' && p.platform === 'mac');
-      setAgentOsWinPackage(aoWin || null);
-      setAgentOsMacPackage(aoMac || null);
 
       const bgWin = packages.find(p => p.moduleType === 'bencao_graph' && p.platform === 'windows');
       const bgMac = packages.find(p => p.moduleType === 'bencao_graph' && p.platform === 'mac');
@@ -340,7 +333,7 @@ export default function NanoMates() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* NanoMate Card */}
         <div className="bg-gradient-to-br from-indigo-50/60 to-purple-50/60 p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
           <div>
@@ -404,53 +397,6 @@ export default function NanoMates() {
                 <span className="font-bold text-[10px] text-indigo-600">Mac 启动脚本</span>
                 <span className="text-[9px] text-slate-400 font-medium">.sh (源码启动)</span>
               </a>
-            </div>
-          </div>
-        </div>
-
-        {/* Agent OS Card */}
-        <div className="bg-gradient-to-br from-indigo-50/60 to-purple-50/60 p-6 rounded-2xl border border-indigo-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2.5 bg-indigo-100 rounded-xl text-indigo-600 shadow-sm">
-                <LayoutGrid size={22} />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-800 text-base">Agent OS</h3>
-                <span className="text-[10px] bg-indigo-100/50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200/50 font-medium">智能体操作系统</span>
-              </div>
-            </div>
-            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-              智能分身的核心运行环境，提供底层的系统级工具调用、进程托管和端侧控制中心。
-            </p>
-          </div>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              {agentOsWinPackage && (
-                <a
-                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsWinPackage.fileUrl}`}
-                  download
-                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!agentOsMacPackage ? 'col-span-2' : ''}`}
-                >
-                  <span className="font-bold text-xs text-slate-700">Windows</span>
-                  <span className="text-[9px] text-slate-400 mt-0.5">{agentOsWinPackage.version}</span>
-                </a>
-              )}
-              {agentOsMacPackage && (
-                <a
-                  href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}${agentOsMacPackage.fileUrl}`}
-                  download
-                  className={`flex flex-col items-center justify-center p-2.5 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition-all shadow-sm ${!agentOsWinPackage ? 'col-span-2' : ''}`}
-                >
-                  <span className="font-bold text-xs text-slate-700">macOS</span>
-                  <span className="text-[9px] text-slate-400 mt-0.5">{agentOsMacPackage.version}</span>
-                </a>
-              )}
-              {!agentOsWinPackage && !agentOsMacPackage && (
-                <div className="col-span-2 flex items-center justify-center p-3 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-400 font-medium">
-                  暂无可用版本包
-                </div>
-              )}
             </div>
           </div>
         </div>

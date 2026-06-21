@@ -222,7 +222,7 @@ class NanoMateRelease(Base):
     __tablename__ = "nanomate_releases"
 
     id = Column(String(36), primary_key=True, index=True, default=generate_id)
-    # module_type: nanomate | agent_os | bencao_graph | script
+    # module_type: nanomate | bencao_graph | script
     module_type = Column(String(50), nullable=False, default="nanomate")
     platform = Column(String(50), nullable=False) # e.g. "windows", "mac"
     version = Column(String(50), nullable=False)  # e.g. "v1.0.0" | "script" (for shell/bat)

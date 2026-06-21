@@ -319,7 +319,7 @@ from app.api.deps import get_db
 from app.models import NanoMateRelease
 
 # Allowed module types
-VALID_MODULE_TYPES = {"nanomate", "agent_os", "bencao_graph", "script"}
+VALID_MODULE_TYPES = {"nanomate", "bencao_graph", "script"}
 # Allowed script filenames (for module_type=script)
 ALLOWED_SCRIPTS = {"start_mac.sh", "start_win.bat"}
 

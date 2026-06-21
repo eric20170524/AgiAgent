@@ -1,18 +1,27 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { api } from '../services/api';
-import { UploadCloud, CheckCircle2, AlertCircle, Loader2, Trash2, Check, FileCode, Package, LayoutGrid } from 'lucide-react';
+import { UploadCloud, CheckCircle2, AlertCircle, Loader2, Trash2, Check, FileCode, Package } from 'lucide-react';
 import { NanoMatePackage } from '../types';
 
 // Helper to get an icon based on module type
 const getModuleIcon = (type: string) => {
   switch (type) {
     case 'script': return <FileCode size={14} className="mr-1 inline-block" />;
-    case 'agent_os': return <LayoutGrid size={14} className="mr-1 inline-block" />;
     case 'bencao_graph': return <Package size={14} className="mr-1 inline-block" />;
     case 'nanomate':
     default:
       return <Package size={14} className="mr-1 inline-block" />;
+  }
+};
+
+const getModuleLabel = (type: string) => {
+  switch (type) {
+    case 'bencao_graph': return 'Bencao Graph';
+    case 'script': return 'Startup Script';
+    case 'nanomate':
+    default:
+      return 'NanoMate Client';
   }
 };
 
@@ -33,7 +42,7 @@ export const UploadPackageTab: React.FC = () => {
     try {
       setLoadingPackages(true);
       const data = await api.getNanoMatePackages(undefined, true);
-      setPackages(data);
+      setPackages(data.filter((pkg) => !['agentmate', 'agent_os'].includes(pkg.moduleType)));
     } catch (err: any) {
       console.error('Failed to load packages', err);
     } finally {
@@ -178,7 +187,6 @@ export const UploadPackageTab: React.FC = () => {
               className="w-full bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             >
               <option value="nanomate">NanoMate Client</option>
-              <option value="agent_os">Agent OS</option>
               <option value="bencao_graph">Bencao Graph</option>
               <option value="script">Startup Script (.py, .sh, .bat)</option>
             </select>
@@ -284,7 +292,7 @@ export const UploadPackageTab: React.FC = () => {
                     <td className="p-4 font-medium text-slate-900">
                       <span className="inline-flex items-center px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold uppercase tracking-wider">
                         {getModuleIcon(pkg.moduleType || 'nanomate')}
-                        {pkg.moduleType || 'nanomate'}
+                        {getModuleLabel(pkg.moduleType || 'nanomate')}
                       </span>
                     </td>
                     <td className="p-4 font-medium text-slate-900 capitalize">
