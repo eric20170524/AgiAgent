@@ -83,7 +83,7 @@ if not defined VENV_PYTHON (
     if !errorlevel!==0 (
         echo    正在用 uv 初始化 NanoMate 虚拟环境...
         pushd "%SCRIPT_DIR%\NanoMate"
-        uv sync --python 3.11 --all-extras
+        uv sync --python 3.12 --all-extras
         popd
         if exist "%NANOMATE_PYTHON%" (
             "%NANOMATE_PYTHON%" -c "import winpty" >nul 2>&1

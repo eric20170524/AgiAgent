@@ -21,6 +21,8 @@ import zipfile
 import datetime
 from pathlib import Path
 
+BUILD_PYTHON_VERSION = "3.12"
+
 class Colors:
     GREEN = '\033[92m'
     YELLOW = '\033[93m'
@@ -54,8 +56,14 @@ def check_dependencies():
     # Check Python version
     print("  Checking Python version...")
     sys_version = sys.version_info
-    if sys_version.major < 3 or (sys_version.major == 3 and sys_version.minor < 11):
-        print_warning(f"Python 3.11+ is recommended. Current version: {sys_version.major}.{sys_version.minor}")
+    target_major, target_minor = (int(part) for part in BUILD_PYTHON_VERSION.split(".", 1))
+    if sys_version.major < target_major or (
+        sys_version.major == target_major and sys_version.minor < target_minor
+    ):
+        print_warning(
+            f"Python {BUILD_PYTHON_VERSION}+ is recommended. "
+            f"Current version: {sys_version.major}.{sys_version.minor}"
+        )
     else:
         print(f"  Python version: {sys_version.major}.{sys_version.minor} (OK)")
     
@@ -209,30 +217,30 @@ def main():
         print_error("uv.exe not found in PATH. Cannot embed uv.")
         sys.exit(1)
 
-    # 提取 Python 3.11 运行环境及必要的 C 运行库
-    print("  Locating uv-managed Python 3.11...")
+    # 提取目标 Python 运行环境及必要的 C 运行库
+    print(f"  Locating uv-managed Python {BUILD_PYTHON_VERSION}...")
     try:
         # 1. 确保打包机上有真正的独立母体 Python
-        print("    Ensuring standalone Python 3.11 is installed...")
+        print(f"    Ensuring standalone Python {BUILD_PYTHON_VERSION} is installed...")
         subprocess.run(
-            ["uv", "python", "install", "3.11"], 
+            ["uv", "python", "install", BUILD_PYTHON_VERSION],
             check=True, capture_output=True
         )
 
         # 2. 强制无视当前 .venv，寻找系统/托管级别的真实 Python 环境
         python_find_res = subprocess.run(
-            ["uv", "python", "find", "3.11", "--system"], 
+            ["uv", "python", "find", BUILD_PYTHON_VERSION, "--system"],
             capture_output=True, text=True, check=True
         )
         python_exe_path = Path(python_find_res.stdout.strip())
-        # 通常 python.exe 在类似 .../python/cpython-3.11.9-windows-x86_64-none/install/python.exe 的位置
+        # 通常 python.exe 在类似 .../python/cpython-x.y.z-windows-x86_64-none/install/python.exe 的位置
         # 我们需要复制整个 install 目录
         python_install_dir = python_exe_path.parent
         if python_exe_path.name.lower() == "scripts":
              # 处理某些环境嵌套情况
              python_install_dir = python_install_dir.parent
         
-        print(f"  Copying Python 3.11 from {python_install_dir} to tools/python...")
+        print(f"  Copying Python {BUILD_PYTHON_VERSION} from {python_install_dir} to tools/python...")
         shutil.copytree(python_install_dir, tools_dir / "python", dirs_exist_ok=True)
         
         # 收集关键的 C 运行库，放入专门的 tools/dlls 目录备用
@@ -254,7 +262,10 @@ def main():
                     print_warning(f"    - Could not find {dll_name}. PyArmor might fail on clean machines.")
 
     except subprocess.CalledProcessError as e:
-        print_error("Failed to find Python 3.11 via uv. Ensure 'uv python install 3.11' was run.")
+        print_error(
+            f"Failed to find Python {BUILD_PYTHON_VERSION} via uv. "
+            f"Ensure 'uv python install {BUILD_PYTHON_VERSION}' was run."
+        )
         sys.exit(1)
 
 

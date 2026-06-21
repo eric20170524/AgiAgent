@@ -12,6 +12,8 @@ import subprocess
 import shutil
 from pathlib import Path
 
+BUILD_PYTHON_VERSION = "3.12"
+
 # ANSI colors for terminal output
 class Colors:
     GREEN = '\033[92m'
@@ -57,8 +59,14 @@ def check_dependencies():
     # Check Python version
     print("  Checking Python version...")
     sys_version = sys.version_info
-    if sys_version.major < 3 or (sys_version.major == 3 and sys_version.minor < 11):
-        print_warning(f"Python 3.11+ is recommended. Current version: {sys_version.major}.{sys_version.minor}")
+    target_major, target_minor = (int(part) for part in BUILD_PYTHON_VERSION.split(".", 1))
+    if sys_version.major < target_major or (
+        sys_version.major == target_major and sys_version.minor < target_minor
+    ):
+        print_warning(
+            f"Python {BUILD_PYTHON_VERSION}+ is recommended. "
+            f"Current version: {sys_version.major}.{sys_version.minor}"
+        )
     else:
         print(f"  Python version: {sys_version.major}.{sys_version.minor} (OK)")
 
@@ -82,8 +90,8 @@ def check_dependencies():
     else:
         print("  uv is installed (OK)")
 
-    # Install Python 3.11 via uv if not present
-    print("  Ensuring Python 3.11 is available...")
+    # Install the target Python via uv if not present.
+    print(f"  Ensuring Python {BUILD_PYTHON_VERSION} is available...")
     try:
         result = subprocess.run(
             ["uv", "python", "list"],
@@ -91,24 +99,24 @@ def check_dependencies():
             text=True,
             check=False
         )
-        if "3.11" not in result.stdout:
-            print("  Installing Python 3.11 via uv...")
+        if BUILD_PYTHON_VERSION not in result.stdout:
+            print(f"  Installing Python {BUILD_PYTHON_VERSION} via uv...")
             subprocess.run(
-                ["uv", "python", "install", "3.11"],
+                ["uv", "python", "install", BUILD_PYTHON_VERSION],
                 check=True,
                 text=True
             )
-            print("  Python 3.11 installed (OK)")
+            print(f"  Python {BUILD_PYTHON_VERSION} installed (OK)")
         else:
-            print("  Python 3.11 is already available (OK)")
+            print(f"  Python {BUILD_PYTHON_VERSION} is already available (OK)")
     except subprocess.CalledProcessError as e:
-        print_error(f"Failed to install Python 3.11: {e}")
+        print_error(f"Failed to install Python {BUILD_PYTHON_VERSION}: {e}")
         sys.exit(1)
 
 def setup_nanobot_core(project_root: Path):
     print_step("Setting up NanoMate Core (nanobot) using uv...")
     # Setup nanobot uv environment at the root of NanoMate
-    run_cmd(["uv", "sync", "--all-extras"], cwd=project_root)
+    run_cmd(["uv", "sync", "--python", BUILD_PYTHON_VERSION, "--all-extras"], cwd=project_root)
     print("  NanoMate Core environment setup complete.")
 
 def build_frontend(project_root: Path):
@@ -149,7 +157,7 @@ def main():
     print_step("Deployment Setup Complete!")
     print(f"\n{Colors.BOLD}To start the NanoMate Admin Panel:{Colors.RESET}")
     print("\n1. Start the FastAPI backend server:")
-    print("   uv run python backend/main.py")
+    print(f"   uv run --python {BUILD_PYTHON_VERSION} python backend/main.py")
     print("\n2. Access the Web UI:")
     print("   http://localhost:18000")
     print("\n")

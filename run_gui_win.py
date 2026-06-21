@@ -15,6 +15,8 @@ import subprocess
 from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 
+BUILD_PYTHON_VERSION = "3.12"
+
 # Suppress Google Auth warning about ADC quota projects
 warnings.filterwarnings(
     "ignore", 
@@ -399,9 +401,12 @@ def start_agentos_services(agentos_port, project_dir):
         cmd_worker = [venv_python, "workers/nanobot_worker/daemon.py"]
         logger.info(f"[Diagnostic] Agent-OS virtual env python resolved at: {venv_python}")
     else:
-        cmd_api = ["uv", "run", "python", "backend/run_api.py"]
-        cmd_worker = ["uv", "run", "python", "workers/nanobot_worker/daemon.py"]
-        logger.warning(f"[Diagnostic] Agent-OS virtual env python not found. Falling back to global 'uv run'.")
+        cmd_api = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "backend/run_api.py"]
+        cmd_worker = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "workers/nanobot_worker/daemon.py"]
+        logger.warning(
+            f"[Diagnostic] Agent-OS virtual env python not found. "
+            f"Falling back to global 'uv run --python {BUILD_PYTHON_VERSION}'."
+        )
         
     env = os.environ.copy()
     env["API_PORT"] = str(agentos_port)

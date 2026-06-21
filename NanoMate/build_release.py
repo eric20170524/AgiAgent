@@ -22,6 +22,8 @@ import datetime
 import re
 from pathlib import Path
 
+BUILD_PYTHON_VERSION = "3.12"
+
 
 class Colors:
     GREEN = '\033[92m'
@@ -58,8 +60,14 @@ def check_dependencies():
     # Check Python version
     print("  Checking Python version...")
     sys_version = sys.version_info
-    if sys_version.major < 3 or (sys_version.major == 3 and sys_version.minor < 11):
-        print_warning(f"Python 3.11+ is recommended. Current version: {sys_version.major}.{sys_version.minor}")
+    target_major, target_minor = (int(part) for part in BUILD_PYTHON_VERSION.split(".", 1))
+    if sys_version.major < target_major or (
+        sys_version.major == target_major and sys_version.minor < target_minor
+    ):
+        print_warning(
+            f"Python {BUILD_PYTHON_VERSION}+ is recommended. "
+            f"Current version: {sys_version.major}.{sys_version.minor}"
+        )
     else:
         print(f"  Python version: {sys_version.major}.{sys_version.minor} (OK)")
     
@@ -128,7 +136,7 @@ def check_dependencies():
     else:
         print(f"  Using existing UV_INDEX_URL: {os.environ['UV_INDEX_URL']}")
     
-    print("  Ensuring Python 3.11 is available...")
+    print(f"  Ensuring Python {BUILD_PYTHON_VERSION} is available...")
     try:
         result = subprocess.run(
             ["uv", "python", "list"],
@@ -136,18 +144,18 @@ def check_dependencies():
             text=True,
             check=False
         )
-        if "3.11" not in result.stdout:
-            print("  Installing Python 3.11 via uv...")
+        if BUILD_PYTHON_VERSION not in result.stdout:
+            print(f"  Installing Python {BUILD_PYTHON_VERSION} via uv...")
             subprocess.run(
-                ["uv", "python", "install", "3.11"],
+                ["uv", "python", "install", BUILD_PYTHON_VERSION],
                 check=True,
                 text=True
             )
-            print("  Python 3.11 installed (OK)")
+            print(f"  Python {BUILD_PYTHON_VERSION} installed (OK)")
         else:
-            print("  Python 3.11 is already available (OK)")
+            print(f"  Python {BUILD_PYTHON_VERSION} is already available (OK)")
     except subprocess.CalledProcessError as e:
-        print_error(f"Failed to install Python 3.11: {e}")
+        print_error(f"Failed to install Python {BUILD_PYTHON_VERSION}: {e}")
         sys.exit(1)
 
 
@@ -416,18 +424,18 @@ if [ "$NEED_INSTALL" = true ]; then
     export UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
     export UV_PYTHON_INSTALL_MIRROR="https://mirrors.huaweicloud.com/python/"
 
-    echo "Checking for Python 3.11..."
-    if ! uv python list 2>/dev/null | grep -q "3.11"; then
-        echo "Installing Python 3.11 via uv..."
-        if ! uv python install 3.11; then
-            echo "❌ Error: Failed to install Python 3.11 via uv."
-            echo "Please check your internet connection or install Python 3.11 manually."
+    echo "Checking for Python PYTHON_VERSION_PLACEHOLDER..."
+    if ! uv python list 2>/dev/null | grep -q "PYTHON_VERSION_PLACEHOLDER"; then
+        echo "Installing Python PYTHON_VERSION_PLACEHOLDER via uv..."
+        if ! uv python install PYTHON_VERSION_PLACEHOLDER; then
+            echo "❌ Error: Failed to install Python PYTHON_VERSION_PLACEHOLDER via uv."
+            echo "Please check your internet connection or install Python PYTHON_VERSION_PLACEHOLDER manually."
             exit 1
         fi
     fi
 
     # 强制锁定此目录下的项目使用的 Python 版本，防止 uv 在遇到问题时自动降级/升级寻找系统的 Python 3.13 等版本
-    echo "3.11" > .python-version
+    echo "PYTHON_VERSION_PLACEHOLDER" > .python-version
 
     echo "Setting up secure virtual environment (Offline Mode)..."
     # 检查 packages 目录中是否有内容
@@ -438,9 +446,9 @@ if [ "$NEED_INSTALL" = true ]; then
 
     if [ "$HAS_PACKAGES" = true ]; then
         echo "Installing dependencies from local cache..."
-        if ! uv sync --python 3.11 --all-extras --no-index --find-links packages > "$LOG_FILE" 2>&1; then
+        if ! uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras --no-index --find-links packages > "$LOG_FILE" 2>&1; then
             echo "⚠️ Offline sync failed. Trying online sync fallback..."
-            if ! uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1; then
+            if ! uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1; then
                 echo "❌ Error: Online sync fallback failed!"
                 echo "===================== ERROR LOG ====================="
                 tail -n 30 "$LOG_FILE"
@@ -451,7 +459,7 @@ if [ "$NEED_INSTALL" = true ]; then
         
     else
         echo "Local cache not found (or empty), performing full sync..."
-        if ! uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1; then
+        if ! uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1; then
             echo "❌ Error: Full sync failed!"
             echo "===================== ERROR LOG ====================="
             tail -n 30 "$LOG_FILE"
@@ -494,6 +502,7 @@ trap "echo 'Shutting down NanoMate...'; kill $GUI_PID; exit" INT TERM
 wait
 """
     mac_script_content = mac_script_content.replace("ARCHIVE_NAME_PLACEHOLDER", archive_name)
+    mac_script_content = mac_script_content.replace("PYTHON_VERSION_PLACEHOLDER", BUILD_PYTHON_VERSION)
     mac_script.write_text(mac_script_content)
     mac_script.chmod(0o755)
     

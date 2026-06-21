@@ -20,6 +20,8 @@ import hashlib
 import argparse
 from pathlib import Path
 
+BUILD_PYTHON_VERSION = "3.12"
+
 
 class Colors:
     GREEN = '\033[92m'
@@ -81,8 +83,6 @@ def main():
     # 1. 复制核心代码和配置
     print_step("Copying bencao-graph app and configs...")
     shutil.copytree(bencao_src / "app", dist_dir / "app", dirs_exist_ok=True)
-    if (bencao_src / "bin").exists():
-        shutil.copytree(bencao_src / "bin", dist_dir / "bin", dirs_exist_ok=True)
     if (bencao_src / "assets").exists():
         shutil.copytree(bencao_src / "assets", dist_dir / "assets", dirs_exist_ok=True)
     if (bencao_src / "scripts").exists():
@@ -90,6 +90,9 @@ def main():
     if (bencao_src / "run_bencao_evidence.py").exists():
         shutil.copy(bencao_src / "run_bencao_evidence.py", dist_dir / "run_bencao_evidence.py")
     for f in ["pyproject.toml", "uv.lock", "README.md"]:
+        if (bencao_src / f).exists():
+            shutil.copy(bencao_src / f, dist_dir / f)
+    for f in ["build_data.sh", "start_bencao_evidence.bat", "start_bencao_evidence.sh"]:
         if (bencao_src / f).exists():
             shutil.copy(bencao_src / f, dist_dir / f)
 
@@ -142,12 +145,12 @@ def main():
     bencao_model_src = bencao_src / "data" / "model"
     model_dir = bencao_model_src / "bge-small-zh-v1.5"
     if not model_dir.exists():
-        print("  Model not found locally. Downloading BAAI/bge-small-zh-v1.5 via uv run...")
+        print(f"  Model not found locally. Downloading BAAI/bge-small-zh-v1.5 via uv run --python {BUILD_PYTHON_VERSION}...")
         env = os.environ.copy()
         env["HF_ENDPOINT"] = "https://hf-mirror.com"
         model_dir.mkdir(parents=True, exist_ok=True)
         download_cmd = [
-            "uv", "run", "--with", "sentence-transformers", "python", "-c",
+            "uv", "run", "--python", BUILD_PYTHON_VERSION, "--with", "sentence-transformers", "python", "-c",
             f"from sentence_transformers import SentenceTransformer; "
             f"model = SentenceTransformer('BAAI/bge-small-zh-v1.5'); "
             f"model.save('{model_dir.as_posix()}')"
@@ -180,10 +183,6 @@ def main():
         shutil.copytree(cache_packages_dir, packages_dir, dirs_exist_ok=True)
     else:
         print("  Downloading wheels for dependencies...")
-        if pkg_cache_dir.exists():
-            shutil.rmtree(pkg_cache_dir)
-        cache_packages_dir.mkdir(parents=True)
-        
         req_file = release_dir / "bencao_requirements.txt"
         run_cmd(["uv", "export", "--format", "requirements.txt", "--no-hashes", "--output-file", str(req_file)], cwd=bencao_src)
         
@@ -191,6 +190,10 @@ def main():
         req_content = req_file.read_text(encoding="utf-8")
         filtered_lines = [line for line in req_content.splitlines() if not line.strip().startswith("-e") and "file://" not in line]
         req_file.write_text("\n".join(filtered_lines), encoding="utf-8")
+
+        if pkg_cache_dir.exists():
+            shutil.rmtree(pkg_cache_dir)
+        cache_packages_dir.mkdir(parents=True)
         
         pip_args = ["--extra-index-url", "https://pypi.org/simple"]
         if "UV_INDEX_URL" in os.environ:

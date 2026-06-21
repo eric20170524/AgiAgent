@@ -38,7 +38,7 @@ if /I "%~1"=="--help" goto :usage
 if /I "%~1"=="-h" goto :usage
 
 :mode_ready
-cd /d "%~dp0.."
+cd /d "%~dp0"
 set "PYTHON=.venv\Scripts\python.exe"
 if not exist "%PYTHON%" (
     echo [Error] .venv not found.
@@ -131,7 +131,7 @@ exit /b %ERRORLEVEL%
 
 :usage
 echo Usage:
-echo   bin\start_bencao_evidence.bat [--workbench^|--api^|--desktop] [args]
+echo   start_bencao_evidence.bat [--workbench^|--api^|--desktop] [args]
 echo.
 echo Modes:
 echo   --workbench  Start the local Workbench in a browser. This is the default.

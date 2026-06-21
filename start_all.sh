@@ -74,7 +74,7 @@ ensure_nanomate_venv() {
     echo "   🔧 Setting up NanoMate virtual environment with uv..."
     (
         cd "$BASE_DIR/NanoMate"
-        uv sync --python 3.11 --all-extras
+        uv sync --python 3.12 --all-extras
     )
 }
 

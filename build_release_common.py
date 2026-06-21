@@ -1,5 +1,6 @@
 """Shared helpers for root-level release builders."""
 
+import re
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -7,6 +8,46 @@ from typing import Callable
 
 RunCmd = Callable[..., None]
 Printer = Callable[[str], None]
+
+
+_REQ_NAME_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|@|;|\s|$)"
+)
+
+
+def _requirement_name(line: str) -> str | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith("-"):
+        return None
+    match = _REQ_NAME_RE.match(stripped)
+    if not match:
+        return None
+    return re.sub(r"[-_.]+", "-", match.group(1)).lower()
+
+
+def _dedupe_requirements_text(text: str) -> str:
+    """Keep the first pin for each package when concatenating uv exports."""
+    seen: set[str] = set()
+    output: list[str] = []
+    skip_indented_block = False
+
+    for line in text.splitlines():
+        if skip_indented_block and line[:1].isspace():
+            continue
+        skip_indented_block = False
+
+        name = _requirement_name(line)
+        if name:
+            if name in seen:
+                skip_indented_block = True
+                continue
+            seen.add(name)
+
+        output.append(line)
+
+    if text.endswith("\n"):
+        return "\n".join(output) + "\n"
+    return "\n".join(output)
 
 
 def copy_agent_os_bundle(
@@ -86,3 +127,8 @@ def append_agent_os_requirements(
     with req_file.open("a", encoding="utf-8") as out_file:
         out_file.write("\n")
         out_file.write(agentos_req_file.read_text(encoding="utf-8"))
+
+    req_file.write_text(
+        _dedupe_requirements_text(req_file.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )

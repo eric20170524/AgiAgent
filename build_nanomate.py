@@ -21,6 +21,8 @@ from pathlib import Path
 
 from build_release_common import append_agent_os_requirements, copy_agent_os_bundle
 
+BUILD_PYTHON_VERSION = "3.12"
+
 
 class Colors:
     GREEN = '\033[92m'
@@ -54,8 +56,14 @@ def run_cmd(cmd, cwd=None, shell=False, env=None):
 def check_dependencies():
     print_step("Checking dependencies...")
     sys_version = sys.version_info
-    if sys_version.major < 3 or (sys_version.major == 3 and sys_version.minor < 11):
-        print_warning(f"Python 3.11+ is recommended. Current version: {sys_version.major}.{sys_version.minor}")
+    target_major, target_minor = (int(part) for part in BUILD_PYTHON_VERSION.split(".", 1))
+    if sys_version.major < target_major or (
+        sys_version.major == target_major and sys_version.minor < target_minor
+    ):
+        print_warning(
+            f"Python {BUILD_PYTHON_VERSION}+ is recommended. "
+            f"Current version: {sys_version.major}.{sys_version.minor}"
+        )
     else:
         print(f"  Python version: {sys_version.major}.{sys_version.minor} (OK)")
     
@@ -98,13 +106,13 @@ def check_dependencies():
     
     try:
         result = subprocess.run(["uv", "python", "list"], capture_output=True, text=True, check=False)
-        if "3.11" not in result.stdout:
-            print("  Installing Python 3.11 via uv...")
-            subprocess.run(["uv", "python", "install", "3.11"], check=True)
+        if BUILD_PYTHON_VERSION not in result.stdout:
+            print(f"  Installing Python {BUILD_PYTHON_VERSION} via uv...")
+            subprocess.run(["uv", "python", "install", BUILD_PYTHON_VERSION], check=True)
         else:
-            print("  Python 3.11 is already available (OK)")
+            print(f"  Python {BUILD_PYTHON_VERSION} is already available (OK)")
     except subprocess.CalledProcessError as e:
-        print_error(f"Failed to install Python 3.11: {e}")
+        print_error(f"Failed to install Python {BUILD_PYTHON_VERSION}: {e}")
         sys.exit(1)
 
 
@@ -387,20 +395,20 @@ echo "Configuring mirrors..."
 export UV_INDEX_URL="https://pypi.tuna.tsinghua.edu.cn/simple"
 export UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
 
-if ! uv python list 2>/dev/null | grep -q "3.11"; then
-    echo "Installing Python 3.11 via uv..."
-    uv python install 3.11
+if ! uv python list 2>/dev/null | grep -q "PYTHON_VERSION_PLACEHOLDER"; then
+    echo "Installing Python PYTHON_VERSION_PLACEHOLDER via uv..."
+    uv python install PYTHON_VERSION_PLACEHOLDER
 fi
 
-echo "3.11" > .python-version
+echo "PYTHON_VERSION_PLACEHOLDER" > .python-version
 
 echo "Setting up virtual environments..."
 # 1. Sync NanoMate
 if [ -d "packages" ]; then
-    uv sync --python 3.11 --all-extras --no-index --find-links packages > "$LOG_FILE" 2>&1 || \\
-    uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
+    uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras --no-index --find-links packages > "$LOG_FILE" 2>&1 || \\
+    uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1
 else
-    uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
+    uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1
 fi
 
 # 2. Sync agent-os if present
@@ -409,10 +417,10 @@ if [ -d "agent-os" ]; then
     cd agent-os
     # The bundled agent-os pyproject points nanobot-ai to the parent NanoMate root.
     if [ -d "../packages" ]; then
-        uv sync --python 3.11 --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
-        uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
+        uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras --no-index --find-links ../packages >> "$LOG_FILE" 2>&1 || \\
+        uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1
     else
-        uv sync --python 3.11 --all-extras >> "$LOG_FILE" 2>&1
+        uv sync --python PYTHON_VERSION_PLACEHOLDER --all-extras >> "$LOG_FILE" 2>&1
     fi
     cd ..
 fi
@@ -439,6 +447,7 @@ trap "echo 'Shutting down NanoMate...'; kill $GUI_PID; exit" INT TERM
 wait
 """
     mac_script_content = mac_script_content.replace("ARCHIVE_NAME_PLACEHOLDER", archive_name)
+    mac_script_content = mac_script_content.replace("PYTHON_VERSION_PLACEHOLDER", BUILD_PYTHON_VERSION)
     mac_script.write_text(mac_script_content)
     mac_script.chmod(0o755)
     

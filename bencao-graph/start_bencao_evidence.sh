@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 Usage:
-  bash bin/start_bencao_evidence.sh [--workbench|--api|--desktop] [args]
+  bash start_bencao_evidence.sh [--workbench|--api|--desktop] [args]
 
 Modes:
   --workbench  Start the local Workbench in a browser. This is the default.
@@ -12,9 +12,9 @@ Modes:
   --desktop    Start the pywebview desktop shell via run_bencao_evidence.py.
 
 Examples:
-  bash bin/start_bencao_evidence.sh
-  bash bin/start_bencao_evidence.sh --api
-  bash bin/start_bencao_evidence.sh --desktop --width 1440 --height 900
+  bash start_bencao_evidence.sh
+  bash start_bencao_evidence.sh --api
+  bash start_bencao_evidence.sh --desktop --width 1440 --height 900
 EOF
 }
 
@@ -26,7 +26,7 @@ case "${1:-}" in
     -h|--help) usage; exit 0 ;;
 esac
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 PYTHON=".venv/bin/python"
 if [ ! -x "$PYTHON" ]; then

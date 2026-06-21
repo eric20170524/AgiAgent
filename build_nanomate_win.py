@@ -20,6 +20,8 @@ from pathlib import Path
 
 from build_release_common import append_agent_os_requirements, copy_agent_os_bundle
 
+BUILD_PYTHON_VERSION = "3.12"
+
 # 防止 Windows 终端下 UnicodeEncodeError
 if sys.platform == "win32":
     try:
@@ -50,22 +52,99 @@ def print_warning(message):
     print(f"{Colors.YELLOW}WARNING:{Colors.RESET} {message}")
 
 
+def clean_subprocess_env(env=None):
+    run_env = env if env is not None else os.environ.copy()
+    run_env.pop("PYTHONPATH", None)
+    return run_env
+
+
+def current_python_scripts_dir():
+    python_dir = Path(sys.executable).resolve().parent
+    if python_dir.name.lower() == "scripts":
+        return python_dir
+    return python_dir / "Scripts"
+
+
+def add_current_python_scripts_to_path():
+    scripts_dir = current_python_scripts_dir()
+    if scripts_dir.exists():
+        path_parts = os.environ.get("PATH", "").split(os.pathsep)
+        if str(scripts_dir) not in path_parts:
+            os.environ["PATH"] = str(scripts_dir) + os.pathsep + os.environ.get("PATH", "")
+
+
 def run_cmd(cmd, cwd=None, shell=False, env=None):
     try:
         print(f"  Running: {cmd if isinstance(cmd, str) else ' '.join(cmd)}")
-        run_env = env if env is not None else os.environ.copy()
-        run_env.pop("PYTHONPATH", None)
-        subprocess.run(cmd, cwd=cwd, shell=shell, check=True, env=run_env)
+        subprocess.run(cmd, cwd=cwd, shell=shell, check=True, env=clean_subprocess_env(env))
     except subprocess.CalledProcessError as e:
         print_error(f"Command failed with exit code {e.returncode}")
         sys.exit(1)
 
 
+def run_cmd_with_retries(cmd, cwd=None, shell=False, env=None, attempts=3):
+    for attempt in range(1, attempts + 1):
+        try:
+            print(f"  Running: {cmd if isinstance(cmd, str) else ' '.join(cmd)}")
+            subprocess.run(cmd, cwd=cwd, shell=shell, check=True, env=clean_subprocess_env(env))
+            return
+        except subprocess.CalledProcessError as e:
+            if attempt >= attempts:
+                print_error(f"Command failed with exit code {e.returncode}")
+                sys.exit(1)
+            print_warning(
+                f"Command failed with exit code {e.returncode}; retrying "
+                f"({attempt + 1}/{attempts})..."
+            )
+
+
+def module_command_works(module_name):
+    return subprocess.run(
+        [sys.executable, "-m", module_name, "--version"],
+        env=clean_subprocess_env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def ensure_pyarmor():
+    for module_name in ("pyarmor.cli", "pyarmor"):
+        if module_command_works(module_name):
+            return [sys.executable, "-m", module_name]
+
+    pip_cmd = [sys.executable, "-m", "pip", "install", "pyarmor>=8.0.0"]
+    if "UV_INDEX_URL" in os.environ:
+        pip_cmd += ["-i", os.environ["UV_INDEX_URL"]]
+
+    print("  Installing PyArmor into the current Python environment...")
+    pip_result = subprocess.run(pip_cmd, env=clean_subprocess_env())
+    if pip_result.returncode != 0 and shutil.which("uv"):
+        print_warning("pip failed to install PyArmor; trying uv pip for the current Python.")
+        run_cmd(["uv", "pip", "install", "--python", sys.executable, "pyarmor>=8.0.0"])
+    elif pip_result.returncode != 0:
+        print_error(f"Command failed with exit code {pip_result.returncode}")
+        sys.exit(1)
+
+    for module_name in ("pyarmor.cli", "pyarmor"):
+        if module_command_works(module_name):
+            return [sys.executable, "-m", module_name]
+
+    print_error("PyArmor installed, but no module entry point could be executed.")
+    sys.exit(1)
+
+
 def check_dependencies():
     print_step("Checking dependencies...")
+    add_current_python_scripts_to_path()
     sys_version = sys.version_info
-    if sys_version.major < 3 or (sys_version.major == 3 and sys_version.minor < 11):
-        print_warning(f"Python 3.11+ is recommended. Current version: {sys_version.major}.{sys_version.minor}")
+    target_major, target_minor = (int(part) for part in BUILD_PYTHON_VERSION.split(".", 1))
+    if sys_version.major < target_major or (
+        sys_version.major == target_major and sys_version.minor < target_minor
+    ):
+        print_warning(
+            f"Python {BUILD_PYTHON_VERSION}+ is recommended. "
+            f"Current version: {sys_version.major}.{sys_version.minor}"
+        )
     else:
         print(f"  Python version: {sys_version.major}.{sys_version.minor} (OK)")
     
@@ -77,6 +156,7 @@ def check_dependencies():
                 check=True
             )
             print("  uv installed via pip (OK)")
+            add_current_python_scripts_to_path()
         except subprocess.CalledProcessError as e:
             print_error(f"Failed to install uv: {e}")
             sys.exit(1)
@@ -119,7 +199,7 @@ def main():
     
     # 1. 安装 PyArmor 进行代码混淆保护
     print_step("Installing PyArmor for code obfuscation...")
-    run_cmd(["uv", "pip", "install", "--system", "pyarmor>=8.0.0"])
+    pyarmor_cmd = ensure_pyarmor()
     
     # 2. 混淆 Python 源代码
     print_step("Obfuscating core Python modules for Windows...")
@@ -137,9 +217,10 @@ def main():
     # 混淆 backend/app
     print("  Obfuscating backend/app...")
     backend_out = dist_dir / "backend"
-    run_cmd([
-        "pyarmor", "gen", "-i", "-O", str(backend_out)
-    ] + platforms + ["-r", "backend/app"], cwd=nanomate_dir)
+    run_cmd(
+        pyarmor_cmd + ["gen", "-i", "-O", str(backend_out)] + platforms + ["-r", "backend/app"],
+        cwd=nanomate_dir,
+    )
 
     print("  Copying backend entry point...")
     shutil.copy(nanomate_dir / "backend" / "main.py", backend_out / "main.py")
@@ -162,6 +243,12 @@ def main():
     pkg_version = version_match.group(1) if version_match else "1.0.0"
     pyproject_content = pyproject_content.replace('"nanobot_core/nanobot', '"nanobot')
     pyproject_content = pyproject_content.replace('"nanobot_core/bridge', '"nanobot/bridge')
+    pyproject_content = re.sub(
+        r'\n\[tool\.hatch\.build\.targets\.wheel\.force-include\]\n'
+        r'(?:"nanobot/bridge"\s*=\s*"nanobot/bridge"\n)+',
+        "\n",
+        pyproject_content,
+    )
     (dist_dir / "pyproject.toml").write_text(pyproject_content, encoding="utf-8")
     
     if (nanomate_dir / "uv.lock").exists():
@@ -198,18 +285,23 @@ def main():
     # Skip copying Redis (rely on user's manual installation)
     print("  Skipping copying Redis to tools/redis (users should install Redis themselves)...")
 
-    # 提取 Python 3.11 运行环境及必要的 C 运行库
-    print("  Locating uv-managed Python 3.11...")
+    # 提取指定 Python 运行环境及必要的 C 运行库
+    print(f"  Locating uv-managed Python {BUILD_PYTHON_VERSION}...")
     try:
-        print("    Ensuring standalone Python 3.11 is installed...")
-        subprocess.run(["uv", "python", "install", "3.11"], check=True, capture_output=True)
-        python_find_res = subprocess.run(["uv", "python", "find", "3.11", "--system"], capture_output=True, text=True, check=True)
+        print(f"    Ensuring standalone Python {BUILD_PYTHON_VERSION} is installed...")
+        subprocess.run(["uv", "python", "install", BUILD_PYTHON_VERSION], check=True, capture_output=True)
+        python_find_res = subprocess.run(
+            ["uv", "python", "find", BUILD_PYTHON_VERSION],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         python_exe_path = Path(python_find_res.stdout.strip())
         python_install_dir = python_exe_path.parent
-        if python_exe_path.name.lower() == "scripts":
-             python_install_dir = python_install_dir.parent
+        if python_install_dir.name.lower() == "scripts":
+            python_install_dir = python_install_dir.parent
         
-        print(f"  Copying Python 3.11 from {python_install_dir} to tools/python...")
+        print(f"  Copying Python {BUILD_PYTHON_VERSION} from {python_install_dir} to tools/python...")
         shutil.copytree(python_install_dir, tools_dir / "python", dirs_exist_ok=True)
         
         # 收集关键的 C 运行库
@@ -227,7 +319,10 @@ def main():
                     shutil.copy(sys32_src, dlls_dir / dll_name)
                     print(f"    - Copied {dll_name} from System32")
     except subprocess.CalledProcessError as e:
-        print_error("Failed to find Python 3.11 via uv. Ensure 'uv python install 3.11' was run.")
+        print_error(
+            f"Failed to find Python {BUILD_PYTHON_VERSION} via uv. "
+            f"Ensure 'uv python install {BUILD_PYTHON_VERSION}' was run."
+        )
         sys.exit(1)
 
     import hashlib
@@ -237,6 +332,7 @@ def main():
     cache_md5_file = pkg_cache_dir / "uv_lock_md5.txt"
     
     md5 = hashlib.md5()
+    md5.update(BUILD_PYTHON_VERSION.encode("utf-8"))
     for lock_path in [uv_lock_path, workspace_root / "agent-os" / "uv.lock"]:
         if lock_path.exists():
             md5.update(lock_path.read_bytes())
@@ -266,12 +362,33 @@ def main():
         filtered_lines = [line for line in req_content.splitlines() if not line.strip().startswith("-e") and "file://" not in line]
         req_file.write_text("\n".join(filtered_lines), encoding="utf-8")
 
-        pip_args = ["--extra-index-url", "https://pypi.org/simple"]
+        pip_args = ["--retries", "10", "--timeout", "60", "--prefer-binary"]
         if "UV_INDEX_URL" in os.environ:
             pip_args += ["-i", os.environ["UV_INDEX_URL"]]
+        else:
+            pip_args += ["-i", "https://pypi.org/simple"]
 
-        run_cmd([sys.executable, "-m", "pip", "wheel"] + pip_args + ["-r", str(req_file), "--wheel-dir", str(cache_packages_dir)], cwd=workspace_root)
-        run_cmd([sys.executable, "-m", "pip", "download"] + pip_args + ["setuptools", "hatchling", "uv", "wheel", "packaging", "--dest", str(cache_packages_dir)])
+        target_python = str(python_exe_path)
+        pip_check = subprocess.run(
+            [target_python, "-m", "pip", "--version"],
+            capture_output=True,
+            text=True,
+        )
+        if pip_check.returncode != 0:
+            run_cmd([target_python, "-m", "ensurepip", "--upgrade"])
+            run_cmd([target_python, "-m", "pip", "install", "--upgrade", "pip"])
+
+        run_cmd_with_retries(
+            [target_python, "-m", "pip", "wheel"]
+            + pip_args
+            + ["-r", str(req_file), "--wheel-dir", str(cache_packages_dir)],
+            cwd=workspace_root,
+        )
+        run_cmd_with_retries(
+            [target_python, "-m", "pip", "download"]
+            + pip_args
+            + ["setuptools", "hatchling", "uv", "wheel", "packaging", "--dest", str(cache_packages_dir)]
+        )
         
         if current_md5:
             cache_md5_file.write_text(current_md5, encoding="utf-8")

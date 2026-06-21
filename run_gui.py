@@ -15,6 +15,8 @@ import subprocess
 from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 
+BUILD_PYTHON_VERSION = "3.12"
+
 # Suppress Google Auth warning about ADC quota projects
 warnings.filterwarnings(
     "ignore", 
@@ -406,8 +408,8 @@ def start_agentos_services(agentos_port, project_dir):
         cmd_api = [venv_python, "backend/run_api.py"]
         cmd_worker = [venv_python, "workers/nanobot_worker/daemon.py"]
     else:
-        cmd_api = ["uv", "run", "python", "backend/run_api.py"]
-        cmd_worker = ["uv", "run", "python", "workers/nanobot_worker/daemon.py"]
+        cmd_api = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "backend/run_api.py"]
+        cmd_worker = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "workers/nanobot_worker/daemon.py"]
         
     env = os.environ.copy()
     env["API_PORT"] = str(agentos_port)

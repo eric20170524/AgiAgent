@@ -15,6 +15,6 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr ":18000" ^| findstr "LISTENIN
 )
 
 echo 🚀 使用 uv 启动后端服务...
-uv run python run_gui.py
+uv run --python 3.12 python run_gui.py
 
 endlocal

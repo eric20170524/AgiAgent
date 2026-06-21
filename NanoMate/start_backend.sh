@@ -10,4 +10,4 @@ echo "🧹 关闭旧服务 (端口 18000)..."
 lsof -ti:18000 | xargs kill -9 2>/dev/null || true
 
 echo "🚀 使用 uv 启动后端服务..."
-uv run python run_gui.py
+uv run --python 3.12 python run_gui.py
