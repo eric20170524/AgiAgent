@@ -52,6 +52,7 @@ AGENTOS_PORT = None
 # Agent-OS Processes
 agentos_process = None
 agentos_worker_process = None
+agentos_worker_processes = []
 
 # Add /shell route at the very beginning of the routes list to bypass catch-all routing
 def serve_shell():
@@ -354,8 +355,46 @@ def run_tray_process(port, base_dir):
     except Exception as e:
         print(f"Tray process error: {e}")
 
+def get_agentos_profile_worker_pools(root_dir):
+    import json
+
+    profiles_path = Path(root_dir) / "agent-os" / "config" / "capability_profiles.json"
+    try:
+        data = json.loads(profiles_path.read_text(encoding="utf-8"))
+    except Exception as e:
+        logger.warning(f"Failed to load Agent-OS worker pools from {profiles_path}: {e}")
+        return ["*"]
+
+    pools = []
+    for profile in data.get("profiles", []):
+        if not isinstance(profile, dict):
+            continue
+        route = profile.get("execution_route") or {}
+        if not isinstance(route, dict):
+            continue
+        pool = str(route.get("worker_pool") or "").strip()
+        if pool and pool not in pools:
+            pools.append(pool)
+    return pools or ["*"]
+
+def get_agentos_worker_pools(root_dir=None):
+    raw = os.environ.get("AGENT_OS_WORKER_POOLS") or os.environ.get("AGENT_OS_WORKER_POOL") or "*"
+    pools = []
+    auto_tokens = {"auto", "profiles", "capabilities"}
+    for item in raw.split(","):
+        pool = item.strip()
+        if not pool:
+            continue
+        if pool.lower() in auto_tokens:
+            for profile_pool in get_agentos_profile_worker_pools(root_dir or project_dir):
+                if profile_pool not in pools:
+                    pools.append(profile_pool)
+        elif pool not in pools:
+            pools.append(pool)
+    return pools or ["*"]
+
 def start_agentos_services(agentos_port, project_dir):
-    global agentos_process, agentos_worker_process
+    global agentos_process, agentos_worker_process, agentos_worker_processes
     agentos_dir = os.path.abspath(os.path.join(project_dir, "agent-os"))
     
     if not os.path.exists(agentos_dir):
@@ -383,14 +422,29 @@ def start_agentos_services(agentos_port, project_dir):
         logger.info(f"Starting Agent-OS Backend on port {agentos_port}...")
         agentos_process = subprocess.Popen(cmd_api, env=env, cwd=agentos_dir)
         
-        logger.info("Starting Agent-OS Worker Daemon...")
-        agentos_worker_process = subprocess.Popen(cmd_worker, env=env, cwd=agentos_dir)
+        worker_pools = get_agentos_worker_pools(project_dir)
+        logger.info(f"Starting Agent-OS Worker Daemon(s) for pools: {', '.join(worker_pools)}")
+        agentos_worker_processes = []
+        agentos_worker_process = None
+        for pool in worker_pools:
+            worker_env = env.copy()
+            worker_env["AGENT_OS_WORKER_POOL"] = pool
+            proc = subprocess.Popen(cmd_worker, env=worker_env, cwd=agentos_dir)
+            agentos_worker_processes.append((pool, proc))
+            if agentos_worker_process is None:
+                agentos_worker_process = proc
+            logger.info(f"Spawned Agent-OS Worker pool={pool} PID: {proc.pid}")
     except Exception as e:
         logger.error(f"Failed to start Agent-OS services: {e}")
 
 def stop_agentos_services():
-    global agentos_process, agentos_worker_process
-    for name, proc in [("Agent-OS Backend", agentos_process), ("Agent-OS Worker", agentos_worker_process)]:
+    global agentos_process, agentos_worker_process, agentos_worker_processes
+    services = [("Agent-OS Backend", agentos_process)]
+    services.extend((f"Agent-OS Worker[{pool}]", proc) for pool, proc in agentos_worker_processes)
+    if not agentos_worker_processes and agentos_worker_process:
+        services.append(("Agent-OS Worker", agentos_worker_process))
+
+    for name, proc in services:
         if proc:
             logger.info(f"Stopping {name} (PID {proc.pid})...")
             try:
@@ -401,6 +455,8 @@ def stop_agentos_services():
                 proc.kill()
             except Exception as e:
                 logger.error(f"Error stopping {name}: {e}")
+    agentos_worker_processes = []
+    agentos_worker_process = None
 
 def main():
     global gui_window, really_quit, tray_process, BACKEND_PORT, AGENTOS_PORT

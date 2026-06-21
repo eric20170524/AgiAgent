@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
 # Default builtin skills directory (relative to this file)
@@ -42,30 +43,8 @@ class SkillsLoader:
         """
         skills = []
 
-        # Workspace skills (highest priority)
-        if self.workspace_skills.exists():
-            for skill_dir in self.workspace_skills.iterdir():
-                if skill_dir.is_dir():
-                    skill_file = skill_dir / "SKILL.md"
-                    if skill_file.exists():
-                        skills.append({"name": skill_dir.name, "path": str(skill_file), "source": "workspace"})
-
-        # Built-in skills
-        if self.builtin_skills and self.builtin_skills.exists():
-            for skill_dir in self.builtin_skills.iterdir():
-                if skill_dir.is_dir():
-                    skill_file = skill_dir / "SKILL.md"
-                    if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
-                        skills.append({"name": skill_dir.name, "path": str(skill_file), "source": "builtin"})
-
-        # Extra skills
-        for extra_dir in self.extra_skill_dirs:
-            if extra_dir.exists():
-                for skill_dir in extra_dir.iterdir():
-                    if skill_dir.is_dir():
-                        skill_file = skill_dir / "SKILL.md"
-                        if skill_file.exists() and not any(s["name"] == skill_dir.name for s in skills):
-                            skills.append({"name": skill_dir.name, "path": str(skill_file), "source": "extra"})
+        for root, source in self._skill_roots():
+            self._append_skills_from_root(skills, root, source)
 
         # Filter by requirements
         if filter_unavailable:
@@ -82,22 +61,16 @@ class SkillsLoader:
         Returns:
             Skill content or None if not found.
         """
-        # Check workspace first
-        workspace_skill = self.workspace_skills / name / "SKILL.md"
-        if workspace_skill.exists():
-            return workspace_skill.read_text(encoding="utf-8")
+        for root, _source in self._skill_roots():
+            skill_file = root / name / "SKILL.md"
+            if skill_file.exists():
+                return skill_file.read_text(encoding="utf-8")
 
-        # Check built-in
-        if self.builtin_skills:
-            builtin_skill = self.builtin_skills / name / "SKILL.md"
-            if builtin_skill.exists():
-                return builtin_skill.read_text(encoding="utf-8")
-
-        # Check extra
-        for extra_dir in self.extra_skill_dirs:
-            extra_skill = extra_dir / name / "SKILL.md"
-            if extra_skill.exists():
-                return extra_skill.read_text(encoding="utf-8")
+            packaged_skill = root / f"{name}.skill"
+            if packaged_skill.exists():
+                content = self._read_packaged_skill(packaged_skill)
+                if content:
+                    return content
 
         return None
 
@@ -172,6 +145,69 @@ class SkillsLoader:
             if not os.environ.get(env):
                 missing.append(f"ENV: {env}")
         return ", ".join(missing)
+
+    def _skill_roots(self) -> list[tuple[Path, str]]:
+        """Return skill roots in precedence order."""
+        roots: list[tuple[Path, str]] = [(self.workspace_skills, "workspace")]
+        if self.builtin_skills:
+            roots.append((self.builtin_skills, "builtin"))
+        roots.extend((extra_dir, "extra") for extra_dir in self.extra_skill_dirs)
+        return roots
+
+    def _append_skills_from_root(self, skills: list[dict[str, str]], root: Path, source: str) -> None:
+        """Append directory and packaged skills from one root without overriding higher precedence entries."""
+        if not root.exists():
+            return
+
+        known = {s["name"] for s in skills}
+        for skill_dir in sorted(root.iterdir()):
+            if not skill_dir.is_dir():
+                continue
+            skill_file = skill_dir / "SKILL.md"
+            if skill_file.exists() and skill_dir.name not in known:
+                skills.append({
+                    "name": skill_dir.name,
+                    "path": str(skill_file),
+                    "source": source,
+                    "source_type": "directory",
+                })
+                known.add(skill_dir.name)
+
+        for skill_package in sorted(root.glob("*.skill")):
+            name = skill_package.stem
+            if name in known:
+                continue
+            if not self._packaged_skill_member(skill_package):
+                continue
+            skills.append({
+                "name": name,
+                "path": str(skill_package),
+                "source": source,
+                "source_type": "package",
+            })
+            known.add(name)
+
+    @staticmethod
+    def _packaged_skill_member(skill_package: Path) -> str:
+        try:
+            with zipfile.ZipFile(skill_package) as archive:
+                names = archive.namelist()
+                if "SKILL.md" in names:
+                    return "SKILL.md"
+                return next((name for name in names if name.endswith("/SKILL.md")), "")
+        except (OSError, zipfile.BadZipFile):
+            return ""
+
+    @classmethod
+    def _read_packaged_skill(cls, skill_package: Path) -> str | None:
+        member = cls._packaged_skill_member(skill_package)
+        if not member:
+            return None
+        try:
+            with zipfile.ZipFile(skill_package) as archive:
+                return archive.read(member).decode("utf-8", errors="replace")
+        except (OSError, zipfile.BadZipFile, KeyError):
+            return None
 
     def _get_skill_description(self, name: str) -> str:
         """Get the description of a skill from its frontmatter."""

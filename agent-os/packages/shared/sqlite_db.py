@@ -54,9 +54,11 @@ class SQLiteDB:
                     worker_id TEXT PRIMARY KEY,
                     task_id TEXT,
                     timestamp REAL NOT NULL,
-                    status TEXT NOT NULL
+                    status TEXT NOT NULL,
+                    worker_pool TEXT NOT NULL DEFAULT '*'
                 );
             """)
+            self._ensure_column(conn, "heartbeats", "worker_pool", "TEXT NOT NULL DEFAULT '*'")
             # Create cancellations table
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS cancellations (
@@ -65,6 +67,11 @@ class SQLiteDB:
                 );
             """)
             conn.commit()
+
+    def _ensure_column(self, conn, table_name: str, column_name: str, definition: str):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
+        if column_name not in columns:
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
     @contextmanager
     def get_connection(self):

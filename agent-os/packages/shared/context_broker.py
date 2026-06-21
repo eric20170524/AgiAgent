@@ -1,6 +1,7 @@
 import os
 import sys
 import hashlib
+import re
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -201,8 +202,16 @@ class ContextBroker:
         context_parts.append("# === SYSTEM GLOBAL RULES ===")
         context_parts.append(self.global_rules)
         context_parts.append("")
+
+        # 2. Target-local rules, loaded only for planner-declared task paths.
+        context_manifest = self.collect_context_manifest(context_refs)
+        local_rules = self._load_target_local_rules(context_manifest)
+        if local_rules:
+            context_parts.append("# === TARGET LOCAL RULES (DELAYED CONTEXT) ===")
+            context_parts.append(local_rules)
+            context_parts.append("")
         
-        # 2. Partial Project Context (Retrieve from VectorDB)
+        # 3. Partial Project Context (Retrieve from VectorDB)
         query = task_goal
         if context_refs and "query" in context_refs:
             query = context_refs["query"]
@@ -221,12 +230,12 @@ class ContextBroker:
                 context_parts.append(match["text"])
                 context_parts.append("")
         
-        # 3. Task Goal
+        # 4. Task Goal
         context_parts.append("# === TASK GOAL ===")
         context_parts.append(task_goal)
         context_parts.append("")
 
-        # 4. Task Context details
+        # 5. Task Context details
         if context_refs and "files" in context_refs:
             context_parts.append("# === SPECIFIC TASK FILES ===")
             for f in context_refs["files"]:
@@ -255,3 +264,340 @@ class ContextBroker:
             context_parts.append("")
             
         return "\n".join(context_parts)
+
+    def collect_context_manifest(self, context_refs: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        manifest = {
+            "workspace_root": None,
+            "target_paths": [],
+            "local_rule_files": [],
+            "ignored_target_paths": [],
+            "context_injections": {
+                "agent_profile": None,
+                "active_skills": [],
+                "required_tools": [],
+                "execution_route": {},
+                "model_policy": {},
+                "hook_policy": {},
+                "tool_policy": {},
+                "capability_binding": {},
+                "capability_snapshot_ref": {},
+                "profile_context_files": [],
+                "handoff_artifacts": [],
+                "profile_briefing_chars": 0,
+                "active_skill_context_chars": 0,
+                "context_budget_policy": {},
+            },
+            "context_budget": {
+                "active_skill_count": 0,
+                "required_tool_count": 0,
+                "profile_context_file_count": 0,
+                "local_rule_file_count": 0,
+                "target_path_count": 0,
+                "profile_briefing_chars": 0,
+                "active_skill_context_chars": 0,
+                "local_rule_chars": 0,
+                "estimated_static_chars": 0,
+                "policy": {},
+                "warnings": [],
+                "ok": True,
+            },
+        }
+        if not context_refs:
+            return manifest
+
+        self._attach_context_injection_audit(manifest, context_refs)
+
+        workspace_raw = context_refs.get("workspace_root")
+        if not workspace_raw:
+            return manifest
+
+        raw_targets = self._as_list(context_refs.get("target_paths")) + self._as_list(context_refs.get("files"))
+        manifest["target_paths"] = raw_targets
+        self._refresh_context_budget(manifest)
+
+        try:
+            workspace_root = Path(str(workspace_raw)).expanduser().resolve()
+        except Exception:
+            return manifest
+        manifest["workspace_root"] = str(workspace_root)
+        if not workspace_root.exists() or not workspace_root.is_dir():
+            return manifest
+
+        if not raw_targets:
+            return manifest
+
+        rule_files: list[Path] = []
+        seen: set[Path] = set()
+        ignored_targets: list[str] = []
+        for raw_target in raw_targets:
+            target_dir = self._resolve_target_dir(workspace_root, raw_target)
+            if not target_dir:
+                ignored_targets.append(raw_target)
+                continue
+            for directory in self._directory_chain(workspace_root, target_dir):
+                for rule_file in self._rule_files_for_directory(directory):
+                    if rule_file not in seen:
+                        seen.add(rule_file)
+                        rule_files.append(rule_file)
+
+        manifest["local_rule_files"] = [
+            str(rule_file.relative_to(workspace_root))
+            for rule_file in rule_files
+        ]
+        manifest["ignored_target_paths"] = ignored_targets
+        context_budget = manifest.get("context_budget") if isinstance(manifest.get("context_budget"), dict) else {}
+        context_budget["local_rule_chars"] = self._estimate_local_rule_chars(workspace_root, manifest["local_rule_files"])
+        manifest["context_budget"] = context_budget
+        self._refresh_context_budget(manifest)
+        return manifest
+
+    def _attach_context_injection_audit(self, manifest: Dict[str, Any], context_refs: Dict[str, Any]) -> None:
+        route = context_refs.get("execution_route")
+        if not isinstance(route, dict):
+            route = {}
+
+        handoff_contract = context_refs.get("handoff_contract")
+        handoff_artifacts = []
+        if isinstance(handoff_contract, dict):
+            handoff_artifacts = self._as_list(handoff_contract.get("artifacts"))
+
+        profile_briefing = str(context_refs.get("profile_briefing") or "")
+        budget_policy = context_refs.get("context_budget_policy")
+        if not isinstance(budget_policy, dict):
+            budget_policy = {}
+        manifest["context_injections"] = {
+            "agent_profile": context_refs.get("agent_profile"),
+            "active_skills": self._as_list(context_refs.get("active_skills")),
+            "required_tools": self._as_list(context_refs.get("required_tools")),
+            "execution_route": route,
+            "model_policy": context_refs.get("model_policy") if isinstance(context_refs.get("model_policy"), dict) else {},
+            "hook_policy": context_refs.get("hook_policy") if isinstance(context_refs.get("hook_policy"), dict) else {},
+            "tool_policy": context_refs.get("tool_policy") if isinstance(context_refs.get("tool_policy"), dict) else {},
+            "capability_contract": context_refs.get("capability_contract") if isinstance(context_refs.get("capability_contract"), dict) else {},
+            "capability_binding": context_refs.get("capability_binding") if isinstance(context_refs.get("capability_binding"), dict) else {},
+            "capability_snapshot_ref": context_refs.get("capability_snapshot_ref") if isinstance(context_refs.get("capability_snapshot_ref"), dict) else {},
+            "profile_context_files": self._as_list(context_refs.get("profile_context_files")),
+            "handoff_artifacts": handoff_artifacts,
+            "profile_briefing_chars": len(profile_briefing),
+            "active_skill_context_chars": self._as_int(context_refs.get("active_skill_context_chars")),
+            "context_budget_policy": budget_policy,
+        }
+        self._refresh_context_budget(manifest)
+
+    def _refresh_context_budget(self, manifest: Dict[str, Any]) -> None:
+        injections = manifest.get("context_injections")
+        if not isinstance(injections, dict):
+            injections = {}
+        current_budget = manifest.get("context_budget") if isinstance(manifest.get("context_budget"), dict) else {}
+        active_skills = self._as_list(injections.get("active_skills"))
+        required_tools = self._as_list(injections.get("required_tools"))
+        profile_context_files = self._as_list(injections.get("profile_context_files"))
+        local_rule_files = self._as_list(manifest.get("local_rule_files"))
+        target_paths = self._as_list(manifest.get("target_paths"))
+        profile_briefing_chars = self._as_int(injections.get("profile_briefing_chars"))
+        active_skill_context_chars = self._as_int(injections.get("active_skill_context_chars"))
+        local_rule_chars = self._as_int(current_budget.get("local_rule_chars"))
+        estimated_static_chars = profile_briefing_chars + active_skill_context_chars + local_rule_chars
+        policy = self._normalize_context_budget_policy(injections.get("context_budget_policy"))
+        budget = {
+            "active_skill_count": len(active_skills),
+            "required_tool_count": len(required_tools),
+            "profile_context_file_count": len(profile_context_files),
+            "local_rule_file_count": len(local_rule_files),
+            "target_path_count": len(target_paths),
+            "profile_briefing_chars": profile_briefing_chars,
+            "active_skill_context_chars": active_skill_context_chars,
+            "local_rule_chars": local_rule_chars,
+            "estimated_static_chars": estimated_static_chars,
+            "policy": policy,
+        }
+        warnings = self._context_budget_warnings(budget, policy)
+        budget["warnings"] = warnings
+        budget["ok"] = len(warnings) == 0
+        manifest["context_budget"] = budget
+
+    def _estimate_local_rule_chars(
+        self,
+        workspace_root: Path,
+        rel_paths: list[str],
+        max_chars_per_file: int = 6000,
+        max_total_chars: int = 24000,
+    ) -> int:
+        total_chars = 0
+        for rel_path in self._as_list(rel_paths):
+            rule_file = (workspace_root / rel_path).resolve()
+            try:
+                rule_file.relative_to(workspace_root)
+            except ValueError:
+                continue
+            try:
+                content = rule_file.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if not content:
+                continue
+            content = self._strip_frontmatter(content)
+            if len(content) > max_chars_per_file:
+                content = content[:max_chars_per_file].rstrip() + "\n\n[truncated]"
+            block = f"### Local Rule ({rel_path})\n\n{content}"
+            if total_chars + len(block) > max_total_chars:
+                total_chars += len("[additional local rules truncated]")
+                break
+            total_chars += len(block)
+        return total_chars
+
+    @staticmethod
+    def _normalize_context_budget_policy(value: Any) -> dict[str, int]:
+        if not isinstance(value, dict):
+            return {}
+        policy: dict[str, int] = {}
+        for key, raw in value.items():
+            try:
+                parsed = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if parsed > 0:
+                policy[str(key)] = parsed
+        return policy
+
+    @staticmethod
+    def _context_budget_warnings(budget: Dict[str, Any], policy: dict[str, int]) -> list[dict[str, int | str]]:
+        field_map = {
+            "active_skill_count": "max_active_skills",
+            "active_skill_context_chars": "max_active_skill_chars",
+            "required_tool_count": "max_required_tools",
+            "profile_context_file_count": "max_profile_context_files",
+            "local_rule_file_count": "max_local_rule_files",
+            "target_path_count": "max_target_paths",
+            "estimated_static_chars": "max_static_chars",
+        }
+        warnings: list[dict[str, int | str]] = []
+        for field, limit_field in field_map.items():
+            limit = policy.get(limit_field)
+            if not limit:
+                continue
+            actual = int(budget.get(field) or 0)
+            if actual > limit:
+                warnings.append({
+                    "field": field,
+                    "limit_field": limit_field,
+                    "actual": actual,
+                    "limit": limit,
+                })
+        return warnings
+
+    def _load_target_local_rules(
+        self,
+        context_manifest: Dict[str, Any],
+        max_chars_per_file: int = 6000,
+        max_total_chars: int = 24000,
+    ) -> str:
+        try:
+            workspace_root = Path(str(context_manifest.get("workspace_root") or "")).expanduser().resolve()
+        except Exception:
+            return ""
+        if not workspace_root.exists() or not workspace_root.is_dir():
+            return ""
+
+        rule_files = [
+            (workspace_root / rel_path).resolve()
+            for rel_path in self._as_list(context_manifest.get("local_rule_files"))
+        ]
+
+        parts: list[str] = []
+        total_chars = 0
+        for rule_file in rule_files:
+            try:
+                rule_file.relative_to(workspace_root)
+            except ValueError:
+                continue
+            try:
+                content = rule_file.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if not content:
+                continue
+            content = self._strip_frontmatter(content)
+            if len(content) > max_chars_per_file:
+                content = content[:max_chars_per_file].rstrip() + "\n\n[truncated]"
+            rel_path = rule_file.relative_to(workspace_root)
+            block = f"### Local Rule ({rel_path})\n\n{content}"
+            if total_chars + len(block) > max_total_chars:
+                parts.append("[additional local rules truncated]")
+                break
+            parts.append(block)
+            total_chars += len(block)
+
+        return "\n\n---\n\n".join(parts)
+
+    def _resolve_target_dir(self, workspace_root: Path, value: str) -> Optional[Path]:
+        if not value:
+            return None
+        try:
+            path = Path(str(value)).expanduser()
+            candidate = path.resolve() if path.is_absolute() else (workspace_root / path).resolve()
+            candidate.relative_to(workspace_root)
+        except Exception:
+            return None
+
+        if candidate.is_file():
+            return candidate.parent
+        if candidate.is_dir():
+            return candidate
+
+        target_dir = candidate.parent if candidate.suffix else candidate
+        while not target_dir.exists() and target_dir != workspace_root:
+            try:
+                target_dir.relative_to(workspace_root)
+            except ValueError:
+                return None
+            target_dir = target_dir.parent
+        return target_dir if target_dir.exists() and target_dir.is_dir() else workspace_root
+
+    def _directory_chain(self, workspace_root: Path, target_dir: Path) -> list[Path]:
+        try:
+            rel = target_dir.resolve().relative_to(workspace_root)
+        except ValueError:
+            return []
+        chain = [workspace_root]
+        current = workspace_root
+        for part in rel.parts:
+            current = current / part
+            chain.append(current)
+        return chain
+
+    def _rule_files_for_directory(self, directory: Path) -> list[Path]:
+        candidates = [
+            directory / "CLAUDE.md",
+            directory / "CLAUDE.local.md",
+            directory / "AGENTS.md",
+        ]
+        rules_dir = directory / ".nanobot" / "rules"
+        if rules_dir.is_dir():
+            candidates.extend(sorted(rules_dir.glob("*.md")))
+        return [path.resolve() for path in candidates if path.is_file()]
+
+    @staticmethod
+    def _strip_frontmatter(content: str) -> str:
+        if content.startswith("---"):
+            match = re.match(r"^---\n.*?\n---\n", content, re.DOTALL)
+            if match:
+                return content[match.end():].strip()
+        return content
+
+    @staticmethod
+    def _as_list(value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value] if value else []
+        if isinstance(value, list):
+            return [str(item) for item in value if item]
+        return [str(value)]
+
+    @staticmethod
+    def _as_int(value: Any) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return 0

@@ -33,13 +33,31 @@ class ToolRegistry:
         """Check if a tool is registered."""
         return name in self._tools
 
-    def get_definitions(self) -> list[dict[str, Any]]:
+    def get_definitions(self, allowed_tools: list[str] | set[str] | None = None) -> list[dict[str, Any]]:
         """Get all tool definitions in OpenAI format."""
-        return [tool.to_schema() for tool in self._tools.values()]
+        allowed = set(allowed_tools) if allowed_tools else None
+        return [
+            tool.to_schema()
+            for name, tool in self._tools.items()
+            if allowed is None or name in allowed
+        ]
 
-    async def execute(self, name: str, params: dict[str, Any], bypass_hitl: bool = False) -> Any:
+    async def execute(
+        self,
+        name: str,
+        params: dict[str, Any],
+        bypass_hitl: bool = False,
+        allowed_tools: list[str] | set[str] | None = None,
+    ) -> Any:
         """Execute a tool by name with given parameters."""
         _HINT = "\n\n[Analyze the error above and try a different approach.]"
+
+        allowed = set(allowed_tools) if allowed_tools else None
+        if allowed is not None and name not in allowed:
+            return (
+                f"Error: Tool '{name}' is not allowed for this capability profile. "
+                f"Allowed tools: {', '.join(sorted(allowed)) or '(none)'}"
+            )
 
         tool = self._tools.get(name)
         if not tool:

@@ -24,6 +24,7 @@ sys.path.append(os.path.join(base_dir, "nanobot_core"))
 
 from packages.shared.models import TaskDAG, DAGNode, DAGNodeStatus, WorkerTask, WorkerResult, TaskStatus, ArtifactType
 from packages.shared.orchestrator import Orchestrator
+from packages.shared.capability_registry import CapabilityRegistry
 from packages.shared.artifact_registry import ArtifactRegistry
 from packages.shared.sqlite_db import SQLiteDB
 
@@ -117,11 +118,24 @@ def save_dag_to_db(dag: TaskDAG):
         )
         conn.commit()
 
+def attach_capability_snapshot_audit(dag: TaskDAG) -> TaskDAG:
+    audit = dag.capability_audit if isinstance(dag.capability_audit, dict) else {}
+    planning_trace = dag.planning_trace if isinstance(dag.planning_trace, dict) else {}
+    snapshot = planning_trace.get("capability_contract_snapshot")
+    try:
+        audit["capability_snapshot"] = CapabilityRegistry().compare_capability_snapshot(
+            snapshot if isinstance(snapshot, dict) else None
+        )
+        dag.capability_audit = audit
+    except Exception as e:
+        logger.warning(f"Failed to attach capability snapshot audit for DAG {dag.dag_id}: {e}")
+    return dag
+
 def get_dag_from_db(dag_id: str) -> Optional[TaskDAG]:
     with db.get_connection() as conn:
         row = conn.execute("SELECT data FROM dags WHERE dag_id = ?", (dag_id,)).fetchone()
         if row:
-            return TaskDAG.model_validate_json(row["data"])
+            return attach_capability_snapshot_audit(TaskDAG.model_validate_json(row["data"]))
     return None
 running_dags = set()
 
@@ -166,7 +180,11 @@ async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] =
             except Exception as e:
                 logger.error(f"Failed to plan DAG {dag_id}: {e}", exc_info=True)
                 # Create a dummy failed DAG to report planning errors
-                failed_dag = TaskDAG(dag_id=dag_id, project_id=project_id)
+                failed_dag = TaskDAG(
+                    dag_id=dag_id,
+                    project_id=project_id,
+                    planning_trace=getattr(orchestrator, "last_planning_trace", {}),
+                )
                 # Add a placeholder node indicating planning failure
                 failed_dag.nodes[f"{dag_id}:planning"] = DAGNode(
                     task=WorkerTask(
@@ -223,6 +241,60 @@ def health():
         return {"status": "healthy", "database": "connected"}
     except Exception as e:
         return {"status": "unhealthy", "database": f"disconnected: {e}"}
+
+@app.get("/api/capabilities")
+def capability_catalog():
+    try:
+        registry = CapabilityRegistry()
+        skills = registry.list_skills()
+        known_skills = set(skills)
+        profiles = [
+            {
+                "name": profile.name,
+                "description": profile.description,
+                "default_skills": profile.default_skills,
+                "required_tools": profile.required_tools,
+                "execution_route": registry.resolve_execution_route(profile),
+                "model_policy": registry.resolve_model_policy(profile),
+                "hook_policy": registry.resolve_hook_policy(profile),
+                "context_budget_policy": registry.resolve_context_budget_policy(profile),
+                "handoff_contract": registry.normalize_handoff_contract(profile.handoff_contract),
+                "planning_template": registry.planning_template_for(profile),
+                "infer_keywords": profile.infer_keywords,
+                "context_files": profile.context_files,
+                "runtime_briefing": registry.build_profile_briefing(
+                    profile.name,
+                    [skill for skill in profile.default_skills if skill in known_skills],
+                    [tool for tool in profile.required_tools if tool in registry.planner_allowed_tools],
+                    registry.normalize_handoff_contract(profile.handoff_contract),
+                    registry.resolve_execution_route(profile),
+                    registry.resolve_model_policy(profile),
+                    registry.resolve_hook_policy(profile),
+                ),
+            }
+            for profile in registry.list_profiles().values()
+        ]
+        return {
+            "profiles": profiles,
+            "dag_patterns": registry.dag_patterns,
+            "skills": [
+                {
+                    "name": name,
+                    "description": meta.get("description", name),
+                    "path": meta.get("path"),
+                }
+                for name, meta in sorted(skills.items())
+            ],
+            "allowed_tools": sorted(registry.planner_allowed_tools),
+            "blocked_tools": sorted(registry.BLOCKED_TOOLS),
+            "planning_quality_gate": registry.pattern_quality_gate_for(),
+            "capability_label_gate": registry.capability_label_gate_for(),
+            "context_budget_gate": registry.context_budget_gate_for(),
+            "config_path": str(registry.profiles_path),
+            "diagnostics": registry.validate_catalog(),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read capability catalog: {e}")
 
 @app.get("/api/projects")
 def list_projects():
@@ -316,8 +388,11 @@ def list_dags():
             rows = conn.execute("SELECT data FROM dags ORDER BY updated_at DESC").fetchall()
         dags_summary = []
         for row in rows:
-            dag = TaskDAG.model_validate_json(row["data"])
+            dag = attach_capability_snapshot_audit(TaskDAG.model_validate_json(row["data"]))
             dag_id = dag.dag_id
+            capability_snapshot = dag.capability_audit.get("capability_snapshot") if isinstance(dag.capability_audit, dict) else {}
+            if not isinstance(capability_snapshot, dict):
+                capability_snapshot = {}
             
             # Generate summary fields
             nodes_count = len(dag.nodes)
@@ -359,7 +434,12 @@ def list_dags():
                     "suspended": suspended_count,
                     "pending": nodes_count - (success_count + failed_count + running_count + suspended_count)
                 },
-                "project_id": dag.project_id
+                "project_id": dag.project_id,
+                "capability_snapshot": {
+                    "available": bool(capability_snapshot.get("available")),
+                    "drifted": bool(capability_snapshot.get("drifted")),
+                    "drift_count": int(capability_snapshot.get("drift_count") or 0),
+                }
             })
         return dags_summary
     except Exception as e:
@@ -377,6 +457,67 @@ def worker_heartbeats():
     from packages.shared.event_bus import EventBusManager
     bus = EventBusManager(db=db)
     return bus.get_heartbeats()
+
+@app.get("/api/workers/lanes")
+def worker_lanes():
+    try:
+        registry = CapabilityRegistry()
+        from packages.shared.event_bus import EventBusManager
+        bus = EventBusManager(db=db)
+        heartbeats = bus.get_heartbeats()
+
+        lanes: dict[str, dict] = {}
+        for profile in registry.list_profiles().values():
+            route = registry.resolve_execution_route(profile)
+            pool = str(route.get("worker_pool") or "default")
+            lane = lanes.setdefault(pool, {
+                "worker_pool": pool,
+                "profiles": [],
+                "online_workers": 0,
+                "idle_workers": 0,
+                "running_workers": 0,
+                "compatible_workers": 0,
+                "status": "offline",
+                "workers": [],
+            })
+            lane["profiles"].append(profile.name)
+
+        wildcard_workers = [
+            item for item in heartbeats
+            if str(item.get("worker_pool") or "*") == "*"
+        ]
+
+        for item in heartbeats:
+            pool = str(item.get("worker_pool") or "*")
+            lane = lanes.setdefault(pool, {
+                "worker_pool": pool,
+                "profiles": [],
+                "online_workers": 0,
+                "idle_workers": 0,
+                "running_workers": 0,
+                "compatible_workers": 0,
+                "status": "online",
+                "workers": [],
+            })
+            lane["online_workers"] += 1
+            if item.get("status") == "IDLE":
+                lane["idle_workers"] += 1
+            elif item.get("status") == "RUNNING":
+                lane["running_workers"] += 1
+            lane["workers"].append(item)
+
+        for pool, lane in lanes.items():
+            if lane["online_workers"] > 0:
+                lane["status"] = "online"
+            elif pool != "*" and wildcard_workers:
+                lane["status"] = "covered_by_wildcard"
+                lane["compatible_workers"] = len(wildcard_workers)
+            else:
+                lane["status"] = "offline"
+
+        return sorted(lanes.values(), key=lambda item: (item["status"] == "offline", item["worker_pool"]))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read worker lanes: {e}")
 
 @app.get("/api/hitl/pending")
 def hitl_pending():

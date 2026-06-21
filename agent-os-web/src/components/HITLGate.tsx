@@ -19,25 +19,41 @@ const translations = {
   zh: {
     titleSafety: '安全拦截网关',
     titleOTAR: '任务挂起与自愈决策',
+    titleContract: '交付合同确认',
+    titleContext: '上下文预算确认',
     reasonSafety: '拦截原因 / 上下文：',
     reasonOTAR: '挂起原因 / 错误详情：',
+    reasonContract: '缺失交付物 / 上游合同：',
+    reasonContext: '预算超限 / 上下文策略：',
     action: '被拦截的动作：',
     approveSafety: '批准执行',
     approveOTAR: '重试并应用反馈',
+    approveContract: '确认继续',
+    approveContext: '确认继续',
     rejectSafety: '拒绝并终止',
     rejectOTAR: '终止任务',
+    rejectContract: '终止下游',
+    rejectContext: '终止任务',
     feedbackPlaceholder: '输入人工指导反馈（例如：请使用 pip 安装 numpy 并重新运行...）',
   },
   en: {
     titleSafety: 'Security Interception Gate',
     titleOTAR: 'Task Suspension & Healing Gate',
+    titleContract: 'Handoff Contract Review',
+    titleContext: 'Context Budget Review',
     reasonSafety: 'REASON / CONTEXT:',
     reasonOTAR: 'SUSPENSION REASON / ERROR:',
+    reasonContract: 'MISSING DELIVERABLES / UPSTREAM CONTRACT:',
+    reasonContext: 'BUDGET OVERRUN / CONTEXT POLICY:',
     action: 'INTERCEPTED ACTION:',
     approveSafety: 'Approve Action',
     approveOTAR: 'Apply Feedback & Retry',
+    approveContract: 'Continue Anyway',
+    approveContext: 'Continue Anyway',
     rejectSafety: 'Reject & Abort',
     rejectOTAR: 'Abort Task',
+    rejectContract: 'Abort Downstream',
+    rejectContext: 'Abort Task',
     feedbackPlaceholder: 'Input manual guidance feedback (e.g. please run pip install numpy and retry...)',
   }
 };
@@ -52,9 +68,11 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
     <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-4 max-w-md w-full animate-bounce-subtle">
       {requests.map((req) => {
         const isOTAR = req.command === "OTAR_RETRY_WITH_FEEDBACK";
+        const isContract = req.command === "HANDOFF_CONTRACT_REVIEW";
+        const isContext = req.command === "CONTEXT_BUDGET_GATE_REVIEW";
         let formattedCommand = req.command;
         try {
-          if (!isOTAR) {
+          if (!isOTAR && !isContract && !isContext) {
             // Parse command if it is a JSON string of tool calls
             const parsed = JSON.parse(req.command);
             if (Array.isArray(parsed)) {
@@ -68,22 +86,23 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
           // Fallback to raw text
         }
 
-        const borderClass = isOTAR 
+        const useAmber = isOTAR || isContract || isContext;
+        const borderClass = useAmber
           ? 'border-amber-500 shadow-[0_0_20px_rgba(245,158,11,0.25)]' 
           : 'border-red-500 shadow-[0_0_20px_rgba(239,68,68,0.25)]';
           
-        const headerClass = isOTAR 
+        const headerClass = useAmber
           ? 'bg-amber-950/80 border-amber-500/30' 
           : 'bg-red-950/80 border-red-500/30';
           
-        const reasonBgClass = isOTAR
+        const reasonBgClass = useAmber
           ? 'bg-amber-950/20 border-amber-500/10'
           : 'bg-red-950/20 border-red-500/10';
 
-        const headerTitle = isOTAR ? t.titleOTAR : t.titleSafety;
-        const reasonTitle = isOTAR ? t.reasonOTAR : t.reasonSafety;
-        const approveText = isOTAR ? t.approveOTAR : t.approveSafety;
-        const rejectText = isOTAR ? t.rejectOTAR : t.rejectSafety;
+        const headerTitle = isContext ? t.titleContext : isContract ? t.titleContract : isOTAR ? t.titleOTAR : t.titleSafety;
+        const reasonTitle = isContext ? t.reasonContext : isContract ? t.reasonContract : isOTAR ? t.reasonOTAR : t.reasonSafety;
+        const approveText = isContext ? t.approveContext : isContract ? t.approveContract : isOTAR ? t.approveOTAR : t.approveSafety;
+        const rejectText = isContext ? t.rejectContext : isContract ? t.rejectContract : isOTAR ? t.rejectOTAR : t.rejectSafety;
 
         return (
           <div 
@@ -92,14 +111,16 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
           >
             {/* Header */}
             <div className={`border-b px-4 py-3 flex items-center gap-2 ${headerClass}`}>
-              {isOTAR ? (
+              {isOTAR || isContext ? (
+                <HelpCircle className="w-5 h-5 text-amber-400 animate-pulse" />
+              ) : isContract ? (
                 <HelpCircle className="w-5 h-5 text-amber-400 animate-pulse" />
               ) : (
                 <ShieldAlert className="w-5 h-5 text-red-400 animate-pulse" />
               )}
               <div>
-                <h3 className={`font-semibold text-sm ${isOTAR ? 'text-amber-300' : 'text-red-300'}`}>{headerTitle}</h3>
-                <p className={`text-[10px] font-mono ${isOTAR ? 'text-amber-400' : 'text-red-400'}`}>{req.task_id}</p>
+                <h3 className={`font-semibold text-sm ${useAmber ? 'text-amber-300' : 'text-red-300'}`}>{headerTitle}</h3>
+                <p className={`text-[10px] font-mono ${useAmber ? 'text-amber-400' : 'text-red-400'}`}>{req.task_id}</p>
               </div>
             </div>
 
@@ -126,7 +147,7 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
                 </div>
               )}
 
-              {req.command && !isOTAR && (
+              {req.command && !isOTAR && !isContract && !isContext && (
                 <div className="space-y-1">
                   <span className="text-slate-500 font-mono text-[10px] flex items-center gap-1">
                     <Terminal className="w-3.5 h-3.5" /> {t.action}
@@ -145,7 +166,7 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
                     onRespond(req.task_id, text ? text : 'approve');
                   }}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded font-semibold transition text-slate-100 ${
-                    isOTAR 
+                    useAmber
                       ? 'bg-amber-600 hover:bg-amber-500 active:bg-amber-700 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
                       : 'bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 shadow-[0_0_10px_rgba(16,185,129,0.2)]'
                   }`}

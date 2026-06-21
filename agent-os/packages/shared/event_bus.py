@@ -58,10 +58,20 @@ class EventBusManager:
         logger.debug(f"Consumer group {group_name} registered for stream {stream_name} (SQLite NOOP)")
 
     def consume_tasks(
-        self, stream_name: str, group_name: str, consumer_name: str, count: int = 1, block_ms: int = 0
+        self,
+        stream_name: str,
+        group_name: str,
+        consumer_name: str,
+        count: int = 1,
+        block_ms: int = 0,
+        worker_pool: Optional[str] = None,
     ) -> List[Tuple[str, WorkerTask]]:
         """
         Consumes tasks from SQLite queue.
+
+        worker_pool=None or "*" means a compatibility worker that can claim any
+        task. A concrete worker_pool only claims tasks whose execution_route
+        resolves to that pool.
         """
         tasks: List[Tuple[str, WorkerTask]] = []
         start_time = time.time()
@@ -71,8 +81,8 @@ class EventBusManager:
                 conn.execute("BEGIN IMMEDIATE")
                 cursor = conn.cursor()
                 cursor.execute(
-                    "SELECT id, payload FROM message_queue WHERE stream_name = ? AND status = 'PENDING' ORDER BY id ASC LIMIT ?",
-                    (stream_name, count)
+                    "SELECT id, payload FROM message_queue WHERE stream_name = ? AND status = 'PENDING' ORDER BY id ASC",
+                    (stream_name,)
                 )
                 rows = cursor.fetchall()
                 if rows:
@@ -80,14 +90,21 @@ class EventBusManager:
                     for row in rows:
                         msg_id = str(row["id"])
                         task_data = json.loads(row["payload"])
+                        task_pool = self._task_worker_pool(task_data)
+                        if not self._worker_pool_matches(task_pool, worker_pool):
+                            continue
                         task = WorkerTask(**task_data)
                         cursor.execute(
                             "UPDATE message_queue SET status = 'PROCESSING', consumer_id = ?, updated_at = ? WHERE id = ?",
                             (consumer_name, now, row["id"])
                         )
                         tasks.append((msg_id, task))
+                        if len(tasks) >= count:
+                            break
+                    if tasks:
+                        conn.commit()
+                        return tasks
                     conn.commit()
-                    return tasks
                 conn.commit()
                 
             if block_ms > 0 and (time.time() - start_time) * 1000 < block_ms:
@@ -96,6 +113,23 @@ class EventBusManager:
                 break
                 
         return tasks
+
+    @staticmethod
+    def _task_worker_pool(task_data: dict) -> str:
+        route = task_data.get("execution_route")
+        if not isinstance(route, dict):
+            context_refs = task_data.get("context_refs")
+            if isinstance(context_refs, dict):
+                route = context_refs.get("execution_route")
+        if isinstance(route, dict) and route.get("worker_pool"):
+            return str(route["worker_pool"])
+        return "default"
+
+    @staticmethod
+    def _worker_pool_matches(task_pool: str, worker_pool: Optional[str]) -> bool:
+        if worker_pool is None or worker_pool == "" or worker_pool == "*":
+            return True
+        return task_pool == worker_pool
 
     def consume_results(
         self, stream_name: str, group_name: str, consumer_name: str, count: int = 1, block_ms: int = 0
@@ -200,11 +234,17 @@ class EventBusManager:
             conn.commit()
 
     # --- Heartbeat Helpers ---
-    def set_heartbeat(self, worker_id: str, task_id: str, status: str = "RUNNING"):
+    def set_heartbeat(
+        self,
+        worker_id: str,
+        task_id: Optional[str] = None,
+        status: str = "RUNNING",
+        worker_pool: str = "*",
+    ):
         with self.db.get_connection() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO heartbeats (worker_id, task_id, timestamp, status) VALUES (?, ?, ?, ?)",
-                (worker_id, task_id, time.time(), status)
+                "INSERT OR REPLACE INTO heartbeats (worker_id, task_id, timestamp, status, worker_pool) VALUES (?, ?, ?, ?, ?)",
+                (worker_id, task_id or "", time.time(), status, worker_pool or "*")
             )
             conn.commit()
 
@@ -225,7 +265,8 @@ class EventBusManager:
                     "worker_id": r["worker_id"],
                     "task_id": r["task_id"],
                     "timestamp": r["timestamp"],
-                    "status": r["status"]
+                    "status": r["status"],
+                    "worker_pool": r["worker_pool"] if "worker_pool" in r.keys() else "*",
                 }
                 for r in rows
             ]
@@ -297,3 +338,22 @@ class EventBusManager:
         with self.db.get_connection() as conn:
             conn.execute("DELETE FROM message_queue WHERE id = ?", (int(message_id),))
             conn.commit()
+
+    def delete_hitl_requests_for_task(self, task_id: str):
+        with self.db.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, payload FROM message_queue WHERE stream_name = ?",
+                ("hitl_requests",)
+            ).fetchall()
+            request_ids = []
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload"])
+                except json.JSONDecodeError:
+                    continue
+                if payload.get("task_id") == task_id:
+                    request_ids.append(int(row["id"]))
+
+            if request_ids:
+                conn.executemany("DELETE FROM message_queue WHERE id = ?", [(request_id,) for request_id in request_ids])
+                conn.commit()

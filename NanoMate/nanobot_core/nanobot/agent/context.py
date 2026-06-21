@@ -24,7 +24,12 @@ class ContextBuilder:
         self.memory = MemoryStore(workspace)
         self.skills = SkillsLoader(workspace)
 
-    def build_system_prompt(self, skill_names: list[str] | None = None) -> str:
+    def build_system_prompt(
+        self,
+        skill_names: list[str] | None = None,
+        profile_briefing: str | None = None,
+        skill_context_mode: str | None = None,
+    ) -> str:
         """Build the system prompt from identity, bootstrap files, memory, local rules, and skills."""
         parts = [self._get_identity()]
 
@@ -40,22 +45,57 @@ class ContextBuilder:
         if local_rules:
             parts.append(local_rules)
 
-        always_skills = self.skills.get_always_skills()
-        if always_skills:
-            always_content = self.skills.load_skills_for_context(always_skills)
-            if always_content:
-                parts.append(f"# Active Skills\n\n{always_content}")
+        if profile_briefing:
+            parts.append(f"# Active Subagent Profile\n\n{profile_briefing.strip()}")
+
+        active_skill_names = self._dedupe(self.skills.get_always_skills() + (skill_names or []))
+        if active_skill_names:
+            if skill_context_mode == "summary_only":
+                parts.append(
+                    "# Active Skills (Progressive Loading)\n\n"
+                    "Full active skill instructions were omitted because this subagent is over its context budget. "
+                    "Use the skill names and locations below, and load specific skill instructions only when the task needs them.\n\n"
+                    f"{self._build_active_skill_references(active_skill_names)}"
+                )
+            else:
+                active_content = self.skills.load_skills_for_context(active_skill_names)
+                if active_content:
+                    parts.append(f"# Active Skills\n\n{active_content}")
 
         skills_summary = self.skills.build_skills_summary()
         if skills_summary:
             parts.append(f"""# Skills
 
-The following skills extend your capabilities. To use a skill, read its SKILL.md file using the read_file tool.
+The following skills extend your capabilities. Directory skills can be inspected by reading their SKILL.md; packaged .skill entries are loaded by the host skill loader.
 Skills with available="false" need dependencies installed first - you can try installing them with apt/brew.
 
 {skills_summary}""")
 
         return "\n\n---\n\n".join(parts)
+
+    def _build_active_skill_references(self, skill_names: list[str]) -> str:
+        available = {
+            item["name"]: item
+            for item in self.skills.list_skills(filter_unavailable=False)
+        }
+        lines = []
+        for name in skill_names:
+            item = available.get(name)
+            if item:
+                lines.append(f"- {name}: {item.get('path')}")
+            else:
+                lines.append(f"- {name}: unavailable")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _dedupe(values: list[str]) -> list[str]:
+        seen: set[str] = set()
+        result: list[str] = []
+        for value in values:
+            if value and value not in seen:
+                result.append(value)
+                seen.add(value)
+        return result
 
     def _load_local_rules(self) -> str | None:
         """Load hierarchical CLAUDE.md / CLAUDE.local.md and modular rules from .nanobot/rules/."""
@@ -186,6 +226,8 @@ IMPORTANT: To send files (images, documents, audio, video) to the user, you MUST
         history: list[dict[str, Any]],
         current_message: str,
         skill_names: list[str] | None = None,
+        profile_briefing: str | None = None,
+        skill_context_mode: str | None = None,
         media: list[str] | None = None,
         channel: str | None = None,
         chat_id: str | None = None,
@@ -203,7 +245,14 @@ IMPORTANT: To send files (images, documents, audio, video) to the user, you MUST
             merged = [{"type": "text", "text": runtime_ctx}] + user_content
 
         return [
-            {"role": "system", "content": self.build_system_prompt(skill_names)},
+            {
+                "role": "system",
+                "content": self.build_system_prompt(
+                    skill_names,
+                    profile_briefing=profile_briefing,
+                    skill_context_mode=skill_context_mode,
+                ),
+            },
             *history,
             {"role": current_role, "content": merged},
         ]

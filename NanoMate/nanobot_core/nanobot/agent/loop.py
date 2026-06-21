@@ -271,6 +271,7 @@ class AgentLoop:
         channel: str = "cli",
         chat_id: str = "direct",
         message_id: str | None = None,
+        allowed_tools: list[str] | set[str] | None = None,
     ) -> tuple[str | None, list[str], list[dict]]:
         """Run the agent iteration loop.
 
@@ -298,7 +299,7 @@ class AgentLoop:
         while iteration < self.max_iterations:
             iteration += 1
 
-            tool_defs = self.tools.get_definitions()
+            tool_defs = self.tools.get_definitions(allowed_tools=allowed_tools)
 
             if on_stream:
                 try:
@@ -368,7 +369,7 @@ class AgentLoop:
                 
                 async def _logged_execute(tc):
                     try:
-                        res = await self.tools.execute(tc.name, tc.arguments)
+                        res = await self.tools.execute(tc.name, tc.arguments, allowed_tools=allowed_tools)
                         trace_logger.info(f"[TOOL RESULT] {tc.name} returned ({len(str(res))} chars)")
                         return res
                     except HITLRequiredException as e:
@@ -631,6 +632,10 @@ class AgentLoop:
         self,
         msg: InboundMessage,
         session_key: str | None = None,
+        skill_names: list[str] | None = None,
+        profile_briefing: str | None = None,
+        skill_context_mode: str | None = None,
+        allowed_tools: list[str] | set[str] | None = None,
         on_progress: Callable[[str], Awaitable[None]] | None = None,
         on_stream: Callable[[str], Awaitable[None]] | None = None,
         on_stream_end: Callable[..., Awaitable[None]] | None = None,
@@ -650,12 +655,16 @@ class AgentLoop:
             messages = self.context.build_messages(
                 history=history,
                 current_message=msg.content, channel=channel, chat_id=chat_id,
+                skill_names=skill_names,
+                profile_briefing=profile_briefing,
+                skill_context_mode=skill_context_mode,
                 current_role=current_role,
             )
             try:
                 final_content, _, all_msgs = await self._run_agent_loop(
                     messages, channel=channel, chat_id=chat_id,
                     message_id=msg.metadata.get("message_id"),
+                    allowed_tools=allowed_tools,
                 )
             except asyncio.CancelledError:
                 # Save partial history if interrupted
@@ -666,7 +675,11 @@ class AgentLoop:
             except Exception as e:
                 from nanobot.agent.hitl import HITLPendingException
                 if isinstance(e, HITLPendingException):
-                    self._pending_approvals[key] = {"messages": e.messages, "pending_tool_calls": e.pending_tool_calls}
+                    self._pending_approvals[key] = {
+                        "messages": e.messages,
+                        "pending_tool_calls": e.pending_tool_calls,
+                        "allowed_tools": allowed_tools,
+                    }
                     res_content = f"⚠️ [需要主人授权] 检测到高危操作被拦截。\n原因: {e.reason}\n\n请点击下方按钮进行授权或拒绝。"
                     meta = dict(msg.metadata or {})
                     meta.update({"action_required": True, "options": ["approve", "reject"]})
@@ -703,7 +716,12 @@ class AgentLoop:
                         try:
                             args_str = json.dumps(tc.arguments, ensure_ascii=False)
                             trace_logger.info(f"[TOOL CALL] (Approved) Executing {tc.name} | Args: {args_str}")
-                            res = await self.tools.execute(tc.name, tc.arguments, bypass_hitl=True)
+                            res = await self.tools.execute(
+                                tc.name,
+                                tc.arguments,
+                                bypass_hitl=True,
+                                allowed_tools=pending.get("allowed_tools"),
+                            )
                             trace_logger.info(f"[TOOL RESULT] {tc.name} returned ({len(str(res))} chars)")
                             initial_messages = self.context.add_tool_result(initial_messages, tc.id, tc.name, res)
                         except Exception as e:
@@ -729,6 +747,7 @@ class AgentLoop:
                         on_stream_end=on_stream_end,
                         channel=msg.channel, chat_id=msg.chat_id,
                         message_id=msg.metadata.get("message_id"),
+                        allowed_tools=pending.get("allowed_tools"),
                     )
                 except asyncio.CancelledError:
                     history = session.get_history(max_messages=0)
@@ -739,7 +758,11 @@ class AgentLoop:
                 except Exception as e:
                     from nanobot.agent.hitl import HITLPendingException
                     if isinstance(e, HITLPendingException):
-                        self._pending_approvals[session.key] = {"messages": e.messages, "pending_tool_calls": e.pending_tool_calls}
+                        self._pending_approvals[session.key] = {
+                            "messages": e.messages,
+                            "pending_tool_calls": e.pending_tool_calls,
+                            "allowed_tools": pending.get("allowed_tools"),
+                        }
                         if msg.channel == "cli" or getattr(msg, "channel", "") == "cli":
                             res_content = f"⚠️ [需要主人授权] 检测到高危操作被拦截。\n原因: {e.reason}\n\n请输入 approve(或1) 授权执行，或输入 reject(或2) 拒绝操作。"
                         else:
@@ -802,6 +825,9 @@ class AgentLoop:
         initial_messages = self.context.build_messages(
             history=history,
             current_message=msg.content,
+            skill_names=skill_names,
+            profile_briefing=profile_briefing,
+            skill_context_mode=skill_context_mode,
             media=msg.media if msg.media else None,
             channel=msg.channel, chat_id=msg.chat_id,
         )
@@ -822,11 +848,16 @@ class AgentLoop:
                 on_stream_end=on_stream_end,
                 channel=msg.channel, chat_id=msg.chat_id,
                 message_id=msg.metadata.get("message_id"),
+                allowed_tools=allowed_tools,
             )
         except Exception as e:
             from nanobot.agent.hitl import HITLPendingException
             if isinstance(e, HITLPendingException):
-                self._pending_approvals[session.key] = {"messages": e.messages, "pending_tool_calls": e.pending_tool_calls}
+                self._pending_approvals[session.key] = {
+                    "messages": e.messages,
+                    "pending_tool_calls": e.pending_tool_calls,
+                    "allowed_tools": allowed_tools,
+                }
                 if getattr(msg, "channel", "") == "cli" or msg.channel == "cli":
                     res_content = f"⚠️ [需要主人授权] 检测到高危操作被拦截。\n原因: {e.reason}\n\n请输入 approve(或1) 授权执行，或输入 reject(或2) 拒绝操作。"
                 else:
@@ -950,6 +981,10 @@ class AgentLoop:
         session_key: str = "cli:direct",
         channel: str = "cli",
         chat_id: str = "direct",
+        skill_names: list[str] | None = None,
+        profile_briefing: str | None = None,
+        skill_context_mode: str | None = None,
+        allowed_tools: list[str] | set[str] | None = None,
         on_progress: Callable[[str], Awaitable[None]] | None = None,
         on_stream: Callable[[str], Awaitable[None]] | None = None,
         on_stream_end: Callable[..., Awaitable[None]] | None = None,
@@ -980,7 +1015,13 @@ class AgentLoop:
             await self._connect_mcp()
             msg = InboundMessage(channel=channel, sender_id="user", chat_id=chat_id, content=content)
             return await self._process_message(
-                msg, session_key=session_key, on_progress=on_progress,
+                msg,
+                session_key=session_key,
+                skill_names=skill_names,
+                profile_briefing=profile_briefing,
+                skill_context_mode=skill_context_mode,
+                allowed_tools=allowed_tools,
+                on_progress=on_progress,
                 on_stream=on_stream, on_stream_end=on_stream_end,
             )
         except Exception:

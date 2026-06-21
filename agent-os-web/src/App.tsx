@@ -16,7 +16,10 @@ import {
   Compass, 
   Network,
   ArrowUpDown,
-  FolderOpen
+  FolderOpen,
+  BookOpen,
+  Wrench,
+  AlertTriangle
 } from 'lucide-react';
 
 import { CustomNode } from './components/CustomNode';
@@ -43,6 +46,9 @@ const translations = {
     active: '执行中',
     failures: '失败',
     activeWorkers: '在线 Worker 节点',
+    workerPool: '能力 Lane',
+    currentTask: '当前任务',
+    idleWorker: '空闲待命',
     noDaemons: '无活动 Worker 守护进程',
     activeDag: '当前 DAG：',
     topologyFlow: '拓扑流程',
@@ -62,6 +68,43 @@ const translations = {
     skip: '跳过',
     sortByAlphabet: '按名称排序 (A-Z)',
     sortByDate: '按时间排序 (最新优先)',
+    capabilityCatalog: '能力目录',
+    planningTrace: '规划审计',
+    planningAttempts: '尝试',
+    planningRepair: '修复',
+    planningRepairNone: '无',
+    planningRepairOk: '成功',
+    planningRepairFailed: '失败',
+    qualityRepair: '质量修复',
+    capabilityRepair: '能力修复',
+    capabilitySnapshot: '快照',
+    snapshotDrift: '快照漂移',
+    contractWarnings: '合同告警',
+    capabilityAudit: '能力审计',
+    runtimeTelemetry: '运行遥测',
+    toolPolicyWarnings: '工具告警',
+    modelPolicyWarnings: '模型告警',
+    hookPolicyWarnings: 'Hook 告警',
+    budgetWarnings: '预算告警',
+    patternWarnings: 'Pattern 告警',
+    handoffGates: '交接阻塞',
+    schedulerWaits: '调度等待',
+    rejectedCapabilities: '过滤能力',
+    capabilityProfiles: 'Profiles',
+    capabilitySkills: 'Skills',
+    capabilityTools: 'Tools',
+    capabilityPatterns: 'Patterns',
+    qualityGate: 'Quality Gate',
+    capabilityGate: 'Capability Gate',
+    contextBudgetGate: 'Context Gate',
+    labelIssues: '标签问题',
+    laneHealth: 'Lane Health',
+    laneOnline: '在线',
+    laneCovered: '兼容覆盖',
+    laneOffline: '离线',
+    noCapabilities: '能力目录未加载',
+    capabilityOk: 'OK',
+    capabilityWarnings: 'Warnings',
   },
   en: {
     consoleTitle: 'Antigravity Console',
@@ -75,6 +118,9 @@ const translations = {
     active: 'Active',
     failures: 'Failures',
     activeWorkers: 'Active Worker Nodes',
+    workerPool: 'Worker Lane',
+    currentTask: 'Current Task',
+    idleWorker: 'Idle',
     noDaemons: 'No daemons active',
     activeDag: 'Active DAG:',
     topologyFlow: 'Topology Flow',
@@ -94,6 +140,43 @@ const translations = {
     skip: 'Skip',
     sortByAlphabet: 'Sort by Name (A-Z)',
     sortByDate: 'Sort by Time (Newest)',
+    capabilityCatalog: 'Capability Catalog',
+    planningTrace: 'Planning Trace',
+    planningAttempts: 'Attempts',
+    planningRepair: 'Repair',
+    planningRepairNone: 'None',
+    planningRepairOk: 'Succeeded',
+    planningRepairFailed: 'Failed',
+    qualityRepair: 'Quality Repair',
+    capabilityRepair: 'Capability Repair',
+    capabilitySnapshot: 'Snapshot',
+    snapshotDrift: 'Snapshot Drift',
+    contractWarnings: 'Contract Warnings',
+    capabilityAudit: 'Capability Audit',
+    runtimeTelemetry: 'Runtime Telemetry',
+    toolPolicyWarnings: 'Tool Warnings',
+    modelPolicyWarnings: 'Model Warnings',
+    hookPolicyWarnings: 'Hook Warnings',
+    budgetWarnings: 'Budget Warnings',
+    patternWarnings: 'Pattern Warnings',
+    handoffGates: 'Handoff Gates',
+    schedulerWaits: 'Scheduler Waits',
+    rejectedCapabilities: 'Rejected',
+    capabilityProfiles: 'Profiles',
+    capabilitySkills: 'Skills',
+    capabilityTools: 'Tools',
+    capabilityPatterns: 'Patterns',
+    qualityGate: 'Quality Gate',
+    capabilityGate: 'Capability Gate',
+    contextBudgetGate: 'Context Gate',
+    labelIssues: 'Label Issues',
+    laneHealth: 'Lane Health',
+    laneOnline: 'Online',
+    laneCovered: 'Covered',
+    laneOffline: 'Offline',
+    noCapabilities: 'Capability catalog not loaded',
+    capabilityOk: 'OK',
+    capabilityWarnings: 'Warnings',
   }
 };
 
@@ -101,7 +184,12 @@ interface DAGNode {
   task: {
     task_id: string;
     goal: string;
+    context_refs?: Record<string, any>;
+    agent_profile?: string;
     skills: string[];
+    required_tools?: string[];
+    execution_route?: Record<string, any>;
+    handoff_contract?: Record<string, any>;
     constraints: string[];
     timeout_ms: number;
     artifacts_out: string;
@@ -116,6 +204,7 @@ interface DAGNode {
     error?: string;
     duration_ms: number;
     artifacts: any[];
+    execution_telemetry?: Record<string, any>;
   };
   retry_count: number;
 }
@@ -124,6 +213,8 @@ interface TaskDAG {
   dag_id: string;
   nodes: { [key: string]: DAGNode };
   project_id?: string;
+  planning_trace?: Record<string, any>;
+  capability_audit?: Record<string, any>;
 }
 
 interface DAGSummary {
@@ -139,13 +230,80 @@ interface DAGSummary {
     pending: number;
   };
   project_id?: string;
+  capability_snapshot?: {
+    available?: boolean;
+    drifted?: boolean;
+    drift_count?: number;
+  };
 }
 
 interface WorkerHeartbeat {
   worker_id: string;
-  task_id: string;
+  task_id?: string | null;
   timestamp: number;
   status: string;
+  worker_pool?: string;
+}
+
+interface WorkerLaneHealth {
+  worker_pool: string;
+  profiles: string[];
+  online_workers: number;
+  idle_workers: number;
+  running_workers: number;
+  compatible_workers: number;
+  status: 'online' | 'covered_by_wildcard' | 'offline';
+  workers: WorkerHeartbeat[];
+}
+
+interface CapabilityProfile {
+  name: string;
+  description: string;
+  default_skills: string[];
+  required_tools: string[];
+  execution_route: Record<string, any>;
+  model_policy?: Record<string, any>;
+  hook_policy?: Record<string, any>;
+  context_budget_policy?: Record<string, number>;
+  handoff_contract: Record<string, any>;
+  planning_template?: Record<string, any>;
+  infer_keywords: string[];
+  context_files: string[];
+  runtime_briefing?: string;
+}
+
+interface CapabilityCatalog {
+  profiles: CapabilityProfile[];
+  dag_patterns: Array<Record<string, any>>;
+  planning_quality_gate?: Record<string, any>;
+  capability_label_gate?: Record<string, any>;
+  context_budget_gate?: Record<string, any>;
+  skills: Array<{
+    name: string;
+    description: string;
+    path?: string;
+  }>;
+  allowed_tools: string[];
+  blocked_tools: string[];
+  config_path: string;
+  diagnostics: {
+    ok: boolean;
+    warning_count: number;
+    missing_skills: Array<{ profile: string; skill: string }>;
+    blocked_tools: Array<{ profile: string; tool: string }>;
+    unknown_tools: Array<{ profile: string; tool: string }>;
+    missing_context_files: Array<{ profile: string; path: string }>;
+    invalid_context_files: Array<{ profile: string; path: string }>;
+    invalid_execution_routes: Array<{ profile: string; field: string }>;
+    invalid_model_policies?: Array<{ profile: string; field: string; reason?: string }>;
+    invalid_hook_policies?: Array<{ profile: string; field: string; reason?: string }>;
+    invalid_context_budget_policies?: Array<{ profile: string; field: string }>;
+    invalid_context_budget_gates?: Array<{ scope: string; field: string }>;
+    invalid_dag_patterns?: Array<{ pattern: string; profile: string }>;
+    invalid_planning_quality_gates?: Array<{ scope: string; field: string }>;
+    invalid_capability_label_gates?: Array<{ scope: string; field: string }>;
+    profiles_without_active_skills: string[];
+  };
 }
 
 interface HITLRequest {
@@ -238,7 +396,9 @@ export default function App() {
   const [selectedDagId, setSelectedDagId] = useState<string | null>(null);
   const [selectedDag, setSelectedDag] = useState<TaskDAG | null>(null);
   const [workers, setWorkers] = useState<WorkerHeartbeat[]>([]);
+  const [workerLanes, setWorkerLanes] = useState<WorkerLaneHealth[]>([]);
   const [hitlRequests, setHitlRequests] = useState<HITLRequest[]>([]);
+  const [capabilities, setCapabilities] = useState<CapabilityCatalog | null>(null);
   const [goalInput, setGoalInput] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'topology' | 'artifacts'>('topology');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -251,6 +411,81 @@ export default function App() {
   const selectedNode = selectedNodeId && selectedDag?.nodes[selectedNodeId]
     ? selectedDag.nodes[selectedNodeId]
     : null;
+  const selectedPlanningTrace = selectedDag?.planning_trace && typeof selectedDag.planning_trace === 'object'
+    ? selectedDag.planning_trace
+    : null;
+  const selectedCapabilityAudit = selectedDag?.capability_audit && typeof selectedDag.capability_audit === 'object'
+    ? selectedDag.capability_audit
+    : null;
+  const planningAttemptsCount = Array.isArray(selectedPlanningTrace?.attempts)
+    ? selectedPlanningTrace.attempts.length
+    : 0;
+  const recommendedPatternCount = Array.isArray(selectedPlanningTrace?.recommended_dag_patterns)
+    ? selectedPlanningTrace.recommended_dag_patterns.length
+    : 0;
+  const capabilitySnapshotId = typeof selectedPlanningTrace?.capability_contract_snapshot?.snapshot_sha256 === 'string'
+    ? selectedPlanningTrace.capability_contract_snapshot.snapshot_sha256
+    : '';
+  const planningRepairLabel = selectedPlanningTrace?.repair_attempted
+    ? selectedPlanningTrace.repair_succeeded
+      ? t.planningRepairOk
+      : t.planningRepairFailed
+    : t.planningRepairNone;
+  const qualityRepairLabel = selectedPlanningTrace?.quality_repair_attempted
+    ? selectedPlanningTrace.quality_repair_accepted
+      ? t.planningRepairOk
+      : selectedPlanningTrace.quality_repair_succeeded
+        ? (lang === 'zh' ? '未采用' : 'Rejected')
+        : t.planningRepairFailed
+    : t.planningRepairNone;
+  const capabilityRepairLabel = selectedPlanningTrace?.capability_repair_attempted
+    ? selectedPlanningTrace.capability_repair_accepted
+      ? t.planningRepairOk
+      : selectedPlanningTrace.capability_repair_succeeded
+        ? (lang === 'zh' ? '未采用' : 'Rejected')
+        : t.planningRepairFailed
+    : t.planningRepairNone;
+  const auditProfileCount = selectedCapabilityAudit?.profiles && typeof selectedCapabilityAudit.profiles === 'object'
+    ? Object.keys(selectedCapabilityAudit.profiles).length
+    : 0;
+  const auditLaneCount = selectedCapabilityAudit?.worker_pools && typeof selectedCapabilityAudit.worker_pools === 'object'
+    ? Object.keys(selectedCapabilityAudit.worker_pools).length
+    : 0;
+  const auditBudgetWarningCount = Number(selectedCapabilityAudit?.context_budget?.warning_count || 0);
+  const auditContextBudgetGateCount = Number(selectedCapabilityAudit?.context_budget?.gate_node_count || 0);
+  const auditPatternWarningCount = Number(
+    selectedCapabilityAudit?.planning_quality?.pattern_warning_count ||
+    selectedPlanningTrace?.pattern_quality?.warning_count ||
+    0
+  );
+  const auditSnapshotDrift = selectedCapabilityAudit?.capability_snapshot && typeof selectedCapabilityAudit.capability_snapshot === 'object'
+    ? selectedCapabilityAudit.capability_snapshot
+    : null;
+  const auditSnapshotDriftCount = Number(auditSnapshotDrift?.drift_count || 0);
+  const auditSnapshotDrifted = Boolean(auditSnapshotDrift?.drifted);
+  const auditContractWarningCount = Number(selectedCapabilityAudit?.capability_contracts?.warning_count || 0);
+  const auditToolPolicyWarningCount =
+    Number(selectedCapabilityAudit?.tool_policy?.runtime_compliance?.warning_node_count || 0) +
+    Number(selectedCapabilityAudit?.tool_policy?.runtime_availability?.warning_node_count || 0);
+  const auditModelPolicyWarningCount = Number(
+    selectedCapabilityAudit?.model_policy?.runtime_consistency?.mismatch_node_count || 0
+  );
+  const auditHookPolicyWarningCount =
+    Number(selectedCapabilityAudit?.hook_policy?.runtime?.warning_node_count || 0) +
+    Number(selectedCapabilityAudit?.hook_policy?.gate_node_count || 0);
+  const auditCapabilityLabelIssueCount = Number(selectedCapabilityAudit?.capability_label_quality?.issue_count || 0);
+  const auditHandoffBlockerCount = Number(selectedCapabilityAudit?.handoffs?.blocker_count || 0);
+  const auditRuntimeTelemetry = selectedCapabilityAudit?.runtime_telemetry && typeof selectedCapabilityAudit.runtime_telemetry === 'object'
+    ? selectedCapabilityAudit.runtime_telemetry
+    : null;
+  const auditRuntimeNodeCount = Number(auditRuntimeTelemetry?.node_count || 0);
+  const auditRuntimeTokenCount = Number(auditRuntimeTelemetry?.usage?.total_tokens || 0);
+  const auditSchedulerWaitCount = Array.isArray(selectedCapabilityAudit?.scheduler_waits)
+    ? selectedCapabilityAudit.scheduler_waits.length
+    : 0;
+  const auditRejectedCapabilityCount =
+    Number(selectedCapabilityAudit?.rejected_capabilities?.skill_count || 0) +
+    Number(selectedCapabilityAudit?.rejected_capabilities?.tool_count || 0);
 
   // ReactFlow state
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -264,7 +499,7 @@ export default function App() {
   // Handle clicking on DAG nodes to show execution results
   const onNodeClick = useCallback((_event: React.MouseEvent, node: any) => {
     const nodeStatus = node.data?.status;
-    if (['SUCCESS', 'FAILED', 'RUNNING', 'SUSPENDED'].includes(nodeStatus)) {
+    if (['SUCCESS', 'FAILED', 'RUNNING', 'SUSPENDED'].includes(nodeStatus) || node.data?.scheduler_wait_reason) {
       setSelectedNodeId(node.id);
     }
   }, []);
@@ -316,6 +551,57 @@ export default function App() {
       
       nodeIds.forEach((nodeId, idx) => {
         const nodeData = nodesMap[nodeId];
+        const contextRefs = nodeData.task.context_refs || {};
+        const activeSkills = nodeData.task.skills?.length
+          ? nodeData.task.skills
+          : Array.isArray(contextRefs.active_skills)
+            ? contextRefs.active_skills
+            : [];
+        const requiredTools = nodeData.task.required_tools?.length
+          ? nodeData.task.required_tools
+          : Array.isArray(contextRefs.required_tools)
+            ? contextRefs.required_tools
+            : [];
+        const agentProfile = nodeData.task.agent_profile ||
+          (typeof contextRefs.agent_profile === 'string' ? contextRefs.agent_profile : undefined);
+        const executionRoute = nodeData.task.execution_route && Object.keys(nodeData.task.execution_route).length > 0
+          ? nodeData.task.execution_route
+          : contextRefs.execution_route && typeof contextRefs.execution_route === 'object'
+            ? contextRefs.execution_route
+            : undefined;
+        const schedulerWaitReason = typeof contextRefs.scheduler_wait_reason === 'string'
+          ? contextRefs.scheduler_wait_reason
+          : undefined;
+        const schedulerWaitType = typeof contextRefs.scheduler_wait_type === 'string'
+          ? contextRefs.scheduler_wait_type
+          : undefined;
+        const handoffRepairFor = contextRefs.handoff_repair_for &&
+          typeof contextRefs.handoff_repair_for === 'object' &&
+          !Array.isArray(contextRefs.handoff_repair_for)
+            ? contextRefs.handoff_repair_for
+            : undefined;
+        const repairBlockers = handoffRepairFor && Array.isArray(handoffRepairFor.blockers)
+          ? handoffRepairFor.blockers
+          : [];
+        const handoffRepairMissing = Array.from(new Set(
+          repairBlockers.reduce((items: string[], blocker: any) => {
+            if (blocker && Array.isArray(blocker.missing_artifacts)) {
+              items.push(...blocker.missing_artifacts.map(String));
+            }
+            return items;
+          }, [])
+        ));
+        const dependencyHandoffValidation = contextRefs.dependency_handoff_validation &&
+          typeof contextRefs.dependency_handoff_validation === 'object' &&
+          !Array.isArray(contextRefs.dependency_handoff_validation)
+            ? contextRefs.dependency_handoff_validation
+            : {};
+        const repairedBlockersCount = Array.isArray(dependencyHandoffValidation.repaired_blockers)
+          ? dependencyHandoffValidation.repaired_blockers.length
+          : 0;
+        const handoffRepairTaskIds = Array.isArray(contextRefs.handoff_repair_task_ids)
+          ? contextRefs.handoff_repair_task_ids.map(String)
+          : [];
         // Center-aligned spacing
         const posX = idx * 360 + 50;
         
@@ -330,6 +616,17 @@ export default function App() {
             retry_count: nodeData.retry_count,
             duration_ms: nodeData.result?.duration_ms,
             error: nodeData.result?.error,
+            agent_profile: agentProfile,
+            skills: activeSkills,
+            required_tools: requiredTools,
+            execution_route: executionRoute,
+            scheduler_wait_reason: schedulerWaitReason,
+            scheduler_wait_type: schedulerWaitType,
+            is_handoff_repair: Boolean(handoffRepairFor),
+            handoff_repair_target: handoffRepairFor?.target_task_id ? String(handoffRepairFor.target_task_id) : undefined,
+            handoff_repair_missing: handoffRepairMissing,
+            repaired_blockers_count: repairedBlockersCount,
+            handoff_repair_task_ids: handoffRepairTaskIds,
             lang: lang,
             nodeData: nodeData,
           }
@@ -406,6 +703,12 @@ export default function App() {
         setWorkers(workersData);
       }
 
+      const lanesRes = await fetch('/api/workers/lanes');
+      if (lanesRes.ok) {
+        const lanesData = await lanesRes.json();
+        setWorkerLanes(lanesData);
+      }
+
       // 4. Fetch pending HITL
       const hitlRes = await fetch('/api/hitl/pending');
       if (hitlRes.ok) {
@@ -431,12 +734,28 @@ export default function App() {
     }
   }, [selectedDagId]);
 
+  const fetchCapabilities = useCallback(async () => {
+    try {
+      const res = await fetch('/api/capabilities');
+      if (res.ok) {
+        const data: CapabilityCatalog = await res.json();
+        setCapabilities(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch capability catalog", e);
+    }
+  }, []);
+
   // Handle periodic polling
   useEffect(() => {
     fetchData();
     const interval = setInterval(fetchData, 2000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  useEffect(() => {
+    fetchCapabilities();
+  }, [fetchCapabilities]);
 
   useEffect(() => {
     fetchSelectedDagStatus();
@@ -546,7 +865,56 @@ export default function App() {
     }
   };
 
+  const getLaneStatusMeta = (status: WorkerLaneHealth['status']) => {
+    switch (status) {
+      case 'online':
+        return {
+          label: t.laneOnline,
+          className: 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300',
+        };
+      case 'covered_by_wildcard':
+        return {
+          label: t.laneCovered,
+          className: 'border-cyan-500/20 bg-cyan-950/10 text-cyan-300',
+        };
+      default:
+        return {
+          label: t.laneOffline,
+          className: 'border-amber-500/30 bg-amber-950/20 text-amber-300',
+        };
+    }
+  };
+
   const activeProject = projects.find(p => p.id === activeProjectId);
+  const workersByPool = React.useMemo(() => {
+    const groups = new Map<string, WorkerHeartbeat[]>();
+    for (const worker of workers) {
+      const pool = worker.worker_pool || '*';
+      const group = groups.get(pool) || [];
+      group.push(worker);
+      groups.set(pool, group);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [workers]);
+  const capabilityDiagnosticSummary = React.useMemo(() => {
+    if (!capabilities?.diagnostics) return '';
+    const diagnostics = capabilities.diagnostics;
+    const lines = [
+      ...diagnostics.missing_skills.map((item) => `${item.profile}: missing skill ${item.skill}`),
+      ...diagnostics.unknown_tools.map((item) => `${item.profile}: unknown tool ${item.tool}`),
+      ...diagnostics.blocked_tools.map((item) => `${item.profile}: blocked tool ${item.tool}`),
+      ...diagnostics.missing_context_files.map((item) => `${item.profile}: missing context ${item.path}`),
+      ...diagnostics.invalid_context_files.map((item) => `${item.profile}: invalid context ${item.path}`),
+      ...diagnostics.invalid_execution_routes.map((item) => `${item.profile}: invalid route ${item.field}`),
+      ...(diagnostics.invalid_model_policies || []).map((item) => `${item.profile}: invalid model policy ${item.field}${item.reason ? ` (${item.reason})` : ''}`),
+      ...(diagnostics.invalid_hook_policies || []).map((item) => `${item.profile}: invalid hook policy ${item.field}${item.reason ? ` (${item.reason})` : ''}`),
+      ...(diagnostics.invalid_context_budget_policies || []).map((item) => `${item.profile}: invalid context budget ${item.field}`),
+      ...(diagnostics.invalid_context_budget_gates || []).map((item) => `${item.scope}: invalid context gate ${item.field}`),
+      ...(diagnostics.invalid_capability_label_gates || []).map((item) => `${item.scope}: invalid capability gate ${item.field}`),
+      ...diagnostics.profiles_without_active_skills.map((name) => `${name}: no active default skills`),
+    ];
+    return lines.slice(0, 6).join('\n');
+  }, [capabilities]);
 
   // Group DAGs by project_id
   const dagsByProject = React.useMemo(() => {
@@ -735,6 +1103,119 @@ export default function App() {
           )}
         </div>
 
+        {/* Capability Catalog */}
+        <div className="p-4 border-t border-cyber-border bg-slate-950/50 font-mono">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-[9px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1">
+              <BookOpen className="w-3 h-3 text-emerald-400" /> {t.capabilityCatalog}
+            </h4>
+            {capabilities?.diagnostics && (
+              <span
+                title={capabilityDiagnosticSummary}
+                className={`px-1.5 py-0.5 rounded border text-[8px] font-bold uppercase flex items-center gap-1 ${
+                  capabilities.diagnostics.ok
+                    ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                    : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                }`}
+              >
+                {!capabilities.diagnostics.ok && <AlertTriangle className="w-2.5 h-2.5" />}
+                {capabilities.diagnostics.ok
+                  ? t.capabilityOk
+                  : `${capabilities.diagnostics.warning_count} ${t.capabilityWarnings}`}
+              </span>
+            )}
+          </div>
+          {capabilities ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="rounded border border-emerald-500/20 bg-emerald-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500">{t.capabilityProfiles}</div>
+                  <div className="text-xs font-bold text-emerald-300">{capabilities.profiles.length}</div>
+                </div>
+                <div className="rounded border border-blue-500/20 bg-blue-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500">{t.capabilitySkills}</div>
+                  <div className="text-xs font-bold text-blue-300">{capabilities.skills.length}</div>
+                </div>
+                <div className="rounded border border-cyan-500/20 bg-cyan-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500 flex items-center gap-1">
+                    <Wrench className="w-2.5 h-2.5" /> {t.capabilityTools}
+                  </div>
+                  <div className="text-xs font-bold text-cyan-300">{capabilities.allowed_tools.length}</div>
+                </div>
+                <div className="rounded border border-violet-500/20 bg-violet-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500 flex items-center gap-1">
+                    <Network className="w-2.5 h-2.5" /> {t.capabilityPatterns}
+                  </div>
+                  <div className="text-xs font-bold text-violet-300">{capabilities.dag_patterns?.length || 0}</div>
+                </div>
+                <div className="rounded border border-amber-500/20 bg-amber-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500">{t.qualityGate}</div>
+                  <div className="text-xs font-bold text-amber-300 uppercase">
+                    {String(capabilities.planning_quality_gate?.mode || 'warn')}
+                  </div>
+                </div>
+                <div className="rounded border border-rose-500/20 bg-rose-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500">{t.capabilityGate}</div>
+                  <div className="text-xs font-bold text-rose-300 uppercase">
+                    {String(capabilities.capability_label_gate?.mode || 'warn')}
+                  </div>
+                </div>
+                <div className="rounded border border-cyan-500/20 bg-cyan-950/10 px-2 py-1.5">
+                  <div className="text-[9px] text-slate-500">{t.contextBudgetGate}</div>
+                  <div className="text-xs font-bold text-cyan-300 uppercase">
+                    {String(capabilities.context_budget_gate?.mode || 'warn')}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                {capabilities.profiles.slice(0, 8).map((profile) => (
+                  <span
+                    key={profile.name}
+                    title={`${profile.description}\nRoute: ${profile.execution_route.worker_pool || 'default'}\nModel: ${profile.model_policy?.provider || 'default'}/${profile.model_policy?.model || 'default'}\nHooks: ${(profile.hook_policy?.required_hooks || []).join(', ') || 'default'}\nSkills: ${profile.default_skills.join(', ')}\nTemplate: ${profile.planning_template ? 'yes' : 'no'}\nContext: ${profile.context_files.join(', ') || 'none'}`}
+                    className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-[9px] text-slate-350"
+                  >
+                    {profile.name}
+                  </span>
+                ))}
+              </div>
+              {workerLanes.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
+                    {t.laneHealth}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto">
+                    {workerLanes.slice(0, 8).map((lane) => {
+                      const meta = getLaneStatusMeta(lane.status);
+                      return (
+                        <div key={lane.worker_pool} className="flex items-center justify-between gap-2 rounded border border-slate-900 bg-slate-950 px-2 py-1.5">
+                          <div className="min-w-0">
+                            <div className="truncate text-[10px] font-bold text-cyan-300" title={lane.worker_pool}>
+                              {lane.worker_pool}
+                            </div>
+                            <div className="truncate text-[8px] text-slate-600" title={lane.profiles.join(', ')}>
+                              {lane.profiles.join(', ') || '*'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[9px] text-slate-500">
+                              {lane.online_workers || lane.compatible_workers}
+                            </span>
+                            <span className={`rounded border px-1.5 py-0.5 text-[8px] font-bold uppercase ${meta.className}`}>
+                              {meta.label}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-[10px] text-slate-600 italic">{t.noCapabilities}</p>
+          )}
+        </div>
+
         {/* Worker Heartbeats */}
         <div className="p-4 border-t border-cyber-border bg-slate-950/60 font-mono">
           <h4 className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1">
@@ -743,13 +1224,30 @@ export default function App() {
           {workers.length === 0 ? (
             <p className="text-[10px] text-slate-600 italic">{t.noDaemons}</p>
           ) : (
-            <div className="space-y-1.5 max-h-32 overflow-y-auto">
-              {workers.map((w) => (
-                <div key={w.worker_id} className="flex items-center justify-between text-[10px] text-slate-300 bg-slate-950 border border-slate-900 rounded p-1.5">
-                  <span className="font-bold text-blue-400/90 truncate max-w-[120px]">{w.worker_id}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                    <span className="text-[9px] text-emerald-400 font-semibold">{w.status}</span>
+            <div className="space-y-2 max-h-40 overflow-y-auto">
+              {workersByPool.map(([pool, poolWorkers]) => (
+                <div key={pool} className="rounded border border-slate-900 bg-slate-950/70">
+                  <div className="flex items-center justify-between border-b border-slate-900 px-2 py-1">
+                    <span className="text-[9px] uppercase tracking-widest text-slate-500">{t.workerPool}</span>
+                    <span className="max-w-[130px] truncate text-[10px] font-bold text-cyan-300" title={pool}>
+                      {pool}
+                    </span>
+                  </div>
+                  <div className="space-y-1 p-1.5">
+                    {poolWorkers.map((w) => (
+                      <div key={w.worker_id} className="flex items-center justify-between gap-2 text-[10px] text-slate-300">
+                        <div className="min-w-0">
+                          <div className="font-bold text-blue-400/90 truncate max-w-[135px]" title={w.worker_id}>{w.worker_id}</div>
+                          <div className="text-[8px] text-slate-600 truncate max-w-[150px]" title={w.task_id || t.idleWorker}>
+                            {w.task_id ? `${t.currentTask}: ${w.task_id}` : t.idleWorker}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`w-1.5 h-1.5 rounded-full ${w.status === 'IDLE' ? 'bg-cyan-500' : 'bg-emerald-500 animate-ping'}`} />
+                          <span className={`text-[9px] font-semibold ${w.status === 'IDLE' ? 'text-cyan-300' : 'text-emerald-400'}`}>{w.status}</span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -817,6 +1315,140 @@ export default function App() {
               <div className="flex gap-1.5 font-mono text-xs border-l border-slate-900 pl-4 h-6 items-center">
                 <span className="text-slate-500">{t.activeDag}</span>
                 <span className="text-blue-400 font-bold">{selectedDagId}</span>
+              </div>
+            )}
+            {selectedPlanningTrace && (
+              <div className="hidden lg:flex h-6 items-center gap-1.5 rounded border border-slate-800 bg-slate-950/60 px-2 font-mono text-[10px] text-slate-400">
+                <span className="font-bold uppercase tracking-widest text-slate-500">{t.planningTrace}</span>
+                <span className="rounded border border-cyan-500/20 bg-cyan-950/10 px-1.5 py-0.5 text-cyan-300">
+                  {t.planningAttempts}: {planningAttemptsCount}
+                </span>
+                <span className="rounded border border-violet-500/20 bg-violet-950/10 px-1.5 py-0.5 text-violet-300">
+                  {t.capabilityPatterns}: {recommendedPatternCount}
+                </span>
+                {capabilitySnapshotId && (
+                  <span className="rounded border border-blue-500/20 bg-blue-950/10 px-1.5 py-0.5 text-blue-300">
+                    {t.capabilitySnapshot}: {capabilitySnapshotId.slice(0, 8)}
+                  </span>
+                )}
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  selectedPlanningTrace.repair_attempted
+                    ? selectedPlanningTrace.repair_succeeded
+                      ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                      : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.planningRepair}: {planningRepairLabel}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  selectedPlanningTrace.quality_repair_attempted
+                    ? selectedPlanningTrace.quality_repair_accepted
+                      ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                      : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.qualityRepair}: {qualityRepairLabel}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  selectedPlanningTrace.capability_repair_attempted
+                    ? selectedPlanningTrace.capability_repair_accepted
+                      ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                      : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.capabilityRepair}: {capabilityRepairLabel}
+                </span>
+              </div>
+            )}
+            {selectedCapabilityAudit && (
+              <div className="hidden 2xl:flex h-6 items-center gap-1.5 rounded border border-slate-800 bg-slate-950/60 px-2 font-mono text-[10px] text-slate-400">
+                <span className="font-bold uppercase tracking-widest text-slate-500">{t.capabilityAudit}</span>
+                <span className="rounded border border-emerald-500/20 bg-emerald-950/10 px-1.5 py-0.5 text-emerald-300">
+                  {t.capabilityProfiles}: {auditProfileCount}
+                </span>
+                <span className="rounded border border-cyan-500/20 bg-cyan-950/10 px-1.5 py-0.5 text-cyan-300">
+                  {t.workerPool}: {auditLaneCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditBudgetWarningCount > 0 || auditContextBudgetGateCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.budgetWarnings}: {auditBudgetWarningCount}
+                  {auditContextBudgetGateCount > 0 ? ` / ${t.contextBudgetGate}: ${auditContextBudgetGateCount}` : ''}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditPatternWarningCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.patternWarnings}: {auditPatternWarningCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditSnapshotDrifted
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.snapshotDrift}: {auditSnapshotDriftCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditContractWarningCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.contractWarnings}: {auditContractWarningCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditToolPolicyWarningCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.toolPolicyWarnings}: {auditToolPolicyWarningCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditModelPolicyWarningCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.modelPolicyWarnings}: {auditModelPolicyWarningCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditHookPolicyWarningCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.hookPolicyWarnings}: {auditHookPolicyWarningCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditRuntimeNodeCount > 0
+                    ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.runtimeTelemetry}: {auditRuntimeNodeCount}
+                  {auditRuntimeTokenCount > 0 ? ` / ${auditRuntimeTokenCount}` : ''}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditCapabilityLabelIssueCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.labelIssues}: {auditCapabilityLabelIssueCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditRejectedCapabilityCount > 0
+                    ? 'border-rose-500/30 bg-rose-950/20 text-rose-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.rejectedCapabilities}: {auditRejectedCapabilityCount}
+                </span>
+                <span className={`rounded border px-1.5 py-0.5 ${
+                  auditHandoffBlockerCount > 0 || auditSchedulerWaitCount > 0
+                    ? 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-500'
+                }`}>
+                  {t.handoffGates}: {auditHandoffBlockerCount}
+                  {auditSchedulerWaitCount > 0 ? ` / ${t.schedulerWaits}: ${auditSchedulerWaitCount}` : ''}
+                </span>
               </div>
             )}
           </div>

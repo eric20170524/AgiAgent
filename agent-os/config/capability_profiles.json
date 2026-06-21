@@ -1,0 +1,395 @@
+{
+  "version": 1,
+  "planning_quality_gate": {
+    "mode": "warn",
+    "min_coverage": 1.0
+  },
+  "capability_label_gate": {
+    "mode": "warn"
+  },
+  "context_budget_gate": {
+    "mode": "warn"
+  },
+  "allowed_tools": [
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_dir",
+    "glob_files",
+    "grep_search",
+    "exec",
+    "web_search",
+    "web_fetch",
+    "run_playwright_test",
+    "verify_web_project",
+    "bootstrap_web_app",
+    "crucible_code_executor"
+  ],
+  "dag_patterns": [
+    {
+      "name": "frontend_feature",
+      "match_keywords": ["frontend", "ui", "ux", "page", "component", "react", "vue", "css", "visual", "前端", "页面", "组件", "视觉", "交互", "样式"],
+      "use_when": ["New or changed UI, page, component, visual interaction, or frontend polish is requested."],
+      "profiles": ["repo_explorer", "frontend_designer", "frontend_reviewer", "qa_verifier"],
+      "dependency_flow": [
+        ["repo_explorer", "frontend_designer"],
+        ["frontend_designer", "frontend_reviewer"],
+        ["frontend_designer", "qa_verifier"]
+      ],
+      "handoff_focus": ["changed_files", "screenshot", "verification_log", "review_findings", "test_report"]
+    },
+    {
+      "name": "api_feature",
+      "match_keywords": ["api", "endpoint", "route", "openapi", "rest", "graphql", "integration", "request", "response", "接口", "端点", "路由", "集成", "请求", "响应"],
+      "use_when": ["Endpoint, API contract, integration behavior, request/response, REST, GraphQL, or OpenAPI change is requested."],
+      "profiles": ["repo_explorer", "api_designer", "general_implementer", "qa_verifier", "docs_writer"],
+      "dependency_flow": [
+        ["repo_explorer", "api_designer"],
+        ["api_designer", "general_implementer"],
+        ["general_implementer", "qa_verifier"],
+        ["api_designer", "docs_writer"]
+      ],
+      "handoff_focus": ["api_contract_notes", "changed_files", "tests_or_examples", "test_report", "documentation_changes"]
+    },
+    {
+      "name": "database_change",
+      "match_keywords": ["database", "schema", "migration", "index", "postgres", "supabase", "sql", "data model", "数据库", "表结构", "迁移", "索引", "数据模型"],
+      "use_when": ["Schema, migration, index, data model, Postgres, Supabase, or data access work is requested."],
+      "profiles": ["repo_explorer", "database_designer", "general_implementer", "qa_verifier"],
+      "dependency_flow": [
+        ["repo_explorer", "database_designer"],
+        ["database_designer", "general_implementer"],
+        ["general_implementer", "qa_verifier"]
+      ],
+      "handoff_focus": ["schema_changes", "migration_notes", "changed_files", "test_report"]
+    },
+    {
+      "name": "documentation_update",
+      "match_keywords": ["doc", "docs", "documentation", "readme", "guide", "architecture", "changelog", "文档", "说明", "指南", "架构", "变更日志"],
+      "use_when": ["README, architecture docs, guide, changelog, or handoff documentation is requested."],
+      "profiles": ["repo_explorer", "docs_writer"],
+      "dependency_flow": [["repo_explorer", "docs_writer"]],
+      "handoff_focus": ["repo_summary", "documentation_changes"]
+    },
+    {
+      "name": "security_review",
+      "match_keywords": ["security", "auth", "secret", "dependency", "vulnerability", "audit", "risk", "安全", "鉴权", "认证", "密钥", "漏洞", "审计", "风险"],
+      "use_when": ["Security, auth, dependency, secret, vulnerability, or risky operation review is requested."],
+      "profiles": ["repo_explorer", "security_reviewer", "qa_verifier"],
+      "dependency_flow": [
+        ["repo_explorer", "security_reviewer"],
+        ["security_reviewer", "qa_verifier"]
+      ],
+      "handoff_focus": ["security_findings", "risk_notes", "test_report"]
+    }
+  ],
+  "profiles": [
+    {
+      "name": "repo_explorer",
+      "description": "Inspect repository structure, conventions, and risk before implementation.",
+      "default_skills": ["codebase-onboarding", "code"],
+      "required_tools": ["read_file", "list_dir", "glob_files", "grep_search"],
+      "handoff_contract": {
+        "artifacts": ["repo_summary", "relevant_files"],
+        "evidence": {
+          "repo_summary": ["response_excerpt", "artifact_name"],
+          "relevant_files": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "exploration",
+        "isolation": "read_only_task_session",
+        "handoff_mode": "summary_artifacts"
+      },
+      "infer_keywords": ["scan", "inspect", "onboard", "map repository", "扫描", "检查", "梳理", "仓库"],
+      "planning_template": {
+        "use_when": ["Repository orientation, architecture discovery, or target file selection is needed."],
+        "decomposition_hints": ["Place early when downstream tasks need scoped target paths or project conventions."],
+        "preferred_dependencies": [],
+        "preferred_successors": ["general_implementer", "frontend_designer", "api_designer", "database_designer", "docs_writer"],
+        "avoid": ["Do not assign implementation or broad edits to this profile."]
+      }
+    },
+    {
+      "name": "general_implementer",
+      "description": "Implement scoped code changes following existing project patterns.",
+      "default_skills": ["code", "vibe-coder"],
+      "required_tools": ["read_file", "edit_file", "write_file", "glob_files", "grep_search", "exec"],
+      "handoff_contract": {
+        "artifacts": ["changed_files", "implementation_notes"],
+        "evidence": {
+          "changed_files": ["file_artifact", "artifact_name"],
+          "implementation_notes": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "implementation",
+        "isolation": "task_session",
+        "handoff_mode": "artifact_contract"
+      },
+      "infer_keywords": [],
+      "planning_template": {
+        "use_when": ["The goal needs scoped code changes outside specialized frontend, API, database, docs, or security lanes."],
+        "decomposition_hints": ["Depend on repo_explorer when target paths or conventions are unclear; hand off to qa_verifier for verification."],
+        "preferred_dependencies": ["repo_explorer"],
+        "preferred_successors": ["qa_verifier", "docs_writer"],
+        "avoid": ["Do not use for pure visual QA or security review."]
+      }
+    },
+    {
+      "name": "frontend_designer",
+      "description": "Design and implement polished frontend pages, components, and interactions.",
+      "default_skills": ["frontend-design", "web-component-design", "webapp-testing"],
+      "required_tools": [
+        "read_file",
+        "edit_file",
+        "write_file",
+        "glob_files",
+        "grep_search",
+        "exec",
+        "run_playwright_test",
+        "verify_web_project"
+      ],
+      "handoff_contract": {
+        "artifacts": ["changed_files", "screenshot", "verification_log"],
+        "evidence": {
+          "changed_files": ["file_artifact", "artifact_name"],
+          "screenshot": ["screenshot_artifact"],
+          "verification_log": ["report_artifact", "run_log", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "frontend",
+        "isolation": "visual_task_session",
+        "handoff_mode": "screenshot_and_artifacts"
+      },
+      "infer_keywords": ["frontend", "ui", "ux", "page", "component", "react", "vue", "css", "前端", "页面", "组件", "视觉", "交互", "样式"],
+      "planning_template": {
+        "use_when": ["The goal mentions UI, UX, pages, components, styling, React/Vue, or visual interaction work."],
+        "decomposition_hints": ["Produce a runnable visual change, screenshot, and verification log; add frontend_reviewer or qa_verifier after substantial UI work."],
+        "preferred_dependencies": ["repo_explorer"],
+        "preferred_successors": ["frontend_reviewer", "qa_verifier"],
+        "avoid": ["Do not split trivial copy changes into separate frontend design and review nodes."]
+      },
+      "context_files": ["agent-os/config/profile_context/frontend_design.md"]
+    },
+    {
+      "name": "frontend_reviewer",
+      "description": "Review UI quality, accessibility, interaction behavior, and rendered output.",
+      "default_skills": ["web-design-guidelines", "webapp-testing", "playwright"],
+      "required_tools": [
+        "read_file",
+        "glob_files",
+        "grep_search",
+        "exec",
+        "run_playwright_test",
+        "verify_web_project",
+        "web_fetch"
+      ],
+      "handoff_contract": {
+        "artifacts": ["review_findings", "screenshot", "verification_log"],
+        "evidence": {
+          "review_findings": ["response_excerpt", "artifact_name"],
+          "screenshot": ["screenshot_artifact"],
+          "verification_log": ["report_artifact", "run_log", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "frontend_review",
+        "isolation": "review_task_session",
+        "handoff_mode": "findings_and_screenshot"
+      },
+      "infer_keywords": ["accessibility", "screenshot", "playwright", "browser", "visual review", "可访问性", "截图", "浏览器", "视觉评审"],
+      "planning_template": {
+        "use_when": ["Rendered UI review, accessibility checks, screenshot inspection, or visual regression feedback is needed."],
+        "decomposition_hints": ["Depend on frontend_designer or implementation nodes and report findings plus screenshot evidence."],
+        "preferred_dependencies": ["frontend_designer"],
+        "preferred_successors": ["handoff_completer"],
+        "avoid": ["Do not make product code changes unless explicitly requested."]
+      },
+      "context_files": ["agent-os/config/profile_context/frontend_review.md"]
+    },
+    {
+      "name": "api_designer",
+      "description": "Design, implement, or review API contracts and integration behavior.",
+      "default_skills": ["api-design-reviewer", "api-test-suite-builder", "code"],
+      "required_tools": ["read_file", "edit_file", "write_file", "glob_files", "grep_search", "exec"],
+      "handoff_contract": {
+        "artifacts": ["api_contract_notes", "tests_or_examples"],
+        "evidence": {
+          "api_contract_notes": ["response_excerpt", "artifact_name"],
+          "tests_or_examples": ["file_artifact", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "api",
+        "isolation": "task_session",
+        "handoff_mode": "contract_and_tests"
+      },
+      "infer_keywords": ["api", "endpoint", "openapi", "route", "rest", "graphql", "接口", "端点", "路由", "请求", "响应"],
+      "planning_template": {
+        "use_when": ["API endpoints, contracts, request/response design, OpenAPI, REST, GraphQL, or integration behavior is needed."],
+        "decomposition_hints": ["Plan contract notes and tests/examples; pair with qa_verifier when behavior must be exercised."],
+        "preferred_dependencies": ["repo_explorer"],
+        "preferred_successors": ["qa_verifier", "docs_writer"],
+        "avoid": ["Do not mix database migrations into this node when schema design is substantial."]
+      }
+    },
+    {
+      "name": "database_designer",
+      "description": "Design schemas, migrations, indexes, and data access patterns.",
+      "default_skills": ["database-designer", "database-schema-designer", "supabase-postgres-best-practices"],
+      "required_tools": ["read_file", "edit_file", "write_file", "glob_files", "grep_search", "exec"],
+      "handoff_contract": {
+        "artifacts": ["schema_changes", "migration_notes"],
+        "evidence": {
+          "schema_changes": ["file_artifact", "artifact_name"],
+          "migration_notes": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "database",
+        "isolation": "task_session",
+        "handoff_mode": "schema_notes"
+      },
+      "infer_keywords": ["database", "schema", "migration", "postgres", "sql", "数据库", "表结构", "迁移", "索引", "数据模型"],
+      "planning_template": {
+        "use_when": ["Schema changes, migrations, indexes, Postgres/Supabase design, or data access patterns are needed."],
+        "decomposition_hints": ["Plan schema notes before implementation and verification; hand off migration evidence."],
+        "preferred_dependencies": ["repo_explorer"],
+        "preferred_successors": ["general_implementer", "qa_verifier"],
+        "avoid": ["Do not run production-impacting migrations without explicit scope and HITL-safe constraints."]
+      }
+    },
+    {
+      "name": "qa_verifier",
+      "description": "Run focused verification, tests, and bug reproduction workflows.",
+      "default_skills": ["webapp-testing", "playwright", "troubleshooting-methodology"],
+      "required_tools": [
+        "read_file",
+        "glob_files",
+        "grep_search",
+        "exec",
+        "run_playwright_test",
+        "verify_web_project"
+      ],
+      "handoff_contract": {
+        "artifacts": ["test_report", "failure_reproduction"],
+        "evidence": {
+          "test_report": ["report_artifact", "run_log", "response_excerpt", "artifact_name"],
+          "failure_reproduction": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "verification",
+        "isolation": "verification_task_session",
+        "handoff_mode": "test_report"
+      },
+      "infer_keywords": ["test", "verify", "qa", "regression", "reproduce", "测试", "验证", "回归", "复现"],
+      "planning_template": {
+        "use_when": ["Tests, verification, reproduction, regression checks, or acceptance evidence are needed."],
+        "decomposition_hints": ["Place after implementation/design nodes; produce test_report and failure_reproduction when relevant."],
+        "preferred_dependencies": ["general_implementer", "frontend_designer", "api_designer", "database_designer"],
+        "preferred_successors": ["handoff_completer"],
+        "avoid": ["Do not perform broad refactors from a verification node."]
+      },
+      "context_files": ["agent-os/config/profile_context/qa_verification.md"]
+    },
+    {
+      "name": "security_reviewer",
+      "description": "Review security-sensitive code, dependencies, secrets, and unsafe operations.",
+      "default_skills": ["security-auditor", "dependency-auditor", "env-secrets-manager"],
+      "required_tools": ["read_file", "glob_files", "grep_search", "exec"],
+      "handoff_contract": {
+        "artifacts": ["security_findings", "risk_notes"],
+        "evidence": {
+          "security_findings": ["response_excerpt", "artifact_name"],
+          "risk_notes": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "security",
+        "isolation": "review_task_session",
+        "handoff_mode": "risk_findings"
+      },
+      "infer_keywords": ["security", "secret", "vulnerability", "audit", "auth", "安全", "密钥", "漏洞", "审计", "鉴权", "认证"],
+      "planning_template": {
+        "use_when": ["Auth, secrets, dependencies, risky commands, vulnerability review, or security-sensitive code is involved."],
+        "decomposition_hints": ["Use as a review lane after implementation or before risky execution; produce findings and risk notes."],
+        "preferred_dependencies": ["repo_explorer", "general_implementer"],
+        "preferred_successors": ["qa_verifier"],
+        "avoid": ["Do not attempt offensive or destructive tasks."]
+      }
+    },
+    {
+      "name": "handoff_completer",
+      "description": "Complete missing downstream handoff artifacts such as screenshots, reports, notes, and verification logs.",
+      "default_skills": ["code", "playwright", "webapp-testing", "markdown-converter"],
+      "required_tools": [
+        "read_file",
+        "write_file",
+        "edit_file",
+        "glob_files",
+        "grep_search",
+        "exec",
+        "run_playwright_test",
+        "verify_web_project"
+      ],
+      "handoff_contract": {
+        "artifacts": ["implementation_notes"],
+        "evidence": {
+          "implementation_notes": ["response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "handoff",
+        "isolation": "handoff_repair_task_session",
+        "handoff_mode": "missing_artifact_completion"
+      },
+      "infer_keywords": ["handoff", "missing artifact", "contract gap", "补交"],
+      "planning_template": {
+        "use_when": ["The scheduler detected missing downstream handoff artifacts."],
+        "decomposition_hints": ["This profile is normally inserted by the orchestrator, not planned as a first-pass task."],
+        "preferred_dependencies": [],
+        "preferred_successors": [],
+        "avoid": ["Do not use unless the task is explicitly about completing missing artifacts."]
+      },
+      "context_files": ["agent-os/config/profile_context/handoff_completion.md"]
+    },
+    {
+      "name": "docs_writer",
+      "description": "Create or update technical documentation and handoff notes.",
+      "default_skills": ["markdown-converter", "code"],
+      "required_tools": ["read_file", "edit_file", "write_file", "glob_files", "grep_search"],
+      "handoff_contract": {
+        "artifacts": ["documentation_changes"],
+        "evidence": {
+          "documentation_changes": ["file_artifact", "response_excerpt", "artifact_name"]
+        }
+      },
+      "execution_route": {
+        "runtime": "nanomate",
+        "worker_pool": "documentation",
+        "isolation": "task_session",
+        "handoff_mode": "documentation_changes"
+      },
+      "infer_keywords": ["doc", "readme", "architecture", "guide", "文档", "说明", "架构", "指南"],
+      "planning_template": {
+        "use_when": ["README, architecture docs, guides, changelogs, or handoff documentation are needed."],
+        "decomposition_hints": ["Depend on implementation or exploration nodes so docs reflect current artifacts and decisions."],
+        "preferred_dependencies": ["repo_explorer", "general_implementer", "api_designer"],
+        "preferred_successors": [],
+        "avoid": ["Do not edit behavior from a documentation node."]
+      }
+    }
+  ]
+}

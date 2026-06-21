@@ -140,29 +140,17 @@ Claude 首次进入项目时，只读取目录树、Git 状态和基础元数据
 
 | 工具分类 | 工具名称 | 功能描述 |
 | --- | --- | --- |
-| **文件操作**<br>
-
-<br>*(File Operations)* | Read | 读取工作目录下的任意文件内容。 |
+| **文件操作** *(File Operations)* | Read | 读取工作目录下的任意文件内容。 |
 |  | Write | 创建新文件并写入初始内容。 |
 |  | Edit | 对现有文件执行高度精准的行级/块级代码差异修改。 |
-| **代码检索**<br>
-
-<br>*(Search & Intelligence)* | Glob | 按照文件模式匹配查找文件（例如：src/**/*.ts）。 |
+| **代码检索** *(Search & Intelligence)* | Glob | 按照文件模式匹配查找文件（例如：src/**/*.ts）。 |
 |  | Grep | 跨文件利用正则表达式高效搜索文本或代码符号。 |
-| **命令执行**<br>
-
-<br>*(Execution)* | Bash | 在本地终端安全执行任意 Shell 命令、脚本编译、Git 提交等。 |
+| **命令执行** *(Execution)* | Bash | 在本地终端安全执行任意 Shell 命令、脚本编译、Git 提交等。 |
 |  | Monitor | 持续监控后台运行的脚本（如本地服务器日志），将每行输出转为事件响应。 |
-| **网络能力**<br>
-
-<br>*(Web)* | WebSearch | 遇到未知的现代库或实时错误时，联网搜索最新的技术信息。 |
+| **网络能力** *(Web)* | WebSearch | 遇到未知的现代库或实时错误时，联网搜索最新的技术信息。 |
 |  | WebFetch | 抓取并解析指定网页/在线文档的文本内容。 |
-| **动态发现**<br>
-
-<br>*(Discovery)* | ToolSearch | 当配置了大量外部工具时，按需动态查找和加载所需工具，避免预载撑爆上下文。 |
-| **架构编排**<br>
-
-<br>*(Orchestration)* | Agent | 生成一个独立的子智能体（Subagent）去分担并行任务。 |
+| **动态发现** *(Discovery)* | ToolSearch | 当配置了大量外部工具时，按需动态查找和加载所需工具，避免预载撑爆上下文。 |
+| **架构编排** *(Orchestration)* | Agent | 生成一个独立的子智能体（Subagent）去分担并行任务。 |
 |  | Skill | 调用开发者沉淀在 .claude/skills/ 下的标准化 Markdown 工作流。 |
 |  | AskUserQuestion | 向开发者发起选择题或填空题交互，以澄清模糊需求。 |
 |  | TaskCreate / TaskUpdate | 在终端状态栏创建并更新多步骤的任务进度条。 |
