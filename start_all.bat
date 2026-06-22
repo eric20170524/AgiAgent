@@ -3,6 +3,7 @@ chcp 65001 >nul 2>&1
 
 rem ==============================================================================
 rem AgiAgent Launcher (NanoMate & Agent-OS)
+rem Uses the single root .venv_build Python environment.
 rem ==============================================================================
 
 setlocal enabledelayedexpansion
@@ -11,14 +12,14 @@ set "SCRIPT_DIR=%~dp0"
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 
 echo ============================================================
-echo    AgiAgent 统一启动器 (NanoMate ^& Agent-OS)
+echo    AgiAgent Unified Launcher (NanoMate ^& Agent-OS)
 echo ============================================================
 
 rem ------------------------------------------------------------------------------
-rem Step 1: 清理旧进程
+rem Step 1: Stop old processes
 rem ------------------------------------------------------------------------------
 echo.
-echo [Step 1] 正在清理旧的 GUI 和后端进程...
+echo [Step 1] Stopping old GUI and backend processes...
 
 call :kill_pattern "run_gui.py"
 call :kill_pattern "run_gui_win.py"
@@ -33,98 +34,86 @@ ping 127.0.0.1 -n 2 >nul
 ver >nul
 
 rem ------------------------------------------------------------------------------
-rem Step 2: 本地数据库架构验证
+rem Step 2: Local database note
 rem ------------------------------------------------------------------------------
 echo.
-echo [Step 2] AgiAgent 已启用 SQLite 本地数据库架构，无需依赖 Redis 服务。
+echo [Step 2] AgiAgent uses the local SQLite database architecture.
 
 rem ------------------------------------------------------------------------------
-rem Step 3: 启动 run_gui_win.py
+rem Step 3: Start run_gui_win.py using NanoMate's .venv
 rem ------------------------------------------------------------------------------
 echo.
-echo [Step 3] 正在启动 AgiAgent 控制中心...
+echo [Step 3] Starting AgiAgent Control Center...
 echo ============================================================
 
 cd /d "%SCRIPT_DIR%"
 
-set "VENV_PYTHON="
-set "NANOMATE_PYTHON=%SCRIPT_DIR%\NanoMate\.venv\Scripts\python.exe"
-set "ROOT_PYTHON=%SCRIPT_DIR%\.venv\Scripts\python.exe"
+where uv >nul 2>&1
+set "HAS_UV=!errorlevel!"
 
-rem 优先使用 NanoMate venv
-if exist "%NANOMATE_PYTHON%" (
-    "%NANOMATE_PYTHON%" -c "import winpty" >nul 2>&1
-    if !errorlevel!==0 (
-        set "VENV_PYTHON=%NANOMATE_PYTHON%"
-        echo    使用 NanoMate 虚拟环境 Python。
-    ) else (
-        echo    警告: NanoMate\.venv 中缺少 pywinpty，跳过。
-    )
-    ver >nul
-)
-
-rem 回退到根目录 venv
-if not defined VENV_PYTHON (
-    if exist "%ROOT_PYTHON%" (
-        "%ROOT_PYTHON%" -c "import winpty" >nul 2>&1
-        if !errorlevel!==0 (
-            set "VENV_PYTHON=%ROOT_PYTHON%"
-            echo    使用根目录虚拟环境 Python。
-        ) else (
-            echo    警告: 根目录 .venv 中缺少 pywinpty，跳过。
-        )
-        ver >nul
-    )
-)
-
-rem 尝试用 uv 自动创建 NanoMate 环境
-if not defined VENV_PYTHON (
-    where uv >nul 2>&1
-    if !errorlevel!==0 (
-        echo    正在用 uv 初始化 NanoMate 虚拟环境...
-        pushd "%SCRIPT_DIR%\NanoMate"
-        uv sync --python 3.12 --all-extras
-        popd
-        if exist "%NANOMATE_PYTHON%" (
-            "%NANOMATE_PYTHON%" -c "import winpty" >nul 2>&1
-            if !errorlevel!==0 (
-                set "VENV_PYTHON=%NANOMATE_PYTHON%"
-            )
-            ver >nul
+if exist "%SCRIPT_DIR%\NanoMate" (
+    set "NANOMATE_PYTHON=%SCRIPT_DIR%\NanoMate\.venv\Scripts\python.exe"
+    if not exist "!NANOMATE_PYTHON!" (
+        if !HAS_UV!==0 (
+            echo [Step 3] Setting up NanoMate virtual environment with uv...
+            cd /d "%SCRIPT_DIR%\NanoMate"
+            uv sync --python 3.12 --all-extras
+            cd /d "%SCRIPT_DIR%"
         )
     )
-    ver >nul
 )
 
-rem 启动程序
-if defined VENV_PYTHON (
-    "%VENV_PYTHON%" "%SCRIPT_DIR%\run_gui_win.py"
-) else (
-    rem 最终回退到系统 Python
-    where python >nul 2>&1
-    if !errorlevel!==0 (
-        python -c "import winpty" >nul 2>&1
-        if !errorlevel!==0 (
-            echo    警告: 未找到可用虚拟环境，使用系统 Python。
-            python "%SCRIPT_DIR%\run_gui_win.py"
-        ) else (
-            echo 错误: 未找到包含 pywinpty 的可用 Python。
-            echo       请安装 uv 或在 NanoMate 中运行依赖安装后重试。
-            pause
-            exit /b 1
+if exist "%SCRIPT_DIR%\agent-os" (
+    set "AGENTOS_PYTHON=%SCRIPT_DIR%\agent-os\.venv\Scripts\python.exe"
+    if not exist "!AGENTOS_PYTHON!" (
+        if !HAS_UV!==0 (
+            echo [Step 3] Setting up Agent-OS virtual environment with uv...
+            cd /d "%SCRIPT_DIR%\agent-os"
+            uv sync --python 3.12
+            cd /d "%SCRIPT_DIR%"
         )
-        ver >nul
-    ) else (
-        echo 错误: PATH 中未找到 python 命令。
-        pause
-        exit /b 1
     )
 )
+
+set "VENV_PYTHON=%SCRIPT_DIR%\NanoMate\.venv\Scripts\python.exe"
+
+if not exist "%VENV_PYTHON%" (
+    set "VENV_PYTHON=%SCRIPT_DIR%\.venv_build\Scripts\python.exe"
+    echo [Step 3] Dedicated NanoMate virtual environment not found. Falling back to .venv_build...
+)
+
+if not exist "%VENV_PYTHON%" (
+    echo Error: No usable Python environment found.
+    echo        Please install uv or ensure NanoMate/.venv or .venv_build is prepared.
+    pause
+    exit /b 1
+)
+
+"%VENV_PYTHON%" --version >nul 2>&1
+if not !errorlevel!==0 (
+    echo Error: Python cannot start:
+    echo        %VENV_PYTHON%
+    "%VENV_PYTHON%" --version
+    pause
+    exit /b 1
+)
+ver >nul
+
+"%VENV_PYTHON%" -c "import winpty" >nul 2>&1
+if not !errorlevel!==0 (
+    echo Warning: Selected Python environment is missing pywinpty. The embedded terminal may not work.
+    echo          To enable it, install pywinpty.
+)
+ver >nul
+
+echo    Using virtual environment:
+echo    %VENV_PYTHON%
+"%VENV_PYTHON%" "%SCRIPT_DIR%\run_gui_win.py"
 
 goto :eof
 
 rem ==============================================================================
-rem 子程序: 按命令行模式匹配并终止进程（兼容 Windows 10/11，不依赖 wmic）
+rem Subroutine: match command line pattern and terminate processes.
 rem ==============================================================================
 :kill_pattern
 set "PAT=%~1"
@@ -132,10 +121,9 @@ for /f "tokens=2 delims=," %%p in (
     'tasklist /FO CSV /NH 2^>nul ^| findstr /i "python"'
 ) do (
     set "MAYBE_PID=%%~p"
-    rem 用 tasklist 无法直接过滤命令行，改用 PowerShell 单行查询
+    rem tasklist cannot filter command lines directly; PowerShell handles it below.
 )
-rem PowerShell 单行：查找包含 PAT 的进程并 kill（不依赖 wmic，兼容 Win11）
 powershell -NoProfile -NonInteractive -Command ^
-    "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%PAT%*' -and $_.ProcessId -ne $PID } | ForEach-Object { Write-Host ('   终止进程: ' + $_.Name + ' (PID=' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%PAT%*' -and $_.ProcessId -ne $PID } | ForEach-Object { Write-Host ('   Stopping process: ' + $_.Name + ' (PID=' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 ver >nul
 goto :eof

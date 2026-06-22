@@ -386,6 +386,49 @@ def worker_pool_log_name(pool):
     safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in pool)
     return f"agent_os_worker_{safe}.log"
 
+def _python_command_works(cmd):
+    try:
+        subprocess.run(
+            [*cmd, "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"[Diagnostic] Python candidate failed: {' '.join(cmd)} ({e})")
+        return False
+
+def resolve_agentos_python_command(agentos_dir):
+    # Try agent-os/.venv first
+    agentos_venv_python = os.path.join(
+        agentos_dir,
+        ".venv",
+        "Scripts" if sys.platform == "win32" else "bin",
+        "python.exe" if sys.platform == "win32" else "python",
+    )
+    if os.path.exists(agentos_venv_python) and _python_command_works([agentos_venv_python]):
+        logger.info(f"[Diagnostic] Using Agent-OS specific .venv Python: {agentos_venv_python}")
+        return [agentos_venv_python]
+
+    # Fallback to unified .venv_build
+    root_dir = os.path.abspath(os.path.join(agentos_dir, ".."))
+    build_python = os.path.join(
+        root_dir,
+        ".venv_build",
+        "Scripts" if sys.platform == "win32" else "bin",
+        "python.exe" if sys.platform == "win32" else "python",
+    )
+    if os.path.exists(build_python) and _python_command_works([build_python]):
+        logger.info(f"[Diagnostic] Using unified .venv_build Python for Agent-OS: {build_python}")
+        return [build_python]
+
+    raise RuntimeError(
+        f"Agent-OS .venv or .venv_build Python is not available or cannot start."
+    )
+
 def start_agentos_services(agentos_port, project_dir):
     global agentos_process, agentos_worker_process, agentos_worker_processes
     agentos_dir = os.path.abspath(os.path.join(project_dir, "agent-os"))
@@ -394,23 +437,21 @@ def start_agentos_services(agentos_port, project_dir):
     if not os.path.exists(agentos_dir):
         logger.info("Agent-OS directory not found. Skipping Agent-OS services.")
         return
-        
-    venv_python = os.path.join(agentos_dir, ".venv", "Scripts", "python.exe")
-    if os.path.exists(venv_python):
-        cmd_api = [venv_python, "backend/run_api.py"]
-        cmd_worker = [venv_python, "workers/nanobot_worker/daemon.py"]
-        logger.info(f"[Diagnostic] Agent-OS virtual env python resolved at: {venv_python}")
-    else:
-        cmd_api = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "backend/run_api.py"]
-        cmd_worker = ["uv", "run", "--python", BUILD_PYTHON_VERSION, "python", "workers/nanobot_worker/daemon.py"]
-        logger.warning(
-            f"[Diagnostic] Agent-OS virtual env python not found. "
-            f"Falling back to global 'uv run --python {BUILD_PYTHON_VERSION}'."
-        )
+
+    python_cmd = resolve_agentos_python_command(agentos_dir)
+    cmd_api = [*python_cmd, "backend/run_api.py"]
+    cmd_worker = [*python_cmd, "workers/nanobot_worker/daemon.py"]
         
     env = os.environ.copy()
     env["API_PORT"] = str(agentos_port)
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONPATH"] = os.pathsep.join([
+        agentos_dir,
+        base_dir,
+        os.path.join(base_dir, "nanobot_core"),
+        project_dir,
+        env.get("PYTHONPATH", ""),
+    ])
     logger.info(f"[Diagnostic] Agent-OS spawn parameters: API_PORT={agentos_port}")
     
     CREATE_NEW_PROCESS_GROUP = 0x00000200
