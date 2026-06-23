@@ -100,7 +100,7 @@ WantedBy=multi-user.target
 
 ### 3.4 模块类型与大文件上传限制 (Module Types and Upload Limits)
 系统支持上传多种不同类型的模块包，并通过 Nginx 进行文件大小限制管理：
-*   **NanoMate / Agent OS / Bencao Graph 安装包**: 常见格式为 `.zip`, `.exe`, `.dmg` 等。由于这些构建包通常包含了独立运行环境或附加资源，文件往往较大。
+*   **NanoMate / Agent OS 安装包**: 常见格式为 `.zip`, `.exe`, `.dmg` 等。由于这些构建包通常包含了独立运行环境或附加资源，文件往往较大。
 *   **自动化脚本 (Script)**: 用于 NanoMate 等端侧设备的控制和启动脚本，系统在上传时会校验文件扩展名，仅允许上传 `.py`, `.sh`, `.bat` 文件。
 
 **上传限制 (1GB 限制)**：

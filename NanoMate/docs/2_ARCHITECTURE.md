@@ -49,7 +49,7 @@
 - **`WorkspaceExplorer`**: 工作空间资源管理器。动态读取 `~/.nanobot/workspace/` 下的文件结构，借助 JS Bridge (`pywebview.api`) 支持一键调用系统默认编辑器打开文件或日志。
 
 ## 4. 数据流与状态管理 (Data Flow & State Management)
-- **状态统一收口 (State Consolidation)**：NanoMate 作为系统的“大脑”，统一掌控所有多轮对话历史、短期记忆与大模型交互。底层的专业工具服务（如 `bencao-graph`）严禁处理 Context 或 History。NanoMate 必须在将指令下发给工具前，自行完成基于上下文的**实体指代消解 (Query Rewriting)**，并利用其自身挂载的 LLM 对工具返回的原始数据 (Raw JSON) 进行最终渲染和润色。
+- **状态统一收口 (State Consolidation)**：NanoMate 作为系统的“大脑”，统一掌控所有多轮对话历史、短期记忆与大模型交互。底层的专业工具服务（如专业知识检索工具）严禁处理 Context 或 History。NanoMate 必须在将指令下发给工具前，自行完成基于上下文的**实体指代消解 (Query Rewriting)**，并利用其自身挂载的 LLM 对工具返回的原始数据 (Raw JSON) 进行最终渲染和润色。
 - **客户端交互与 JS Bridge**: 前端与后端的交互不仅依赖于 FastAPI 的 RESTful API，还深度集成了 PyWebView 的原生对象注入。前端可以通过 JS 桥调用 OS 原生能力（如打开日志、打开文件、窗口最小化、显示气泡通知）。
 - **终端数据流 (Terminal Flow)**: 用户在 `xterm.js` 输入字符 -> 通过 WebSocket 传至后端的 `ptyprocess` -> 输入到底层的 `run_nanomate.py chat` 进程 -> 进程输出的 stdout/stderr（包含着色 ANSI 码与进度标识） -> 原路通过 WebSocket 广播回终端界面，极低延迟。
 - **沙盒诊断自愈流 (O-T-A-R)**: 端侧耗时沙盒任务 (`Crucible`) 执行失败后，不会抛弃错误，而是将 `stderr` 附加给大模型下一轮，自动重写代码并重试。执行成功后触发技能固化 (`SaveSkillTool`) 并通过 MQTT 异步上报至 AgentMate 云端。

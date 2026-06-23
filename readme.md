@@ -1,13 +1,12 @@
 # AgiAgent 工作区说明
 
-这个仓库是 NanoMate / Agent-OS / 本草图谱等项目的聚合工作区。各子项目有自己的 README，根目录主要放统一启动、发布构建和跨项目集成脚本。
+这个仓库是 NanoMate / Agent-OS 等项目的聚合工作区。各子项目有自己的 README，根目录主要放统一启动、发布构建和跨项目集成脚本。
 
 ## 主要目录
 
 - `NanoMate/`：NanoMate 主应用代码、后端、前端和 nanobot 核心。
 - `agent-os/`：Agent-OS 后端、worker、配置和包定义。
 - `agent-os-web/`：Agent-OS 前端工程，构建产物会被打进 NanoMate 发布包。
-- `bencao-graph/`：本草知识图谱服务。
 - `release_build/`：macOS/Linux 发布构建产物目录。
 - `dist/`、`logs/`：运行或构建过程中产生的本地输出。
 
