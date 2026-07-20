@@ -384,8 +384,16 @@ class LiteLLMProvider(LLMProvider):
 
             return parsed
         except Exception as e:
+            err_msg = f"❌ [LLM 调用失败] 详细信息: {str(e)}"
+            if on_content_delta:
+                # In async function, this needs an await if we just await the callback
+                # But wait, on_content_delta might be a coroutine.
+                try:
+                    await on_content_delta(err_msg)
+                except Exception:
+                    pass
             return LLMResponse(
-                content=f"Error calling LLM: {str(e)}",
+                content=err_msg,
                 finish_reason="error",
             )
 

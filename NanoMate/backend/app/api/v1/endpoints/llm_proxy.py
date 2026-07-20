@@ -112,7 +112,7 @@ def _create_provider(config, model: str):
     else:
         from nanobot.providers.litellm_provider import LiteLLMProvider
         return LiteLLMProvider(
-            api_key=p.api_key if p else None,
+            api_key=config.get_api_key(model),
             api_base=config.get_api_base(model),
             default_model=model,
             extra_headers=p.extra_headers if p else None,

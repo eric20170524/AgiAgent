@@ -273,8 +273,15 @@ class Config(BaseSettings):
 
     def get_api_key(self, model: str | None = None) -> str | None:
         """Get API key for the given model. Falls back to first available key."""
-        p = self.get_provider(model)
-        return p.api_key if p else None
+        p, name = self._match_provider(model)
+        if p and p.api_key:
+            return p.api_key
+        if name:
+            from nanobot.providers.registry import find_by_name
+            spec = find_by_name(name)
+            if spec and (spec.is_local or spec.is_gateway or spec.is_oauth):
+                return "not-needed"
+        return None
 
     def get_api_base(self, model: str | None = None) -> str | None:
         """Get API base URL for the given model. Applies default URLs for gateway/local providers."""

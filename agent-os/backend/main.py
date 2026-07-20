@@ -60,6 +60,7 @@ class CreateProjectRequest(BaseModel):
 class SubmitGoalRequest(BaseModel):
     goal: str
     project_id: Optional[str] = None
+    interactive: bool = False
 
 class HITLResponseRequest(BaseModel):
     task_id: str
@@ -139,7 +140,7 @@ def get_dag_from_db(dag_id: str) -> Optional[TaskDAG]:
     return None
 running_dags = set()
 
-async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] = None):
+async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] = None, interactive: bool = False, resume: bool = False):
     running_dags.add(dag_id)
     try:
         # Load existing DAG from database if it exists
@@ -177,6 +178,10 @@ async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] =
                 dag = await orchestrator.plan_dag(goal, dag_id, project_path)
                 dag.project_id = project_id
                 save_dag_to_db(dag)
+                
+                if interactive and not resume:
+                    logger.info(f"Interactive mode enabled. Pausing DAG {dag_id} after planning.")
+                    return
             except Exception as e:
                 logger.error(f"Failed to plan DAG {dag_id}: {e}", exc_info=True)
                 # Create a dummy failed DAG to report planning errors
@@ -207,6 +212,10 @@ async def run_dag_background(dag_id: str, goal: str, project_id: Optional[str] =
         else:
             logger.info(f"Resumed existing DAG {dag_id} from database with {len(dag.nodes)} nodes.")
             orchestrator = Orchestrator()
+            
+            if interactive and not resume:
+                logger.info(f"Interactive mode enabled. Pausing DAG {dag_id} after planning.")
+                return
 
         # 2. Run the scheduler loop
         try:
@@ -377,9 +386,75 @@ def submit_dag(req: SubmitGoalRequest, background_tasks: BackgroundTasks):
     save_dag_to_db(initial_dag)
     
     # Dispatch planning & execution to background
-    background_tasks.add_task(run_dag_background, dag_id, req.goal, req.project_id)
+    background_tasks.add_task(run_dag_background, dag_id, req.goal, req.project_id, req.interactive, False)
     
     return {"dag_id": dag_id, "status": "planning"}
+
+@app.put("/api/dag/{dag_id}")
+def update_dag(dag_id: str, updated_dag: TaskDAG):
+    existing = get_dag_from_db(dag_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="DAG not found")
+    save_dag_to_db(updated_dag)
+    return {"status": "ok"}
+
+@app.post("/api/dag/{dag_id}/approve")
+def approve_dag(dag_id: str, background_tasks: BackgroundTasks):
+    dag = get_dag_from_db(dag_id)
+    if not dag:
+        raise HTTPException(status_code=404, detail="DAG not found")
+    
+    main_goal = "Unknown goal"
+    planning_node = dag.nodes.get(f"{dag_id}:planning")
+    if planning_node:
+        main_goal = planning_node.task.goal.replace("Planning tasks for goal: ", "").replace("Plan execution for goal: ", "")
+    elif dag.nodes:
+        main_goal = list(dag.nodes.values())[0].task.goal
+        
+    background_tasks.add_task(run_dag_background, dag_id, main_goal, dag.project_id, False, True)
+    return {"status": "ok"}
+
+import subprocess
+
+@app.post("/api/dag/rollback/{task_id}")
+def rollback_task(task_id: str):
+    dag_id = task_id.split(":")[0]
+    dag = get_dag_from_db(dag_id)
+    if not dag:
+        raise HTTPException(status_code=404, detail="DAG not found")
+        
+    project_path = None
+    if dag.project_id:
+        with db.get_connection() as conn:
+            row = conn.execute("SELECT path FROM projects WHERE id = ?", (dag.project_id,)).fetchone()
+            if row:
+                project_path = row["path"]
+    if not project_path:
+        project_path = os.path.join(agent_os_root, "workspaces")
+        
+    if not os.path.exists(os.path.join(project_path, ".git")):
+        raise HTTPException(status_code=400, detail="Workspace is not a git repository. Rollback unavailable.")
+        
+    try:
+        stash_list = subprocess.check_output(["git", "stash", "list"], cwd=project_path, text=True)
+        target_stash = None
+        for line in stash_list.splitlines():
+            if f"checkpoint: pre-task {task_id}" in line:
+                target_stash = line.split(":")[0]
+                break
+                
+        if not target_stash:
+            raise HTTPException(status_code=404, detail=f"No checkpoint stash found for task {task_id}")
+            
+        subprocess.check_call(["git", "stash", "apply", target_stash], cwd=project_path)
+        
+        if task_id in dag.nodes:
+            dag.nodes[task_id].status = DAGNodeStatus.PENDING
+            save_dag_to_db(dag)
+            
+        return {"status": "ok", "message": f"Rolled back task {task_id} using {target_stash}"}
+    except subprocess.CalledProcessError as e:
+        raise HTTPException(status_code=500, detail=f"Git command failed: {e}")
 
 @app.get("/api/dags")
 def list_dags():

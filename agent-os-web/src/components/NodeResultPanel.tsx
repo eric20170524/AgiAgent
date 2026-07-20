@@ -181,6 +181,7 @@ const translations = {
     noNode: '选择子任务查看执行详情',
     loadingArtifact: '正在加载资产内容...',
     failedLoadArtifact: '资产加载失败',
+    rollback: '回滚状态',
   },
   en: {
     title: 'Task Execution Details',
@@ -296,6 +297,7 @@ const translations = {
     noNode: 'Select a task node to view execution details',
     loadingArtifact: 'Loading artifact content...',
     failedLoadArtifact: 'Failed to load artifact',
+    rollback: 'Rollback State',
   }
 };
 
@@ -686,6 +688,29 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
                 <span className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
                   <Clock className="w-3 h-3" /> {(result.duration_ms / 1000).toFixed(2)}s
                 </span>
+              )}
+              {result?.execution_telemetry?.checkpoint_created && (
+                <button
+                  onClick={async () => {
+                    if (window.confirm(lang === 'zh' ? '确定要回滚此任务所作的工作区修改吗？' : 'Are you sure you want to rollback workspace changes for this task?')) {
+                      try {
+                        const res = await fetch(`/api/dag/rollback/${node?.task.task_id}`, { method: 'POST' });
+                        if (res.ok) {
+                          alert(lang === 'zh' ? '回滚成功！' : 'Rollback successful!');
+                        } else {
+                          const err = await res.json();
+                          alert(err.detail || 'Rollback failed');
+                        }
+                      } catch (e) {
+                        console.error('Rollback failed', e);
+                      }
+                    }
+                  }}
+                  className="ml-2 px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-950/40 text-rose-300 hover:bg-rose-900/60 transition-colors text-[10px] flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  {t.rollback}
+                </button>
               )}
             </div>
           </div>

@@ -38,7 +38,7 @@ class LlmUniversal:
             #     env_key = f"{active_provider.provider_name.upper()}_API_KEY"
             #     api_key = os.environ.get(env_key)
 
-            if not api_key and active_provider.provider_name not in ['ollama', 'vllm', 'custom']:
+            if not api_key and active_provider.provider_name not in ['ollama', 'vllm', 'custom', 'nanomate']:
                 raise ValueError(f"大语言模型供应商 '{active_provider.provider_name}' 的 API Key 未在设置中配置，请进入管理后台完善设置。")
             
             # Setup litellm kwargs
@@ -61,7 +61,7 @@ class LlmUniversal:
             elif provider_name == 'zhipu':
                 if not actual_model.startswith('zai/'):
                     actual_model = f"zai/{actual_model}"
-            elif provider_name == 'ollama':
+            elif provider_name in ['ollama', 'nanomate']:
                 if not actual_model.startswith('ollama/'):
                     actual_model = f"ollama/{actual_model}"
             # anthropic and openai are handled natively by their standard model names

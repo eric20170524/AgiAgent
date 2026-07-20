@@ -2,25 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { NanobotChat, NanobotDashboard } from './pages/Nanobot';
 import { Sidebar } from './components/Sidebar';
 import { JsonlViewerModal } from './components/JsonlViewerModal';
-import { licenseApi, LicenseStatus } from './services/nanobotService';
-import { LicenseActivationScreen } from './components/LicenseActivationScreen';
+import { licenseApi } from './services/nanobotService';
 
 const App: React.FC = () => {
   const [activePage, setActivePage] = useState<'chat' | 'dashboard'>('chat');
   const [jsonlPath, setJsonlPath] = useState<string | null>(null);
   
-  const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
   const [loadingLicense, setLoadingLicense] = useState(true);
+  const [connectionError, setConnectionError] = useState<boolean>(false);
 
   const checkLicense = () => {
     setLoadingLicense(true);
+    setConnectionError(false);
     licenseApi.getStatus()
-      .then((status) => {
-        setLicenseStatus(status);
+      .then(() => {
+        setConnectionError(false);
         setLoadingLicense(false);
       })
       .catch((err) => {
         console.error('Failed to check license status:', err);
+        setConnectionError(true);
         setLoadingLicense(false);
       });
   };
@@ -48,14 +49,35 @@ const App: React.FC = () => {
     );
   }
 
-  if (!licenseStatus || !licenseStatus.activated) {
+  if (connectionError) {
     return (
-      <LicenseActivationScreen
-        machineCode={licenseStatus?.machine_code || 'UNKNOWN-DEVICE'}
-        onActivated={checkLicense}
-      />
+      <div className="flex flex-col items-center justify-center min-h-screen w-screen bg-slate-950 text-slate-100 p-6 text-center select-none">
+        <div className="w-full max-w-md backdrop-blur-md bg-slate-900/40 border border-slate-800/80 shadow-2xl rounded-2xl p-8 space-y-6">
+          <div className="flex justify-center">
+            <div className="flex items-center justify-center w-16 h-16 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400">
+              <svg className="h-8 w-8 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-slate-100">无法连接到 NanoMate 后端</h2>
+            <p className="text-sm text-slate-400 leading-relaxed">
+              前端服务（Vite）无法连接至开发后端端口 (localhost:18000)。请确保后端服务已经启动。
+            </p>
+          </div>
+          <button 
+            onClick={checkLicense}
+            className="w-full py-3 px-4 rounded-xl font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg transition-all active:scale-[0.98] cursor-pointer"
+          >
+            重试连接
+          </button>
+        </div>
+      </div>
     );
   }
+
+
 
   return (
     <div className="flex flex-row h-screen w-screen bg-slate-50 overflow-hidden">

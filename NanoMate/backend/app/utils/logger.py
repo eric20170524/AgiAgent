@@ -42,7 +42,7 @@ def get_logger(
     level_console: int = logging.INFO,
     level_file: int = logging.DEBUG,
     max_bytes: int = 10 * 1024 * 1024,  # 10MB
-    backup_count: int = 5
+    backup_count: int = 7
 ) -> logging.Logger:
     """
     获取日志记录器

@@ -958,6 +958,22 @@ class WorkerDaemon:
             artifacts_dir.mkdir(parents=True, exist_ok=True)
             if task.workspace_root:
                 workspace_snapshot = self._snapshot_workspace(workspace_dir)
+                
+                # Create a git stash checkpoint if inside a git repository
+                git_dir = Path(task.workspace_root) / ".git"
+                if git_dir.exists() and git_dir.is_dir():
+                    try:
+                        import subprocess
+                        subprocess.check_call(
+                            ["git", "stash", "push", "--include-untracked", "-m", f"checkpoint: pre-task {task.task_id}"],
+                            cwd=task.workspace_root
+                        )
+                        execution_telemetry["checkpoint_created"] = True
+                        log_event(f"Created git stash checkpoint for workspace_root {task.workspace_root}")
+                    except Exception as stash_e:
+                        log_event(f"Warning: Failed to create git stash checkpoint: {stash_e}")
+                        execution_telemetry["checkpoint_created"] = False
+                        
             execution_route = task.execution_route or task.context_refs.get("execution_route") or {}
             worker_pool = execution_route.get("worker_pool", "default") if isinstance(execution_route, dict) else "default"
             log_event(f"Execution workspace resolved to {workspace_dir}")

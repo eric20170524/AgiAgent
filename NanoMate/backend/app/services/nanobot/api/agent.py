@@ -82,13 +82,20 @@ class AgentMixin(BaseNanobotCLI):
 
                 # Check all provider configurations dynamically
                 if hasattr(config, "providers"):
+                    from nanobot.providers.registry import find_by_name
                     providers_data = config.providers.model_dump() if hasattr(config.providers, "model_dump") else config.providers.dict()
                     for provider_name, provider_config in providers_data.items():
+                        spec = find_by_name(provider_name)
+                        is_local = spec.is_local if spec else (provider_name in {"ollama", "vllm", "custom"})
+                        
                         if isinstance(provider_config, dict):
-                            # Usually if api_key is present and not empty, it's considered configured
-                            status_info["providers"][provider_name] = bool(provider_config.get("api_key"))
+                            api_key = provider_config.get("api_key")
+                            api_base = provider_config.get("api_base")
+                            status_info["providers"][provider_name] = bool(api_key or (is_local and api_base))
                         elif hasattr(provider_config, "api_key"):
-                            status_info["providers"][provider_name] = bool(provider_config.api_key)
+                            api_key = provider_config.api_key
+                            api_base = getattr(provider_config, "api_base", None)
+                            status_info["providers"][provider_name] = bool(api_key or (is_local and api_base))
 
                 return status_info
             except Exception as e:

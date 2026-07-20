@@ -39,7 +39,7 @@ def get_trace_logger() -> logging.Logger:
         log_dir / "trace.log",
         when="midnight",
         interval=1,
-        backupCount=5,
+        backupCount=7,
         encoding='utf-8'
     )
     file_handler.setFormatter(formatter)

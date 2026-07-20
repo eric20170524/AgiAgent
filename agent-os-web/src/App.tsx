@@ -398,6 +398,8 @@ export default function App() {
   const [workers, setWorkers] = useState<WorkerHeartbeat[]>([]);
   const [workerLanes, setWorkerLanes] = useState<WorkerLaneHealth[]>([]);
   const [hitlRequests, setHitlRequests] = useState<HITLRequest[]>([]);
+  const [isInteractive, setIsInteractive] = useState<boolean>(false);
+
   const [capabilities, setCapabilities] = useState<CapabilityCatalog | null>(null);
   const [goalInput, setGoalInput] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'topology' | 'artifacts'>('topology');
@@ -788,7 +790,7 @@ export default function App() {
       const res = await fetch('/api/dag/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal: goalInput, project_id: activeProjectId }),
+        body: JSON.stringify({ goal: goalInput, project_id: activeProjectId, interactive: isInteractive }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -961,6 +963,18 @@ export default function App() {
                 disabled={submitting}
                 className="w-full bg-slate-950 border border-cyber-border focus:border-blue-500 rounded p-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-550 resize-none font-sans"
               />
+            </div>
+            <div className="flex items-center gap-2 px-1">
+              <input
+                type="checkbox"
+                id="interactive-mode"
+                checked={isInteractive}
+                onChange={(e) => setIsInteractive(e.target.checked)}
+                className="w-3 h-3 text-blue-500 rounded border-slate-700 bg-slate-900 focus:ring-blue-500 focus:ring-offset-slate-950"
+              />
+              <label htmlFor="interactive-mode" className="text-[10px] text-slate-400 font-mono">
+                {lang === 'zh' ? '开启交互式计划模式 (暂停等待编辑)' : 'Interactive Plan Mode (Pause for Editing)'}
+              </label>
             </div>
             <button
               type="submit"
@@ -1314,7 +1328,29 @@ export default function App() {
             {selectedDagId && (
               <div className="flex gap-1.5 font-mono text-xs border-l border-slate-900 pl-4 h-6 items-center">
                 <span className="text-slate-500">{t.activeDag}</span>
-                <span className="text-blue-400 font-bold">{selectedDagId}</span>
+                <span className="text-blue-400 font-bold mr-2">{selectedDagId}</span>
+                
+                {(() => {
+                  const sDag = dags.find(d => d.dag_id === selectedDagId);
+                  if (sDag && sDag.status === 'PENDING') {
+                    return (
+                      <button
+                        onClick={async () => {
+                          try {
+                            const res = await fetch(`/api/dag/${selectedDagId}/approve`, { method: 'POST' });
+                            if (res.ok) fetchData();
+                          } catch (e) {
+                            console.error('Approve failed', e);
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded border border-blue-500/30 bg-blue-600/20 text-blue-300 hover:bg-blue-600/40 transition-colors text-[10px]"
+                      >
+                        {lang === 'zh' ? '放行计划 (Approve)' : 'Approve Plan'}
+                      </button>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
             )}
             {selectedPlanningTrace && (

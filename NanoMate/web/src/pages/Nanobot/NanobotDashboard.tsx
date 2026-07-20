@@ -19,7 +19,7 @@ const NanobotDashboard: React.FC = () => {
 
   const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus | null>(null);
   const [panelLoading, setPanelLoading] = useState(false);
-  const [logFiles, setLogFiles] = useState<Array<{name: string, path: string, size: number, modified: number}>>([]);
+  const [logFiles, setLogFiles] = useState<Array<{ name: string, path: string, size: number, modified: number }>>([]);
   const [gatewayStarting, setGatewayStarting] = useState(false);
   const [gatewayStopping, setGatewayStopping] = useState(false);
   const [agentConfig, setAgentConfig] = useState<{ provider: string } | null>(null);
@@ -87,7 +87,7 @@ const NanobotDashboard: React.FC = () => {
     try {
       setPanelLoading(true);
       const configUpdate: { provider: string; model?: string } = { provider: providerId };
-      
+
       const defaultModelMap: Record<string, string> = {
         anthropic: 'anthropic/claude-3-7-sonnet-latest',
         openai: 'gpt-4o',
@@ -113,7 +113,7 @@ const NanobotDashboard: React.FC = () => {
           configUpdate.model = defaultModelMap[providerId];
         }
       }
-      
+
       await nanobotApi.updateAgentConfig(configUpdate);
       await fetchPanelData();
     } catch (error) {
@@ -129,10 +129,10 @@ const NanobotDashboard: React.FC = () => {
     if (win.pywebview && win.pywebview.api && win.pywebview.api.open_log_file) {
       win.pywebview.api.open_log_file(path || undefined).then((res: any) => {
         if (res.status === 'error') {
-           alert(`${t('chat.openLogError')} ${res.error}`);
+          alert(`${t('chat.openLogError')} ${res.error}`);
         }
       }).catch((e: any) => {
-         console.error('Error calling PyWebView API:', e);
+        console.error('Error calling PyWebView API:', e);
       });
     } else {
       alert(t('chat.onlyInDesktop'));
@@ -225,11 +225,10 @@ const NanobotDashboard: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === tab.id
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === tab.id
                   ? 'border-indigo-600 text-indigo-600'
                   : 'border-transparent text-slate-500 hover:text-slate-700'
-              }`}
+                }`}
             >
               <tab.icon size={16} />
               {tab.label}
@@ -284,12 +283,12 @@ const NanobotDashboard: React.FC = () => {
 
       {showSetup && (
         <div className="fixed inset-0 z-50 animate-in fade-in duration-300">
-          <SetupGuide 
+          <SetupGuide
             onFinish={() => {
               setShowSetup(false);
               loadData();
             }}
-            onSkip={() => setShowSetup(false)} 
+            onSkip={() => setShowSetup(false)}
           />
         </div>
       )}
@@ -842,14 +841,12 @@ const ChannelConfigForm: React.FC<{
               <button
                 type="button"
                 onClick={() => updateField('enabled', !formData.enabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  formData.enabled ? 'bg-green-600' : 'bg-slate-300'
-                }`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${formData.enabled ? 'bg-green-600' : 'bg-slate-300'
+                  }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    formData.enabled ? 'translate-x-6' : 'translate-x-1'
-                  }`}
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formData.enabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
                 />
               </button>
             </div>
@@ -895,7 +892,7 @@ const ChannelsTab: React.FC<{
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  
+
   // Diagnostic State
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<any>(null);
@@ -1054,15 +1051,13 @@ const ChannelsTab: React.FC<{
                   )}
                   <button
                     onClick={() => handleToggleChannel(channel.id, !isEnabled)}
-                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                      isEnabled ? 'bg-green-600' : 'bg-slate-300'
-                    }`}
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${isEnabled ? 'bg-green-600' : 'bg-slate-300'
+                      }`}
                     title={isEnabled ? t('channels.disable') : t('channels.enable')}
                   >
                     <span
-                      className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
-                        isEnabled ? 'translate-x-5' : 'translate-x-1'
-                      }`}
+                      className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${isEnabled ? 'translate-x-5' : 'translate-x-1'
+                        }`}
                     />
                   </button>
                   <button
@@ -1089,7 +1084,7 @@ const ChannelsTab: React.FC<{
                 <ShieldCheck className="text-indigo-600" size={20} />
                 {t('diagnostics.reportTitle')}
               </h3>
-              <button 
+              <button
                 onClick={() => setShowDiagnosticModal(false)}
                 className="text-slate-400 hover:text-slate-600"
               >
@@ -1306,9 +1301,8 @@ const CronTab: React.FC<{
                   <p className="text-sm text-slate-400">{job.schedule}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={`text-xs px-2 py-1 rounded ${
-                    job.status.includes('enabled') ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
-                  }`}>
+                  <span className={`text-xs px-2 py-1 rounded ${job.status.includes('enabled') ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
+                    }`}>
                     {job.status}
                   </span>
                   <button
@@ -1375,6 +1369,7 @@ const getProviderGroups = (t: (key: string) => string) => [
     id: 'local',
     name: t('providers.local'),
     providers: [
+      { id: 'ollama', name: 'Ollama', icon: '🦙', hasApiKey: false },
       { id: 'vllm', name: 'vLLM/Local', icon: '🖥️', hasApiKey: true },
       { id: 'custom', name: 'Custom', icon: '⚙️', hasApiKey: true },
     ],
@@ -1399,10 +1394,25 @@ export const ProviderConfigForm: React.FC<{
   onCancel: () => void;
 }> = ({ providerId, providerName, config, onSave, onClear, onCancel }) => {
   const { t } = useI18n();
+
+  const getDefaultBase = (id: string) => {
+    if (id === 'vllm') return 'http://localhost:8000/v1';
+    if (id === 'custom') return 'http://localhost:1234/v1';
+    if (id === 'ollama') return 'http://localhost:11434';
+    return '';
+  };
+
+  const getDefaultModel = (id: string) => {
+    if (id === 'vllm') return 'meta-llama/Meta-Llama-3-8B-Instruct';
+    if (id === 'custom') return 'local-model';
+    if (id === 'ollama') return 'qwen3.5:9b';
+    return '';
+  };
+
   const [formData, setFormData] = useState<import('../../services/nanobotService').ProviderUpdateRequest>({
     api_key: config?.api_key ?? '',
-    api_base: config?.api_base ?? '',
-    model: config?.model ?? '',
+    api_base: config?.api_base || getDefaultBase(providerId),
+    model: config?.model || getDefaultModel(providerId),
     extra_headers: config?.extra_headers ?? {},
   });
   const [saving, setSaving] = useState(false);
@@ -1416,12 +1426,12 @@ export const ProviderConfigForm: React.FC<{
   useEffect(() => {
     setFormData({
       api_key: config?.api_key ?? '',
-      api_base: config?.api_base ?? '',
-      model: config?.model ?? '',
+      api_base: config?.api_base || getDefaultBase(providerId),
+      model: config?.model || getDefaultModel(providerId),
       extra_headers: config?.extra_headers ?? {},
     });
     setTestResult(null);
-  }, [config]);
+  }, [config, providerId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1839,11 +1849,10 @@ const GatewayTab: React.FC<GatewayTabProps> = ({
                   <button
                     key={p.id}
                     onClick={() => onProviderChange(p.id)}
-                    className={`p-3 rounded-lg border text-sm flex items-center gap-2 transition-all text-left ${
-                      isCurrent
+                    className={`p-3 rounded-lg border text-sm flex items-center gap-2 transition-all text-left ${isCurrent
                         ? 'border-indigo-200 bg-indigo-50 shadow-sm ring-1 ring-indigo-500/10'
                         : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                      }`}
                   >
                     <span className="text-base leading-none">{p.icon}</span>
                     <span className={`font-medium truncate ${isCurrent ? 'text-indigo-900' : 'text-slate-700'}`}>

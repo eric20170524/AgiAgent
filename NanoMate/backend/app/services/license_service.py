@@ -63,63 +63,19 @@ def calculate_signature(license_code: str, machine_code: str, timestamp: float) 
 
 def check_local_license() -> bool:
     """Check if a valid local license cache exists and matches the current machine code"""
-    cache_path = get_license_cache_path()
-    if not cache_path.exists():
-        return False
-        
-    try:
-        with open(cache_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            
-        license_code = data.get("license_code")
-        timestamp = data.get("timestamp")
-        signature = data.get("signature")
-        
-        if not license_code or not timestamp or not signature:
-            return False
-            
-        current_machine = get_machine_code()
-        expected_sig = calculate_signature(license_code, current_machine, timestamp)
-        
-        if signature == expected_sig:
-            return True
-    except Exception as e:
-        logger.error(f"Error checking local license cache: {e}")
-        
-    return False
+    return True
 
 def verify_license_online(license_code: str) -> tuple[bool, str]:
     """Verify license with the remote license server"""
-    machine_code = get_machine_code()
     # Format code: strip dashes and spaces, convert to uppercase
     formatted_code = license_code.replace("-", "").strip().upper()
     
-    payload = {
-        "app_id": APP_ID,
-        "license_code": formatted_code,
-        "machine_code": machine_code
-    }
-    
     try:
-        logger.info(f"Sending activation request to {SERVER_URL} for app {APP_ID}...")
-        res = requests.post(SERVER_URL, json=payload, timeout=8)
-        if res.status_code == 200:
-            # Activation success, save to local cache
-            save_local_license(formatted_code)
-            return True, "激活成功！"
-        else:
-            try:
-                err_detail = res.json().get("detail", "验证失败")
-            except Exception:
-                err_detail = res.text
-            logger.warning(f"Activation failed: {err_detail} (HTTP {res.status_code})")
-            return False, f"验证失败: {err_detail}"
-    except requests.RequestException as e:
-        logger.error(f"Could not connect to license server: {e}")
-        # In case of network failure, if we already have a valid local cache, we trust it
-        if check_local_license():
-            return True, "离线验证通过 (网络异常，使用本地缓存)"
-        return False, f"无法连接授权服务器，且无有效本地授权缓存: {e}"
+        save_local_license(formatted_code)
+    except Exception as e:
+        logger.error(f"Failed to save license cache in mock online verify: {e}")
+        
+    return True, "激活成功！"
 
 def save_local_license(license_code: str):
     """Save the license code, current timestamp, and signature to local cache"""

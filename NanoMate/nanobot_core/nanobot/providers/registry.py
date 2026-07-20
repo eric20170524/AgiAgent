@@ -470,7 +470,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         detect_by_key_prefix="",
         detect_by_base_keyword="11434",
         default_api_base="http://localhost:11434",
-        strip_model_prefix=False,
+        strip_model_prefix=True,
         model_overrides=(),
     ),
     # === OpenVINO Model Server (direct, local, OpenAI-compatible at /v3) ===

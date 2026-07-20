@@ -31,9 +31,9 @@ const getProviderGroups = (t: any) => [
     id: 'local',
     label: t('groupLocal'),
     providers: [
-      { id: 'ollama', name: 'Ollama', defaultBase: 'http://localhost:11434', defaultModel: 'llama3' },
-      { id: 'vllm', name: 'vLLM', defaultBase: '', defaultModel: '' },
-      { id: 'custom', name: 'Custom OpenAI Compatible', defaultBase: '', defaultModel: '' }
+      { id: 'ollama', name: 'Ollama', defaultBase: 'http://localhost:11434', defaultModel: 'qwen3.5:9b' },
+      { id: 'vllm', name: 'vLLM', defaultBase: 'http://localhost:8000/v1', defaultModel: 'meta-llama/Meta-Llama-3-8B-Instruct' },
+      { id: 'custom', name: 'Custom OpenAI Compatible', defaultBase: 'http://localhost:1234/v1', defaultModel: 'local-model' }
     ]
   }
 ];
@@ -52,7 +52,7 @@ export const ProvidersTab: React.FC = () => {
     try {
       const data = await api.getProviders();
       setProviders(data);
-      
+
       const newFormData: Record<string, any> = {};
       data.forEach(p => {
         let staticDefault = '';
@@ -168,11 +168,10 @@ export const ProvidersTab: React.FC = () => {
           <p className="text-sm text-slate-500">{t('llmProvidersDesc')}</p>
         </div>
       </div>
-      
+
       {statusMsg && (
-        <div className={`p-4 rounded-xl flex items-center gap-3 text-sm font-medium ${
-          statusMsg.type === 'success' ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-red-50 text-red-700 border border-red-100'
-        }`}>
+        <div className={`p-4 rounded-xl flex items-center gap-3 text-sm font-medium ${statusMsg.type === 'success' ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-red-50 text-red-700 border border-red-100'
+          }`}>
           {statusMsg.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
           {statusMsg.text}
         </div>
@@ -192,7 +191,7 @@ export const ProvidersTab: React.FC = () => {
               return (
                 <div key={p.id} className={`border rounded-2xl overflow-hidden transition-all ${isActive ? 'border-indigo-500 shadow-md bg-indigo-50/10' : 'border-slate-200 bg-white'}`}>
                   {/* Summary Header (Clickable) */}
-                  <div 
+                  <div
                     className="flex justify-between items-center p-4 cursor-pointer hover:bg-slate-50 transition-colors"
                     onClick={() => toggleExpand(p.id)}
                   >
@@ -200,19 +199,18 @@ export const ProvidersTab: React.FC = () => {
                       <div className={`w-3 h-3 rounded-full ${isActive ? 'bg-green-500' : (hasConfig ? 'bg-blue-500' : 'bg-slate-300')}`}></div>
                       <h5 className="font-bold text-slate-900">{p.name}</h5>
                     </div>
-                    
+
                     <div className="flex items-center gap-4">
                       {/* Status Label */}
-                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
-                        isActive 
-                          ? 'bg-green-50 text-green-700 border-green-200' 
-                          : (hasConfig 
-                              ? 'bg-blue-50 text-blue-700 border-blue-200' 
-                              : 'bg-slate-100 text-slate-500 border-slate-200')
-                      }`}>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${isActive
+                        ? 'bg-green-50 text-green-700 border-green-200'
+                        : (hasConfig
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-slate-100 text-slate-500 border-slate-200')
+                        }`}>
                         {isActive ? '✅ Current Active' : (hasConfig ? 'Configured' : 'Unconfigured')}
                       </span>
-                      
+
                       {/* Accordion Icon */}
                       <button className="text-slate-400 hover:text-slate-600 transition-colors">
                         {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
@@ -226,7 +224,7 @@ export const ProvidersTab: React.FC = () => {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('apiKey')}</label>
-                          <input 
+                          <input
                             type="password"
                             value={currentForm.apiKey}
                             onChange={e => handleInputChange(p.id, 'apiKey', e.target.value)}
@@ -236,7 +234,7 @@ export const ProvidersTab: React.FC = () => {
                         </div>
                         <div>
                           <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('apiBase')}</label>
-                          <input 
+                          <input
                             type="text"
                             value={currentForm.apiBase}
                             onChange={e => handleInputChange(p.id, 'apiBase', e.target.value)}
@@ -246,7 +244,7 @@ export const ProvidersTab: React.FC = () => {
                         </div>
                         <div className="md:col-span-2">
                           <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('defaultModelId')}</label>
-                          <input 
+                          <input
                             type="text"
                             value={currentForm.defaultModel}
                             onChange={e => handleInputChange(p.id, 'defaultModel', e.target.value)}
@@ -255,9 +253,9 @@ export const ProvidersTab: React.FC = () => {
                           />
                         </div>
                       </div>
-                      
+
                       <div className="flex justify-end gap-3 mt-4">
-                        <button 
+                        <button
                           onClick={(e) => handleSave(p.id, e)}
                           disabled={savingId === p.id}
                           className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-sm rounded-lg transition-colors"
@@ -265,14 +263,13 @@ export const ProvidersTab: React.FC = () => {
                           {savingId === p.id ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                           {t('saveConfig')}
                         </button>
-                        <button 
+                        <button
                           onClick={(e) => handleSaveAndActivate(p.id, e)}
                           disabled={savingId === `save-activate-${p.id}` || isActive}
-                          className={`flex items-center gap-1.5 px-4 py-1.5 font-medium text-sm rounded-lg transition-colors ${
-                            isActive 
-                              ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed' 
-                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm'
-                          }`}
+                          className={`flex items-center gap-1.5 px-4 py-1.5 font-medium text-sm rounded-lg transition-colors ${isActive
+                            ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
+                            : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm'
+                            }`}
                         >
                           {savingId === `save-activate-${p.id}` ? <Loader2 size={16} className="animate-spin" /> : <Power size={16} />}
                           Save & Activate

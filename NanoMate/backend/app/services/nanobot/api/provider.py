@@ -110,19 +110,35 @@ class ProviderMixin(BaseNanobotCLI):
             spec = find_by_name(name)
             if not spec:
                 return CommandResult(success=False, output="", error=f"Provider {provider_name} registry spec not found")
+            
+            # Use the configured model if available, otherwise fallback to gpt-3.5-turbo
             test_model = "gpt-3.5-turbo"
+            p_config = getattr(config.providers, name, None)
+            if p_config and p_config.model:
+                test_model = p_config.model
+                
             if spec.litellm_prefix:
-                test_model = f"{spec.litellm_prefix}/{test_model}"
+                # If the configured model already has the prefix, don't duplicate it
+                if not any(test_model.startswith(prefix) for prefix in spec.skip_prefixes):
+                    test_model = f"{spec.litellm_prefix}/{test_model}"
             kwargs = {}
-            if str(config.get_api_key(test_model)):
-                kwargs["api_key"] = config.get_api_key(test_model)
-            if str(config.get_api_base(test_model)):
-                kwargs["api_base"] = config.get_api_base(test_model)
-            p = config.providers.get_provider(test_model)
+            api_key = getattr(p_config, "api_key", None)
+            if not api_key:
+                api_key = config.get_api_key(test_model)
+            if api_key:
+                kwargs["api_key"] = api_key
+
+            api_base = getattr(p_config, "api_base", None)
+            if not api_base:
+                api_base = config.get_api_base(test_model)
+            if api_base:
+                kwargs["api_base"] = api_base
+
+            p = config.get_provider(test_model)
             if p and getattr(p, "extra_headers", None):
                 kwargs["extra_headers"] = p.extra_headers
             try:
-                res = await asyncio.wait_for(acompletion(model=test_model, messages=[{"role": "user", "content": "hi"}], max_tokens=1, **kwargs), timeout=15.0)
+                res = await asyncio.wait_for(acompletion(model=test_model, messages=[{"role": "user", "content": "hi"}], max_tokens=1, drop_params=True, **kwargs), timeout=15.0)
                 return CommandResult(success=True, output="Connection successful")
             except Exception as e:
                 return CommandResult(success=False, output="", error=f"Connection failed: {str(e)}")
