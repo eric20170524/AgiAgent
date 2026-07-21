@@ -21,8 +21,8 @@ async def run_prod_verify():
             
             print("[Step 2] Logging in...")
             await page.wait_for_selector('[data-testid="login-username"]', timeout=30000)
-            await page.type('[data-testid="login-username"]', "root@agentmate.ai", delay=50)
-            await page.type('[data-testid="login-password"]', "Mate_2026@88!88", delay=50)
+            await page.type('[data-testid="login-username"]', "15996209298", delay=50)
+            await page.type('[data-testid="login-password"]', "Peng@2026", delay=50)
             await page.click('[data-testid="login-submit"]')
             
             await page.wait_for_url("**/#/", timeout=30000)
@@ -47,8 +47,8 @@ async def run_prod_verify():
             print("\n[Step 1] Accessing Home Page (Mobile)...")
             await mobile_page.goto("https://www.neosoul.me/agentMate/#/login", wait_until="networkidle", timeout=60000)
             await mobile_page.wait_for_selector('[data-testid="login-username"]', timeout=30000)
-            await mobile_page.type('[data-testid="login-username"]', "root@agentmate.ai", delay=50)
-            await mobile_page.type('[data-testid="login-password"]', "Mate_2026@88!88", delay=50)
+            await mobile_page.type('[data-testid="login-username"]', "15996209298", delay=50)
+            await mobile_page.type('[data-testid="login-password"]', "Peng@2026", delay=50)
             await mobile_page.click('[data-testid="login-submit"]')
             await mobile_page.wait_for_url("**/#/", timeout=30000)
             print("✅ Mobile Login Successful!")
