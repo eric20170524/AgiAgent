@@ -24,9 +24,9 @@ AgiAgent 是一个由 **云端大脑 (AgentMate)** 和 **边缘手臂 (NanoMate)
    | :---: | :---: |
    | ![NanoMates](AgentMate/docs/AppScreenshots/nanomates.png) | ![Inbox](AgentMate/docs/AppScreenshots/inbox.png) |
 
-   | 访客数字名片 (Visitor Card) |
-   | :---: |
-   | ![Visitor Card](AgentMate/docs/AppScreenshots/visitor_card.png) |
+   | 访客数字名片 (Visitor Card) | 智能分身名片详情 (Card ID) |
+   | :---: | :---: |
+   | ![Visitor Card](AgentMate/docs/AppScreenshots/visitor_card.png) | ![Card ID](AgentMate/docs/AppScreenshots/card_id.png) |
 
 2. **NanoMate (边缘手臂 / 端侧客户端)**：
    - **定位**：运行在本地或边缘设备上的“无头”执行层，负责端侧物理指令的落地。
