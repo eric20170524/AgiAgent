@@ -2,6 +2,39 @@
 
 这个仓库是 NanoMate / Agent-OS 等项目的聚合工作区。各子项目有自己的 README，根目录主要放统一启动、发布构建和跨项目集成脚本。
 
+## 产品形态介绍 (Product Showcase)
+
+AgiAgent 是一个由 **云端大脑 (AgentMate)** 和 **边缘手臂 (NanoMate)** 组成的分布式多模态智能体协同系统：
+
+1. **AgentMate (云端大脑 / 智能分身平台)**：
+   - **定位**：一站式 AI 智能体创作与多租户管理后台。它既是自动应答访客的 AI 分身，也是主人亲自上线时的“数字肉身”。
+   - **核心功能**：
+     - **智能体管理 (Dashboard)**：展示、星标及监控所有数字分身的运行状态与近期互动。
+     - **可视化创作工作流 (Agent Editor)**：自定义 AI 的 Persona（人设/打招呼/指令）、Appearance（支持静态图片与 2D Live2D 动态模型渲染）以及 Voice（Edge-TTS/ElevenLabs 音频流配置）。
+     - **双向协同收件箱 (Inbox)**：实现 Human-in-the-loop 机制，支持 AI 向主人发起安全确认/通知，或由主人直接接管会话与访客匿名沟通。
+     - **物理端侧管理 (NanoMates Registry)**：采用去中心化身份（DID Ed25519 密钥）、Pairing PIN 配对认证，支持给特定设备下发任务和收集回调。
+
+   #### 🖥️ AgentMate 效果展示 (Screenshots)
+
+   | 仪表盘 (Dashboard) | 智能体配置编辑器 (Agent Editor) |
+   | :---: | :---: |
+   | ![Dashboard](AgentMate/docs/AppScreenshots/dashboard.png) | ![Agent Editor](AgentMate/docs/AppScreenshots/editor.png) |
+
+   | 设备管理与安全配对 (NanoMates) | 消息中心与协同控制 (Inbox) |
+   | :---: | :---: |
+   | ![NanoMates](AgentMate/docs/AppScreenshots/nanomates.png) | ![Inbox](AgentMate/docs/AppScreenshots/inbox.png) |
+
+   | 访客数字名片 (Visitor Card) |
+   | :---: |
+   | ![Visitor Card](AgentMate/docs/AppScreenshots/visitor_card.png) |
+
+2. **NanoMate (边缘手臂 / 端侧客户端)**：
+   - **定位**：运行在本地或边缘设备上的“无头”执行层，负责端侧物理指令的落地。
+   - **核心功能**：主动建立与 MQTT Broker 的加密长连接以穿透 NAT 防火墙，接收并执行云端下发的命令（如系统诊断、脚本运行等），配备本地 RBAC 前置风控拦截器。
+
+3. **Agent-OS (智能体操作系统)**：
+   - **定位**：底层的多智能体调度与执行引擎，包含后端、Worker 管理以及 Web 控制台，其前端构建产物会作为子模块打进 NanoMate 发布包。
+
 ## 主要目录
 
 - `NanoMate/`：NanoMate 主应用代码、后端、前端和 nanobot 核心。

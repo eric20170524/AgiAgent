@@ -10,7 +10,7 @@ async def run_prod_verify():
         
         # --- DESKTOP VERIFICATION ---
         print("\n🖥️ Starting Desktop UI Verification...")
-        desktop_context = await browser.new_context(viewport={'width': 1280, 'height': 900})
+        desktop_context = await browser.new_context(viewport={'width': 1280, 'height': 900}, ignore_https_errors=True)
         page = await desktop_context.new_page()
 
         page.on("console", lambda msg: print(f"[Desktop Browser {msg.type}] {msg.text}"))
@@ -41,7 +41,7 @@ async def run_prod_verify():
             # --- MOBILE VERIFICATION ---
             print("\n📱 Starting Mobile UI Verification...")
             # iPhone 13 Pro Max viewport
-            mobile_context = await browser.new_context(viewport={'width': 428, 'height': 926}, user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1")
+            mobile_context = await browser.new_context(viewport={'width': 428, 'height': 926}, user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1", ignore_https_errors=True)
             mobile_page = await mobile_context.new_page()
             
             print("\n[Step 1] Accessing Home Page (Mobile)...")

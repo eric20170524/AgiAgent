@@ -45,7 +45,7 @@ def run_local(cmd, check=True):
     """Execute a local shell command."""
     print(f"🚀 Local: {cmd}")
     try:
-        result = subprocess.run(cmd, shell=True, check=check, capture_output=True, text=True, encoding='utf-8')
+        result = subprocess.run(cmd, shell=True, check=check, capture_output=True, text=True, encoding='utf-8', errors='ignore')
         return True, result.stdout
     except subprocess.CalledProcessError as e:
         print(f"❌ Local command failed: {e.stderr}")
@@ -98,7 +98,7 @@ def build_frontend():
 def package_project():
     """Run the existing packaging script."""
     print("\n📦 Packaging project...")
-    success, output = run_local(f'"{sys.executable}" package_project.py')
+    success, output = run_local(f'"{sys.executable}" -X utf8 package_project.py')
     if not success:
         return None
     
@@ -235,7 +235,7 @@ def main():
     if os.path.exists(verify_script):
         print("Executing local verification script...")
         # Don't check for return code strictly, capture all output
-        success, output = run_local(f'"{sys.executable}" {verify_script}', check=False)
+        success, output = run_local(f'"{sys.executable}" -X utf8 {verify_script}', check=False)
         print(output)
         if "ALL CORE FUNCTIONS" in output and "VERIFIED SUCCESSFULLY" in output:
             print("\n🎉 UPDATE AND VERIFICATION SUCCESSFUL!")
