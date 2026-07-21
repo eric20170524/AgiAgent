@@ -31,15 +31,15 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-    location /live2dModel/ {
+    location ^~ /live2dModel/ {
         alias /opt/AgentMate/live2dModel/;
         add_header Access-Control-Allow-Origin *;
-    }
-
-    location /agentMate/live2dModel/ {
+     }
+ 
+    location ^~ /agentMate/live2dModel/ {
         alias /opt/AgentMate/live2dModel/;
         add_header Access-Control-Allow-Origin *;
-    }
+     }
 
     location = / {
         return 301 $scheme://$host/agentMate/;
@@ -100,12 +100,12 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    location /live2dModel/ {
+    location ^~ /live2dModel/ {
         alias /opt/AgentMate/live2dModel/;
         add_header Access-Control-Allow-Origin *;
     }
 
-    location /agentMate/live2dModel/ {
+    location ^~ /agentMate/live2dModel/ {
         alias /opt/AgentMate/live2dModel/;
         add_header Access-Control-Allow-Origin *;
     }
