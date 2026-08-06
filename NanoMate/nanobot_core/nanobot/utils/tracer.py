@@ -35,15 +35,19 @@ def get_trace_logger() -> logging.Logger:
         datefmt='%Y-%m-%d %H:%M:%S'
     )
     
-    file_handler = SafeTimedRotatingFileHandler(
-        log_dir / "trace.log",
-        when="midnight",
-        interval=1,
-        backupCount=7,
-        encoding='utf-8'
-    )
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
+    try:
+        file_handler = SafeTimedRotatingFileHandler(
+            log_dir / "trace.log",
+            when="midnight",
+            interval=1,
+            backupCount=7,
+            encoding='utf-8'
+        )
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+    except Exception as e:
+        import sys
+        sys.stderr.write(f"Warning: Failed to create trace logger for trace.log: {e}\n")
     
     # Prevent propagation to root logger to avoid polluting stdout
     logger.propagate = False

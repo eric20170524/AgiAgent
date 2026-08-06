@@ -7,13 +7,27 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Theme-aware slate: inverted under [data-theme="light"] via CSS variables
+        slate: {
+          50: 'rgb(var(--c-slate-50) / <alpha-value>)',
+          100: 'rgb(var(--c-slate-100) / <alpha-value>)',
+          200: 'rgb(var(--c-slate-200) / <alpha-value>)',
+          300: 'rgb(var(--c-slate-300) / <alpha-value>)',
+          400: 'rgb(var(--c-slate-400) / <alpha-value>)',
+          500: 'rgb(var(--c-slate-500) / <alpha-value>)',
+          600: 'rgb(var(--c-slate-600) / <alpha-value>)',
+          700: 'rgb(var(--c-slate-700) / <alpha-value>)',
+          800: 'rgb(var(--c-slate-800) / <alpha-value>)',
+          900: 'rgb(var(--c-slate-900) / <alpha-value>)',
+          950: 'rgb(var(--c-slate-950) / <alpha-value>)',
+        },
         cyber: {
-          bg: "#080c14",
-          panel: "#0f1626",
-          border: "#1f2e4d",
-          text: "#f3f4f6",
-          textMuted: "#9ca3af",
-          accent: "#3b82f6",
+          bg: 'rgb(var(--c-bg) / <alpha-value>)',
+          panel: 'rgb(var(--c-panel) / <alpha-value>)',
+          border: 'rgb(var(--c-border) / <alpha-value>)',
+          text: 'rgb(var(--c-text) / <alpha-value>)',
+          textMuted: 'rgb(var(--c-text-muted) / <alpha-value>)',
+          accent: 'rgb(var(--c-accent) / <alpha-value>)',
           accentGlow: "rgba(59, 130, 246, 0.15)",
           success: "#10b981",
           successGlow: "rgba(16, 185, 129, 0.15)",

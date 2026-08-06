@@ -144,7 +144,7 @@ export const CustomNode: React.FC<CustomNodeProps> = ({ data }) => {
   const repairTaskIds = data.handoff_repair_task_ids || [];
 
   return (
-    <div className={`w-80 rounded-lg border bg-slate-950/90 backdrop-blur-md text-slate-100 text-xs transition-all duration-300 ${styles.border} ${isClickable ? 'cursor-pointer hover:scale-[1.02] hover:border-blue-500/80 hover:shadow-[0_0_20px_rgba(59,130,246,0.15)] bg-slate-950/95' : ''}`}>
+    <div className={`w-80 rounded-lg border bg-cyber-panel/95 backdrop-blur-md text-cyber-text text-xs transition-all duration-300 shadow-sm ${styles.border} ${isClickable ? 'cursor-pointer hover:scale-[1.02] hover:border-blue-500/80 hover:shadow-[0_0_20px_rgba(59,130,246,0.15)]' : ''}`}>
       {/* Handles for ReactFlow connections */}
       <Handle type="target" position={Position.Top} className="!bg-slate-700 !w-2.5 !h-2.5 !border-slate-900" />
       

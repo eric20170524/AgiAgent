@@ -19,6 +19,39 @@ Agent-OS 的核心功能围绕“目标提交、任务拆解、受控执行、�
 - Worker 心跳与任务取消。
 - DreamEngine 记忆巩固。
 - Web 控制台可视化。
+- Design Judge：并行提案 + LLM 评判（LangGraph + OpenRouter）。
+
+## 1.1 Design Judge（并行方案评审）
+
+### 目标
+
+对同一需求并行生成多套设计方案，再由 Judge 按统一标准打分并选出最优（Map-Reduce / Parallel Proposals + LLM-as-Judge）。
+
+### 实现要点
+
+- 编排：`packages/shared/design_judge_graph.py`（LangGraph `Send` fan-out → designer 节点 → judge fan-in）。
+- LLM：**不自建 HTTP 客户端**；经 `packages/shared/openrouter_llm.py` 复用 NanoMate `LiteLLMProvider.chat_with_retry`，强制 `provider_name=openrouter`。
+- 模型目录：`config/openrouter_models.json`（OpenRouter 风格 id，如 `anthropic/claude-sonnet-4.6`；勿预置 `openrouter/` 前缀）。
+- API：
+  - `GET /api/design-judge/models` — 推荐模型 + OpenRouter 就绪状态
+  - `GET /api/design-judge/health` — LangGraph / OpenRouter 健康
+  - `POST /api/design-judge/run` — 执行并行评审
+- Web：顶栏「方案评审」抽屉（`DesignJudgePanel`）。
+
+### 配置
+
+在 `~/.nanobot/config.json` 配置：
+
+```json
+"providers": {
+  "openrouter": {
+    "apiKey": "sk-or-...",
+    "apiBase": "https://openrouter.ai/api/v1"
+  }
+}
+```
+
+或设置环境变量 `OPENROUTER_API_KEY`。
 
 ## 2. 项目空间管理
 

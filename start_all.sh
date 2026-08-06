@@ -44,10 +44,28 @@ pkill -KILL -f "vite"        2>/dev/null || true
 sleep 0.3
 
 # ------------------------------------------------------------------------------
-# Step 2: 本地数据库架构验证
+# Step 2: 本地数据库架构验证与前端构建
 # ------------------------------------------------------------------------------
 echo ""
 echo "⚙️ [Step 2] SQLite 本地数据库架构已启用，无需依赖 Redis 服务。"
+
+if [ ! -d "$BASE_DIR/NanoMate/web/dist" ]; then
+    if command -v npm >/dev/null 2>&1; then
+        echo "   🔨 NanoMate/web/dist 缺失，正在自动构建 NanoMate 前端..."
+        (cd "$BASE_DIR/NanoMate/web" && npm install && npm run build)
+    else
+        echo "   ⚠️  警告：NanoMate/web/dist 缺失且未找到 npm，请先安装 Node.js/npm。"
+    fi
+fi
+
+if [ -d "$BASE_DIR/agent-os-web" ] && [ ! -d "$BASE_DIR/agent-os-web/dist" ]; then
+    if command -v npm >/dev/null 2>&1; then
+        echo "   🔨 agent-os-web/dist 缺失，正在自动构建 Agent-OS 前端..."
+        (cd "$BASE_DIR/agent-os-web" && npm install && npm run build)
+    else
+        echo "   ⚠️  警告：agent-os-web/dist 缺失且未找到 npm，请先安装 Node.js/npm。"
+    fi
+fi
 
 # ------------------------------------------------------------------------------
 # Step 3: Launch Root-Level run_gui.py

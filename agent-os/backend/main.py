@@ -66,6 +66,46 @@ class HITLResponseRequest(BaseModel):
     task_id: str
     decision: str
 
+
+class DesignerSpecRequest(BaseModel):
+    id: str = "designer"
+    style: str = "通用"
+    model: str = "anthropic/claude-sonnet-4.6"
+
+
+class DesignJudgeAttachment(BaseModel):
+    name: str
+    content: str
+    media_type: Optional[str] = "text/plain"
+    size: Optional[int] = None
+    truncated: Optional[bool] = False
+
+
+class DesignJudgeRunRequest(BaseModel):
+    requirement: str = ""
+    designers: Optional[List[DesignerSpecRequest]] = None
+    judge_model: Optional[str] = None
+    temperature: float = 0.4
+    attachments: Optional[List[DesignJudgeAttachment]] = None
+
+
+class DesignJudgeProbeRequest(BaseModel):
+    """Probe one or more OpenRouter models (default: full catalog)."""
+    models: Optional[List[str]] = None
+    concurrency: int = 3
+
+
+def _load_openrouter_models_catalog() -> dict:
+    catalog_path = Path(agent_os_root) / "config" / "openrouter_models.json"
+    if not catalog_path.exists():
+        return {"models": [], "defaults": {}, "notes": ["catalog missing"]}
+    try:
+        return json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception as e:
+        logger.warning(f"Failed to load openrouter_models.json: {e}")
+        return {"models": [], "defaults": {}, "notes": [str(e)]}
+
+
 def seed_projects():
     try:
         logger.info("Checking SQLite project seed state...")
@@ -250,6 +290,159 @@ def health():
         return {"status": "healthy", "database": "connected"}
     except Exception as e:
         return {"status": "unhealthy", "database": f"disconnected: {e}"}
+
+
+@app.get("/api/design-judge/health")
+def design_judge_health():
+    """OpenRouter + LangGraph readiness for Design Judge feature."""
+    from packages.shared.openrouter_llm import openrouter_configured
+    from packages.shared.design_judge_graph import LANGGRAPH_AVAILABLE
+
+    status = openrouter_configured()
+    ok = bool(status.get("configured")) and LANGGRAPH_AVAILABLE
+    return {
+        "status": "ready" if ok else "not_ready",
+        "openrouter": status,
+        "langgraph_available": LANGGRAPH_AVAILABLE,
+        "gateway": "openrouter",
+    }
+
+
+@app.get("/api/design-judge/models")
+def design_judge_models():
+    """
+    Curated OpenRouter model catalog for language / coding LLMs.
+
+    Model ids are OpenRouter-style (provider/model). Actual availability
+    depends on the OpenRouter account; custom ids are still accepted by /run.
+    """
+    from packages.shared.openrouter_llm import openrouter_configured
+
+    catalog = _load_openrouter_models_catalog()
+    readiness = openrouter_configured()
+    return {
+        "gateway": catalog.get("gateway", "openrouter"),
+        "api_base": catalog.get("api_base") or readiness.get("api_base"),
+        "notes": catalog.get("notes") or [],
+        "defaults": catalog.get("defaults") or {},
+        "models": catalog.get("models") or [],
+        "openrouter": readiness,
+    }
+
+
+@app.post("/api/design-judge/run")
+async def design_judge_run(req: DesignJudgeRunRequest):
+    """
+    Parallel design proposals (fan-out) + LLM-as-Judge (fan-in) via LangGraph.
+
+    All LLM calls go through NanoMate LiteLLMProvider with OpenRouter gateway.
+    Optional ``attachments`` embeds file text into the requirement context.
+    """
+    from packages.shared.openrouter_llm import OpenRouterNotConfiguredError, openrouter_configured
+    from packages.shared.design_judge_graph import LANGGRAPH_AVAILABLE, run_design_judge
+
+    if not LANGGRAPH_AVAILABLE:
+        raise HTTPException(
+            status_code=503,
+            detail="langgraph is not installed. Run: cd agent-os && uv add langgraph && uv sync",
+        )
+    if not openrouter_configured().get("configured"):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "OpenRouter is not configured. Set providers.openrouter.api_key "
+                "in ~/.nanobot/config.json or OPENROUTER_API_KEY."
+            ),
+        )
+
+    requirement = (req.requirement or "").strip()
+    attachments = [a.model_dump() for a in (req.attachments or [])]
+    if not requirement and not attachments:
+        raise HTTPException(status_code=400, detail="requirement or attachments is required")
+
+    designers = None
+    if req.designers:
+        designers = [d.model_dump() for d in req.designers]
+    else:
+        defaults = _load_openrouter_models_catalog().get("defaults") or {}
+        designers = defaults.get("designers")
+
+    judge_model = req.judge_model
+    if not judge_model:
+        defaults = _load_openrouter_models_catalog().get("defaults") or {}
+        judge_model = defaults.get("judge_model")
+
+    try:
+        result = await run_design_judge(
+            requirement=requirement,
+            designers=designers,
+            judge_model=judge_model,
+            temperature=req.temperature,
+            attachments=attachments,
+        )
+        # Drop internal-only fields
+        result.pop("provider_owned", None)
+        return result
+    except OpenRouterNotConfiguredError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Design judge failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Design judge failed: {e}")
+
+
+@app.post("/api/design-judge/probe-models")
+async def design_judge_probe_models(req: Optional[DesignJudgeProbeRequest] = None):
+    """
+    Test whether recommended (or specified) OpenRouter models accept a tiny chat call.
+
+    Uses NanoMate LiteLLMProvider — same path as production Design Judge.
+    """
+    from packages.shared.openrouter_llm import (
+        OpenRouterNotConfiguredError,
+        openrouter_configured,
+        probe_models,
+    )
+
+    if req is None:
+        req = DesignJudgeProbeRequest()
+
+    if not openrouter_configured().get("configured"):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "OpenRouter is not configured. Set providers.openrouter.api_key "
+                "in ~/.nanobot/config.json or OPENROUTER_API_KEY."
+            ),
+        )
+
+    catalog = _load_openrouter_models_catalog()
+    model_ids = req.models
+    if not model_ids:
+        model_ids = [m.get("id") for m in (catalog.get("models") or []) if m.get("id")]
+    if not model_ids:
+        raise HTTPException(status_code=400, detail="no models to probe")
+
+    try:
+        results = await probe_models(
+            model_ids,
+            concurrency=max(1, min(int(req.concurrency or 3), 6)),
+        )
+    except OpenRouterNotConfiguredError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.error(f"Model probe failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Model probe failed: {e}")
+
+    ok_count = sum(1 for r in results if r.get("ok"))
+    return {
+        "gateway": "openrouter",
+        "total": len(results),
+        "ok": ok_count,
+        "failed": len(results) - ok_count,
+        "results": results,
+    }
 
 @app.get("/api/capabilities")
 def capability_catalog():

@@ -34,10 +34,38 @@ ping 127.0.0.1 -n 2 >nul
 ver >nul
 
 rem ------------------------------------------------------------------------------
-rem Step 2: Local database note
+rem Step 2: Local database note & frontend build check
 rem ------------------------------------------------------------------------------
 echo.
 echo [Step 2] AgiAgent uses the local SQLite database architecture.
+
+if not exist "%SCRIPT_DIR%\NanoMate\web\dist" (
+    where npm >nul 2>&1
+    if !errorlevel!==0 (
+        echo [Step 2] NanoMate\web\dist is missing. Building NanoMate frontend...
+        cd /d "%SCRIPT_DIR%\NanoMate\web"
+        call npm install
+        call npm run build
+        cd /d "%SCRIPT_DIR%"
+    ) else (
+        echo Warning: NanoMate\web\dist is missing and npm was not found.
+    )
+)
+
+if exist "%SCRIPT_DIR%\agent-os-web" (
+    if not exist "%SCRIPT_DIR%\agent-os-web\dist" (
+        where npm >nul 2>&1
+        if !errorlevel!==0 (
+            echo [Step 2] agent-os-web\dist is missing. Building Agent-OS frontend...
+            cd /d "%SCRIPT_DIR%\agent-os-web"
+            call npm install
+            call npm run build
+            cd /d "%SCRIPT_DIR%"
+        ) else (
+            echo Warning: agent-os-web\dist is missing and npm was not found.
+        )
+    )
+)
 
 rem ------------------------------------------------------------------------------
 rem Step 3: Start run_gui_win.py using NanoMate's .venv

@@ -301,7 +301,7 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
       </div>
 
       {/* Code Viewer Panel */}
-      <div className="flex-1 flex flex-col h-full bg-black/40">
+      <div className="flex-1 flex flex-col h-full theme-code-bg">
         {selectedArtifact ? (
           <>
             {/* Toolbar */}
@@ -324,7 +324,7 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
             </div>
 
             {/* Viewer Content */}
-            <div className="flex-1 overflow-auto p-2 bg-black/60 relative">
+            <div className="flex-1 overflow-auto p-2 theme-code-bg relative">
               {loading ? (
                 <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm">
                   <RefreshCw className="w-6 h-6 animate-spin text-blue-500" />
@@ -342,7 +342,7 @@ export const ArtifactExplorer: React.FC<ArtifactExplorerProps> = ({ taskId, refr
           </>
         ) : (
           <div className="flex-1 flex items-center justify-center flex-col text-slate-600 gap-2">
-            <FileText className="w-12 h-12 text-slate-800 animate-pulse" />
+            <FileText className="w-12 h-12 text-slate-600 animate-pulse" />
             <span className="font-mono text-xs italic">{t.selectPrompt}</span>
           </div>
         )}

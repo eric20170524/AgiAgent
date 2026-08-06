@@ -107,7 +107,7 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
         return (
           <div 
             key={req.task_id} 
-            className={`rounded-lg border bg-slate-950/95 text-slate-100 backdrop-blur-md overflow-hidden ${borderClass}`}
+            className={`rounded-lg border bg-cyber-panel/95 text-cyber-text backdrop-blur-md overflow-hidden shadow-xl ${borderClass}`}
           >
             {/* Header */}
             <div className={`border-b px-4 py-3 flex items-center gap-2 ${headerClass}`}>
@@ -142,7 +142,7 @@ export const HITLGate: React.FC<HITLGateProps> = ({ requests, onRespond, lang = 
                     onChange={(e) => setFeedbackMap({ ...feedbackMap, [req.task_id]: e.target.value })}
                     placeholder={t.feedbackPlaceholder}
                     rows={3}
-                    className="w-full bg-slate-900 border border-slate-700 focus:border-amber-500 rounded p-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 resize-none font-sans"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded p-2 text-xs text-cyber-text placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 resize-none font-sans"
                   />
                 </div>
               )}

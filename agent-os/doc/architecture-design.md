@@ -105,6 +105,9 @@ flowchart LR
 | POST | `/api/hitl/respond` | 提交 HITL 决策 |
 | GET | `/api/artifacts` | 列出 Artifact |
 | GET | `/api/artifacts/content` | 读取 Artifact 文本内容 |
+| GET | `/api/design-judge/health` | Design Judge：OpenRouter + LangGraph 就绪 |
+| GET | `/api/design-judge/models` | Design Judge：推荐 OpenRouter 模型目录 |
+| POST | `/api/design-judge/run` | Design Judge：并行提案 + 评判（复用 LiteLLMProvider） |
 
 ### 4.3 Orchestrator
 

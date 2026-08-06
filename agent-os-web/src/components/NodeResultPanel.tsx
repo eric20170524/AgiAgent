@@ -669,7 +669,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
   };
 
   return (
-    <div className={`fixed top-0 right-0 h-screen w-[480px] md:w-[600px] lg:w-[700px] z-50 bg-[#070b13]/95 border-l border-cyber-border shadow-2xl flex flex-col transition-all duration-300 backdrop-blur-md`}>
+    <div className={`fixed top-0 right-0 h-screen w-[480px] md:w-[600px] lg:w-[700px] z-50 theme-drawer border-l border-cyber-border shadow-2xl flex flex-col transition-all duration-300 backdrop-blur-md`}>
       {/* Panel Header */}
       <div className={`px-6 py-4 border-b border-cyber-border flex items-center justify-between ${colors.bg} ${colors.shadow}`}>
         <div className="flex items-center gap-3 min-w-0">
@@ -677,7 +677,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
             <Terminal className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-extrabold text-sm text-white tracking-wide truncate max-w-[280px]" title={nodeId}>
+            <h2 className="font-extrabold text-sm text-cyber-text tracking-wide truncate max-w-[280px]" title={nodeId}>
               {shortId}
             </h2>
             <div className="flex items-center gap-2 mt-0.5">
@@ -717,7 +717,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
         </div>
         <button 
           onClick={onClose}
-          className="p-1.5 hover:bg-slate-900 rounded-md transition text-slate-400 hover:text-white border border-transparent hover:border-slate-800"
+          className="p-1.5 hover:bg-slate-900 rounded-md transition text-slate-400 hover:text-cyber-text border border-transparent hover:border-slate-800"
         >
           <X className="w-5 h-5" />
         </button>
@@ -773,7 +773,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
       </div>
 
       {/* Panel Content (Scrollable) */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#03060c]">
+      <div className="flex-1 overflow-y-auto p-6 space-y-5 theme-main">
         {/* Goal Description (always visible at top of tabs for context) */}
         <div className="p-4 rounded-lg bg-slate-950 border border-cyber-border">
           <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono mb-2">
@@ -888,7 +888,7 @@ export const NodeResultPanel: React.FC<NodeResultPanelProps> = ({
                         <a
                           href={`/api/artifacts/content?path=${encodeURIComponent(art.path)}`}
                           download={getFileName(art.path)}
-                          className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-850 rounded"
+                          className="p-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-cyber-text border border-slate-800 rounded"
                         >
                           <Download className="w-3.5 h-3.5" />
                         </a>

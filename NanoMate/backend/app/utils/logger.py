@@ -82,17 +82,20 @@ def get_logger(
     if log_file is None:
         log_file = f"{name}.log"
 
-    file_path = get_log_dir() / log_file
-    file_handler = SafeTimedRotatingFileHandler(
-        file_path,
-        when="midnight",
-        interval=1,
-        backupCount=backup_count,
-        encoding='utf-8'
-    )
-    file_handler.setLevel(level_file)
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
+    try:
+        file_path = get_log_dir() / log_file
+        file_handler = SafeTimedRotatingFileHandler(
+            file_path,
+            when="midnight",
+            interval=1,
+            backupCount=backup_count,
+            encoding='utf-8'
+        )
+        file_handler.setLevel(level_file)
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+    except Exception as e:
+        sys.stderr.write(f"Warning: Failed to create file logger for {log_file}: {e}\n")
 
     return logger
 

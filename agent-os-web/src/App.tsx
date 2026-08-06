@@ -19,13 +19,19 @@ import {
   FolderOpen,
   BookOpen,
   Wrench,
-  AlertTriangle
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Sun,
+  Moon,
+  Scale,
 } from 'lucide-react';
 
 import { CustomNode } from './components/CustomNode';
 import { HITLGate } from './components/HITLGate';
 import { ArtifactExplorer } from './components/ArtifactExplorer';
 import { NodeResultPanel } from './components/NodeResultPanel';
+import { DesignJudgePanel } from './components/DesignJudgePanel';
 
 
 // Register custom node type
@@ -105,6 +111,12 @@ const translations = {
     noCapabilities: '能力目录未加载',
     capabilityOk: 'OK',
     capabilityWarnings: 'Warnings',
+    expandSection: '展开',
+    collapseSection: '收起',
+    systemStatus: '系统状态',
+    themeLight: '切换到白天模式',
+    themeDark: '切换到黑夜模式',
+    designJudge: '方案评审',
   },
   en: {
     consoleTitle: 'Antigravity Console',
@@ -177,8 +189,28 @@ const translations = {
     noCapabilities: 'Capability catalog not loaded',
     capabilityOk: 'OK',
     capabilityWarnings: 'Warnings',
+    expandSection: 'Expand',
+    collapseSection: 'Collapse',
+    systemStatus: 'System Status',
+    themeLight: 'Switch to light mode',
+    themeDark: 'Switch to dark mode',
+    designJudge: 'Design Judge',
   }
 };
+
+type ThemeMode = 'light' | 'dark';
+
+function getInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const stored = localStorage.getItem('agent-os-theme');
+    if (stored === 'light' || stored === 'dark') return stored;
+    if (window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+  } catch {
+    /* ignore */
+  }
+  return 'dark';
+}
 
 interface DAGNode {
   task: {
@@ -325,9 +357,24 @@ export default function App() {
   // State variables
   const [lang, setLang] = useState<'zh' | 'en'>('zh');
   const t = translations[lang];
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [dags, setDags] = useState<DAGSummary[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectSortMode, setProjectSortMode] = useState<'name' | 'date'>('name');
+
+  // Persist theme + apply to document root
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('agent-os-theme', theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   // Sort projects based on sort mode
   const sortedProjects = React.useMemo(() => {
@@ -405,6 +452,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'topology' | 'artifacts'>('topology');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+  // Sidebar bottom panels: collapsed by default so Projects tree has room
+  const [capabilityExpanded, setCapabilityExpanded] = useState(false);
+  const [workersExpanded, setWorkersExpanded] = useState(false);
+  const [showDesignJudge, setShowDesignJudge] = useState(false);
 
   // Selected sub-process node for details panel
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -934,37 +985,35 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen bg-cyber-bg text-cyber-text font-sans overflow-hidden">
       
-      {/* 1. Left Sidebar - Goal Input, Projects tree, Worker heartbeats */}
-      <div className="w-80 flex flex-col h-full border-r border-cyber-border bg-cyber-panel/90 backdrop-blur-md select-none">
+      {/* 1. Left Sidebar - Goal Input, Projects tree, collapsible system panels */}
+      <div className="w-72 flex flex-col h-full border-r border-cyber-border bg-cyber-panel/90 backdrop-blur-md select-none shrink-0">
         
-        {/* App Title */}
-        <div className="px-6 py-5 border-b border-cyber-border flex items-center gap-2.5">
-          <div className="p-1.5 rounded-lg bg-blue-600/10 border border-blue-500/30">
-            <Activity className="w-5 h-5 text-blue-400 animate-pulse" />
+        {/* App Title - compact */}
+        <div className="px-3 py-2.5 border-b border-cyber-border flex items-center gap-2 shrink-0">
+          <div className="p-1 rounded-md bg-blue-600/10 border border-blue-500/30">
+            <Activity className="w-4 h-4 text-blue-400 animate-pulse" />
           </div>
-          <div>
-            <h1 className="font-extrabold text-sm tracking-wide text-white uppercase">Agent-OS</h1>
-            <p className="text-[10px] text-blue-500/80 font-mono font-bold uppercase tracking-wider">{t.consoleTitle}</p>
+          <div className="min-w-0">
+            <h1 className="font-extrabold text-xs tracking-wide text-cyber-text uppercase leading-tight">Agent-OS</h1>
+            <p className="text-[9px] text-blue-500/80 font-mono font-bold uppercase tracking-wider truncate">{t.consoleTitle}</p>
           </div>
         </div>
 
-        {/* Goal Submission Form (Dispatches to active project) */}
-        <div className="p-5 border-b border-cyber-border bg-slate-950/40">
-          <form onSubmit={handleSubmitGoal} className="space-y-3">
-            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono">
-              {lang === 'zh' ? `初始化目标任务 (${activeProject?.name || '默认'})` : `Initialize Goal (${activeProject?.name || 'Default'})`}
+        {/* Goal Submission Form - compact */}
+        <div className="px-3 py-2.5 border-b border-cyber-border bg-slate-950/40 shrink-0">
+          <form onSubmit={handleSubmitGoal} className="space-y-2">
+            <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest font-mono truncate">
+              {lang === 'zh' ? `目标 · ${activeProject?.name || '默认'}` : `Goal · ${activeProject?.name || 'Default'}`}
             </label>
-            <div className="relative">
-              <textarea
-                value={goalInput}
-                onChange={(e) => setGoalInput(e.target.value)}
-                placeholder={t.specifyInstructions}
-                rows={3}
-                disabled={submitting}
-                className="w-full bg-slate-950 border border-cyber-border focus:border-blue-500 rounded p-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-550 resize-none font-sans"
-              />
-            </div>
-            <div className="flex items-center gap-2 px-1">
+            <textarea
+              value={goalInput}
+              onChange={(e) => setGoalInput(e.target.value)}
+              placeholder={t.specifyInstructions}
+              rows={2}
+              disabled={submitting}
+              className="w-full bg-slate-950 border border-cyber-border focus:border-blue-500 rounded p-2 text-[11px] text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans leading-snug"
+            />
+            <div className="flex items-center gap-1.5">
               <input
                 type="checkbox"
                 id="interactive-mode"
@@ -972,19 +1021,19 @@ export default function App() {
                 onChange={(e) => setIsInteractive(e.target.checked)}
                 className="w-3 h-3 text-blue-500 rounded border-slate-700 bg-slate-900 focus:ring-blue-500 focus:ring-offset-slate-950"
               />
-              <label htmlFor="interactive-mode" className="text-[10px] text-slate-400 font-mono">
-                {lang === 'zh' ? '开启交互式计划模式 (暂停等待编辑)' : 'Interactive Plan Mode (Pause for Editing)'}
+              <label htmlFor="interactive-mode" className="text-[9px] text-slate-400 font-mono truncate">
+                {lang === 'zh' ? '交互式计划' : 'Interactive Plan'}
               </label>
             </div>
             <button
               type="submit"
               disabled={submitting || !goalInput.trim()}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 disabled:border-transparent text-xs font-semibold text-white transition-all shadow-[0_0_15px_rgba(59,130,246,0.15)]"
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 disabled:border-transparent text-[11px] font-semibold text-white transition-all shadow-[0_0_12px_rgba(59,130,246,0.12)]"
             >
               {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Play className="w-3.5 h-3.5 fill-current" />
+                <Play className="w-3 h-3 fill-current" />
               )}
               {submitting ? t.planningDag : t.dispatchGoal}
             </button>
@@ -992,31 +1041,31 @@ export default function App() {
         </div>
 
         {/* Projects section title and controls */}
-        <div className="px-5 py-4 border-b border-cyber-border flex items-center justify-between">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-widest font-mono">{t.projects}</span>
-          <div className="flex items-center gap-1.5 relative">
+        <div className="px-3 py-2 border-b border-cyber-border flex items-center justify-between shrink-0">
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono">{t.projects}</span>
+          <div className="flex items-center gap-1 relative">
             <button 
               onClick={() => setProjectSortMode(prev => prev === 'name' ? 'date' : 'name')}
               title={projectSortMode === 'name' ? t.sortByAlphabet : t.sortByDate}
               className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-slate-300"
             >
-              <ArrowUpDown className="w-3.5 h-3.5" />
+              <ArrowUpDown className="w-3 h-3" />
             </button>
             <button 
               onClick={() => setIsCreateDropdownOpen(prev => !prev)}
               className="p-1 rounded hover:bg-slate-800 text-slate-500 hover:text-slate-300"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
             </button>
             {isCreateDropdownOpen && (
-              <div className="absolute right-0 top-7 w-32 bg-slate-900 border border-slate-800 rounded shadow-lg z-50 py-1 font-mono text-[11px]">
+              <div className="absolute right-0 top-6 w-32 bg-slate-900 border border-slate-800 rounded shadow-lg z-50 py-1 font-mono text-[11px]">
                 <button 
                   onClick={() => {
                     setIsCreateDropdownOpen(false);
                     setShowCreateModal(true);
                     handleSelectFolder();
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-855 text-slate-300 flex items-center gap-1.5"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-300 flex items-center gap-1.5"
                 >
                   <span>📁</span> {t.newProject}
                 </button>
@@ -1026,7 +1075,7 @@ export default function App() {
                     setNewProjectPath(getQuickStartPath());
                     setShowCreateModal(true);
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-850 text-slate-300 flex items-center gap-1.5"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-300 flex items-center gap-1.5"
                 >
                   <span>⚡</span> {t.quickStart}
                 </button>
@@ -1035,20 +1084,20 @@ export default function App() {
           </div>
         </div>
 
-        {/* Tree of Projects and Runs */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Tree of Projects and Runs — primary flex region */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2 space-y-2">
           {sortedProjects.length === 0 ? (
-            <div className="text-center py-6 text-xs text-slate-650 font-mono italic">
+            <div className="text-center py-4 text-[11px] text-slate-600 font-mono italic">
               {t.noProjects}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-1.5">
               {sortedProjects.map((proj) => {
                 const projDags = dagsByProject[proj.id] || [];
                 const isActiveProj = activeProjectId === proj.id;
                 
                 return (
-                  <div key={proj.id} className="space-y-1">
+                  <div key={proj.id} className="space-y-0.5">
                     {/* Project Folder Header */}
                     <button
                       onClick={() => {
@@ -1059,18 +1108,18 @@ export default function App() {
                           setSelectedDagId(null);
                         }
                       }}
-                      className={`w-full flex items-center justify-between text-left p-2 rounded text-xs font-semibold font-mono transition ${
+                      className={`w-full flex items-center justify-between text-left px-2 py-1.5 rounded text-[11px] font-semibold font-mono transition ${
                         isActiveProj 
                           ? 'bg-slate-900/60 text-blue-400' 
                           : 'text-slate-400 hover:text-slate-200 hover:bg-slate-950/20'
                       }`}
                     >
-                      <span className="truncate flex items-center gap-1.5">
-                        <span className="text-[14px]">📁</span>
-                        {proj.name}
+                      <span className="truncate flex items-center gap-1.5 min-w-0">
+                        <span className="text-[12px] shrink-0">📁</span>
+                        <span className="truncate">{proj.name}</span>
                       </span>
                       {projDags.length > 0 && (
-                        <span className="text-[9px] bg-slate-850 px-1 rounded text-slate-500 font-normal">
+                        <span className="text-[9px] bg-slate-800/80 px-1 rounded text-slate-500 font-normal shrink-0 ml-1">
                           {projDags.length}
                         </span>
                       )}
@@ -1078,9 +1127,9 @@ export default function App() {
 
                     {/* Conversations under active project */}
                     {isActiveProj && (
-                      <div className="space-y-1.5 pl-2 border-l border-slate-900 ml-3 py-1">
+                      <div className="space-y-0.5 pl-1.5 border-l border-slate-800/80 ml-2.5 py-0.5">
                         {projDags.length === 0 ? (
-                          <div className="pl-4 py-2 text-[10px] text-slate-600 font-mono italic">
+                          <div className="pl-2 py-1.5 text-[10px] text-slate-600 font-mono italic">
                             {t.noConversations}
                           </div>
                         ) : (
@@ -1090,19 +1139,19 @@ export default function App() {
                               onClick={() => {
                                 setSelectedDagId(d.dag_id);
                               }}
-                              className={`w-full text-left pl-3 pr-2 py-2 rounded text-[11px] flex flex-col gap-1 transition-all ${
+                              className={`w-full text-left pl-2 pr-1.5 py-1.5 rounded text-[11px] flex flex-col gap-0.5 transition-all ${
                                 selectedDagId === d.dag_id
-                                  ? 'bg-[#0f172a]/80 border border-slate-800 text-white font-medium shadow-[0_2px_8px_rgba(0,0,0,0.2)]'
-                                  : 'text-slate-555 hover:text-slate-350'
+                                  ? 'bg-slate-900/80 border border-slate-800 text-cyber-text font-medium shadow-[0_2px_8px_rgba(0,0,0,0.12)]'
+                                  : 'text-slate-500 hover:text-slate-300 border border-transparent'
                               }`}
                             >
-                              <div className="flex items-center justify-between font-mono text-[9px]">
-                                <span className="truncate max-w-[100px] text-slate-400">{d.dag_id}</span>
-                                <span className={`px-1.5 rounded text-[8px] uppercase font-bold ${getDagStatusColor(d.status)}`}>
+                              <div className="flex items-center justify-between font-mono text-[9px] gap-1">
+                                <span className="truncate min-w-0 text-slate-400">{d.dag_id}</span>
+                                <span className={`px-1 rounded text-[8px] uppercase font-bold shrink-0 ${getDagStatusColor(d.status)}`}>
                                   {d.status}
                                 </span>
                               </div>
-                              <span className="line-clamp-2 leading-snug text-slate-300 font-sans">
+                              <span className="line-clamp-1 leading-snug text-slate-300 font-sans text-[10px]">
                                 {d.goal}
                               </span>
                             </button>
@@ -1117,162 +1166,216 @@ export default function App() {
           )}
         </div>
 
-        {/* Capability Catalog */}
-        <div className="p-4 border-t border-cyber-border bg-slate-950/50 font-mono">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h4 className="text-[9px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-1">
-              <BookOpen className="w-3 h-3 text-emerald-400" /> {t.capabilityCatalog}
-            </h4>
-            {capabilities?.diagnostics && (
-              <span
-                title={capabilityDiagnosticSummary}
-                className={`px-1.5 py-0.5 rounded border text-[8px] font-bold uppercase flex items-center gap-1 ${
-                  capabilities.diagnostics.ok
-                    ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
-                    : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
-                }`}
-              >
-                {!capabilities.diagnostics.ok && <AlertTriangle className="w-2.5 h-2.5" />}
-                {capabilities.diagnostics.ok
-                  ? t.capabilityOk
-                  : `${capabilities.diagnostics.warning_count} ${t.capabilityWarnings}`}
-              </span>
+        {/* Bottom system panels — collapsible, summary always visible */}
+        <div className="shrink-0 border-t border-cyber-border bg-slate-950/60 font-mono">
+          {/* Capability Catalog (collapsed by default) */}
+          <div className="border-b border-cyber-border/60">
+            <button
+              type="button"
+              onClick={() => setCapabilityExpanded((v) => !v)}
+              title={capabilityExpanded ? t.collapseSection : t.expandSection}
+              className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-slate-900/40 transition-colors"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                {capabilityExpanded
+                  ? <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />
+                  : <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />}
+                <BookOpen className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest truncate">
+                  {t.capabilityCatalog}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {capabilities && !capabilityExpanded && (
+                  <span className="text-[9px] text-slate-500 tabular-nums">
+                    {capabilities.profiles.length}P · {capabilities.skills.length}S · {capabilities.allowed_tools.length}T
+                  </span>
+                )}
+                {capabilities?.diagnostics && (
+                  <span
+                    title={capabilityDiagnosticSummary}
+                    className={`px-1 py-0.5 rounded border text-[8px] font-bold uppercase flex items-center gap-0.5 ${
+                      capabilities.diagnostics.ok
+                        ? 'border-emerald-500/20 bg-emerald-950/10 text-emerald-300'
+                        : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                    }`}
+                  >
+                    {!capabilities.diagnostics.ok && <AlertTriangle className="w-2.5 h-2.5" />}
+                    {capabilities.diagnostics.ok
+                      ? t.capabilityOk
+                      : capabilities.diagnostics.warning_count}
+                  </span>
+                )}
+              </div>
+            </button>
+            {capabilityExpanded && (
+              <div className="px-3 pb-2.5 max-h-48 overflow-y-auto">
+                {capabilities ? (
+                  <div className="space-y-2">
+                    {/* Compact metric row */}
+                    <div className="grid grid-cols-4 gap-1">
+                      <div className="rounded border border-emerald-500/20 bg-emerald-950/10 px-1.5 py-1 text-center">
+                        <div className="text-[8px] text-slate-500 truncate">{t.capabilityProfiles}</div>
+                        <div className="text-[11px] font-bold text-emerald-300">{capabilities.profiles.length}</div>
+                      </div>
+                      <div className="rounded border border-blue-500/20 bg-blue-950/10 px-1.5 py-1 text-center">
+                        <div className="text-[8px] text-slate-500 truncate">{t.capabilitySkills}</div>
+                        <div className="text-[11px] font-bold text-blue-300">{capabilities.skills.length}</div>
+                      </div>
+                      <div className="rounded border border-cyan-500/20 bg-cyan-950/10 px-1.5 py-1 text-center">
+                        <div className="text-[8px] text-slate-500 truncate flex items-center justify-center gap-0.5">
+                          <Wrench className="w-2 h-2" /> {t.capabilityTools}
+                        </div>
+                        <div className="text-[11px] font-bold text-cyan-300">{capabilities.allowed_tools.length}</div>
+                      </div>
+                      <div className="rounded border border-violet-500/20 bg-violet-950/10 px-1.5 py-1 text-center">
+                        <div className="text-[8px] text-slate-500 truncate flex items-center justify-center gap-0.5">
+                          <Network className="w-2 h-2" /> {t.capabilityPatterns}
+                        </div>
+                        <div className="text-[11px] font-bold text-violet-300">{capabilities.dag_patterns?.length || 0}</div>
+                      </div>
+                    </div>
+                    {/* Gate modes as compact chips */}
+                    <div className="flex flex-wrap gap-1">
+                      <span className="px-1.5 py-0.5 rounded border border-amber-500/20 bg-amber-950/10 text-[8px] text-amber-300 uppercase">
+                        Q:{String(capabilities.planning_quality_gate?.mode || 'warn')}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-rose-500/20 bg-rose-950/10 text-[8px] text-rose-300 uppercase">
+                        C:{String(capabilities.capability_label_gate?.mode || 'warn')}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-cyan-500/20 bg-cyan-950/10 text-[8px] text-cyan-300 uppercase">
+                        B:{String(capabilities.context_budget_gate?.mode || 'warn')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 max-h-14 overflow-y-auto">
+                      {capabilities.profiles.slice(0, 8).map((profile) => (
+                        <span
+                          key={profile.name}
+                          title={`${profile.description}\nRoute: ${profile.execution_route.worker_pool || 'default'}\nModel: ${profile.model_policy?.provider || 'default'}/${profile.model_policy?.model || 'default'}\nHooks: ${(profile.hook_policy?.required_hooks || []).join(', ') || 'default'}\nSkills: ${profile.default_skills.join(', ')}\nTemplate: ${profile.planning_template ? 'yes' : 'no'}\nContext: ${profile.context_files.join(', ') || 'none'}`}
+                          className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-[9px] text-slate-400"
+                        >
+                          {profile.name}
+                        </span>
+                      ))}
+                    </div>
+                    {workerLanes.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500">
+                          {t.laneHealth}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1 max-h-20 overflow-y-auto">
+                          {workerLanes.slice(0, 6).map((lane) => {
+                            const meta = getLaneStatusMeta(lane.status);
+                            return (
+                              <div key={lane.worker_pool} className="flex items-center justify-between gap-2 rounded border border-slate-900 bg-slate-950 px-1.5 py-1">
+                                <div className="min-w-0">
+                                  <div className="truncate text-[9px] font-bold text-cyan-300" title={lane.worker_pool}>
+                                    {lane.worker_pool}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="text-[8px] text-slate-500">
+                                    {lane.online_workers || lane.compatible_workers}
+                                  </span>
+                                  <span className={`rounded border px-1 py-0.5 text-[7px] font-bold uppercase ${meta.className}`}>
+                                    {meta.label}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-slate-600 italic py-1">{t.noCapabilities}</p>
+                )}
+              </div>
             )}
           </div>
-          {capabilities ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-1.5">
-                <div className="rounded border border-emerald-500/20 bg-emerald-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500">{t.capabilityProfiles}</div>
-                  <div className="text-xs font-bold text-emerald-300">{capabilities.profiles.length}</div>
-                </div>
-                <div className="rounded border border-blue-500/20 bg-blue-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500">{t.capabilitySkills}</div>
-                  <div className="text-xs font-bold text-blue-300">{capabilities.skills.length}</div>
-                </div>
-                <div className="rounded border border-cyan-500/20 bg-cyan-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500 flex items-center gap-1">
-                    <Wrench className="w-2.5 h-2.5" /> {t.capabilityTools}
-                  </div>
-                  <div className="text-xs font-bold text-cyan-300">{capabilities.allowed_tools.length}</div>
-                </div>
-                <div className="rounded border border-violet-500/20 bg-violet-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500 flex items-center gap-1">
-                    <Network className="w-2.5 h-2.5" /> {t.capabilityPatterns}
-                  </div>
-                  <div className="text-xs font-bold text-violet-300">{capabilities.dag_patterns?.length || 0}</div>
-                </div>
-                <div className="rounded border border-amber-500/20 bg-amber-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500">{t.qualityGate}</div>
-                  <div className="text-xs font-bold text-amber-300 uppercase">
-                    {String(capabilities.planning_quality_gate?.mode || 'warn')}
-                  </div>
-                </div>
-                <div className="rounded border border-rose-500/20 bg-rose-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500">{t.capabilityGate}</div>
-                  <div className="text-xs font-bold text-rose-300 uppercase">
-                    {String(capabilities.capability_label_gate?.mode || 'warn')}
-                  </div>
-                </div>
-                <div className="rounded border border-cyan-500/20 bg-cyan-950/10 px-2 py-1.5">
-                  <div className="text-[9px] text-slate-500">{t.contextBudgetGate}</div>
-                  <div className="text-xs font-bold text-cyan-300 uppercase">
-                    {String(capabilities.context_budget_gate?.mode || 'warn')}
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
-                {capabilities.profiles.slice(0, 8).map((profile) => (
-                  <span
-                    key={profile.name}
-                    title={`${profile.description}\nRoute: ${profile.execution_route.worker_pool || 'default'}\nModel: ${profile.model_policy?.provider || 'default'}/${profile.model_policy?.model || 'default'}\nHooks: ${(profile.hook_policy?.required_hooks || []).join(', ') || 'default'}\nSkills: ${profile.default_skills.join(', ')}\nTemplate: ${profile.planning_template ? 'yes' : 'no'}\nContext: ${profile.context_files.join(', ') || 'none'}`}
-                    className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-[9px] text-slate-350"
-                  >
-                    {profile.name}
-                  </span>
-                ))}
-              </div>
-              {workerLanes.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
-                    {t.laneHealth}
-                  </div>
-                  <div className="grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto">
-                    {workerLanes.slice(0, 8).map((lane) => {
-                      const meta = getLaneStatusMeta(lane.status);
-                      return (
-                        <div key={lane.worker_pool} className="flex items-center justify-between gap-2 rounded border border-slate-900 bg-slate-950 px-2 py-1.5">
-                          <div className="min-w-0">
-                            <div className="truncate text-[10px] font-bold text-cyan-300" title={lane.worker_pool}>
-                              {lane.worker_pool}
-                            </div>
-                            <div className="truncate text-[8px] text-slate-600" title={lane.profiles.join(', ')}>
-                              {lane.profiles.join(', ') || '*'}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[9px] text-slate-500">
-                              {lane.online_workers || lane.compatible_workers}
-                            </span>
-                            <span className={`rounded border px-1.5 py-0.5 text-[8px] font-bold uppercase ${meta.className}`}>
-                              {meta.label}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-[10px] text-slate-600 italic">{t.noCapabilities}</p>
-          )}
-        </div>
 
-        {/* Worker Heartbeats */}
-        <div className="p-4 border-t border-cyber-border bg-slate-950/60 font-mono">
-          <h4 className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-2 flex items-center gap-1">
-            <Cpu className="w-3 h-3 text-blue-400" /> {t.activeWorkers}
-          </h4>
-          {workers.length === 0 ? (
-            <p className="text-[10px] text-slate-600 italic">{t.noDaemons}</p>
-          ) : (
-            <div className="space-y-2 max-h-40 overflow-y-auto">
-              {workersByPool.map(([pool, poolWorkers]) => (
-                <div key={pool} className="rounded border border-slate-900 bg-slate-950/70">
-                  <div className="flex items-center justify-between border-b border-slate-900 px-2 py-1">
-                    <span className="text-[9px] uppercase tracking-widest text-slate-500">{t.workerPool}</span>
-                    <span className="max-w-[130px] truncate text-[10px] font-bold text-cyan-300" title={pool}>
-                      {pool}
+          {/* Worker Heartbeats (collapsed by default) */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setWorkersExpanded((v) => !v)}
+              title={workersExpanded ? t.collapseSection : t.expandSection}
+              className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-slate-900/40 transition-colors"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                {workersExpanded
+                  ? <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />
+                  : <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />}
+                <Cpu className="w-3 h-3 text-blue-400 shrink-0" />
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest truncate">
+                  {t.activeWorkers}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {workers.length > 0 && (
+                  <>
+                    <span className={`w-1.5 h-1.5 rounded-full ${
+                      workers.some((w) => w.status !== 'IDLE') ? 'bg-emerald-500 animate-pulse' : 'bg-cyan-500'
+                    }`} />
+                    <span className="text-[9px] text-slate-400 tabular-nums">
+                      {workers.length}
+                      {workers.some((w) => w.status !== 'IDLE') && (
+                        <span className="text-emerald-400 ml-0.5">
+                          · {workers.filter((w) => w.status !== 'IDLE').length} busy
+                        </span>
+                      )}
                     </span>
-                  </div>
-                  <div className="space-y-1 p-1.5">
-                    {poolWorkers.map((w) => (
-                      <div key={w.worker_id} className="flex items-center justify-between gap-2 text-[10px] text-slate-300">
-                        <div className="min-w-0">
-                          <div className="font-bold text-blue-400/90 truncate max-w-[135px]" title={w.worker_id}>{w.worker_id}</div>
-                          <div className="text-[8px] text-slate-600 truncate max-w-[150px]" title={w.task_id || t.idleWorker}>
-                            {w.task_id ? `${t.currentTask}: ${w.task_id}` : t.idleWorker}
-                          </div>
+                  </>
+                )}
+                {workers.length === 0 && (
+                  <span className="text-[9px] text-slate-600">0</span>
+                )}
+              </div>
+            </button>
+            {workersExpanded && (
+              <div className="px-3 pb-2.5 max-h-36 overflow-y-auto">
+                {workers.length === 0 ? (
+                  <p className="text-[10px] text-slate-600 italic py-1">{t.noDaemons}</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {workersByPool.map(([pool, poolWorkers]) => (
+                      <div key={pool} className="rounded border border-slate-900 bg-slate-950/70">
+                        <div className="flex items-center justify-between border-b border-slate-900 px-1.5 py-0.5">
+                          <span className="text-[8px] uppercase tracking-widest text-slate-500">{t.workerPool}</span>
+                          <span className="max-w-[140px] truncate text-[9px] font-bold text-cyan-300" title={pool}>
+                            {pool}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className={`w-1.5 h-1.5 rounded-full ${w.status === 'IDLE' ? 'bg-cyan-500' : 'bg-emerald-500 animate-ping'}`} />
-                          <span className={`text-[9px] font-semibold ${w.status === 'IDLE' ? 'text-cyan-300' : 'text-emerald-400'}`}>{w.status}</span>
+                        <div className="space-y-0.5 p-1">
+                          {poolWorkers.map((w) => (
+                            <div key={w.worker_id} className="flex items-center justify-between gap-1.5 text-[10px] text-slate-300">
+                              <div className="min-w-0">
+                                <div className="font-bold text-blue-400/90 truncate" title={w.worker_id}>{w.worker_id}</div>
+                                <div className="text-[8px] text-slate-600 truncate" title={w.task_id || t.idleWorker}>
+                                  {w.task_id ? `${t.currentTask}: ${w.task_id}` : t.idleWorker}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className={`w-1.5 h-1.5 rounded-full ${w.status === 'IDLE' ? 'bg-cyan-500' : 'bg-emerald-500 animate-ping'}`} />
+                                <span className={`text-[8px] font-semibold ${w.status === 'IDLE' ? 'text-cyan-300' : 'text-emerald-400'}`}>{w.status}</span>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
       </div>
 
       {/* 2. Main Work Panel */}
-      <div className="flex-1 flex flex-col h-full bg-[#04060b]">
+      <div className="flex-1 flex flex-col h-full theme-main">
         
         {/* Top Navbar */}
         <div className="h-16 border-b border-cyber-border px-6 flex items-center justify-between bg-cyber-panel/40 backdrop-blur-md relative z-30">
@@ -1282,7 +1385,7 @@ export default function App() {
             <div className="relative">
               <button 
                 onClick={() => setIsDropdownOpen(prev => !prev)}
-                className="flex items-center gap-1.5 text-xs font-bold font-mono text-slate-300 hover:text-white transition px-2.5 py-1.5 rounded bg-slate-900/50 border border-slate-900/50 hover:border-slate-700"
+                className="flex items-center gap-1.5 text-xs font-bold font-mono text-slate-300 hover:text-cyber-text transition px-2.5 py-1.5 rounded bg-slate-900/50 border border-slate-900/50 hover:border-slate-700"
               >
                 <span>📁</span> {activeProject?.name || t.switchWorkspace} 
                 <span className="text-[9px] text-slate-500 scale-90 font-normal">▼</span>
@@ -1489,12 +1592,37 @@ export default function App() {
             )}
           </div>
 
-          {/* Navigation & Language Toggle */}
-          <div className="flex items-center gap-4">
+          {/* Navigation, Design Judge, Theme & Language Toggle */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowDesignJudge(true)}
+              title={t.designJudge}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold font-mono border border-violet-500/30 bg-violet-950/20 text-violet-300 hover:text-violet-200 hover:border-violet-400/50 transition"
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.designJudge}</span>
+            </button>
+
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? t.themeLight : t.themeDark}
+              aria-label={theme === 'dark' ? t.themeLight : t.themeDark}
+              className="p-1.5 rounded-md border border-slate-700 bg-slate-900/60 text-slate-400 hover:text-amber-400 hover:border-slate-500 transition"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+            </button>
+
             {/* Language Toggle Button */}
             <button
               onClick={() => setLang(prev => prev === 'zh' ? 'en' : 'zh')}
-              className="px-2.5 py-1.5 rounded-md text-xs font-semibold font-mono border border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200 hover:border-slate-500 transition shadow-[0_0_10px_rgba(255,255,255,0.02)]"
+              className="px-2.5 py-1.5 rounded-md text-xs font-semibold font-mono border border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200 hover:border-slate-500 transition"
             >
               {lang === 'zh' ? 'EN' : '中文'}
             </button>
@@ -1544,9 +1672,9 @@ export default function App() {
                     fitView
                     minZoom={0.2}
                     maxZoom={1.5}
-                    className="bg-black/20"
+                    className="theme-code-bg"
                   >
-                    <Background color="#1e293b" gap={24} size={1} />
+                    <Background color={theme === 'light' ? '#cbd5e1' : '#1e293b'} gap={24} size={1} />
                     <Controls className="!bg-slate-900 !border-slate-800 !text-slate-400 fill-current hover:!bg-slate-800" />
                     <MiniMap 
                       nodeColor={(n) => {
@@ -1555,17 +1683,17 @@ export default function App() {
                           case 'FAILED': return '#ef4444';
                           case 'RUNNING': return '#3b82f6';
                           case 'SUSPENDED': return '#f59e0b';
-                          default: return '#334155';
+                          default: return theme === 'light' ? '#94a3b8' : '#334155';
                         }
                       }}
-                      maskColor="rgba(8, 12, 20, 0.7)"
+                      maskColor={theme === 'light' ? 'rgba(248, 250, 252, 0.75)' : 'rgba(8, 12, 20, 0.7)'}
                       className="!bg-slate-950 !border-slate-800"
                     />
                   </ReactFlow>
                 </div>
               ) : (
                 <div className="w-full h-full flex items-center justify-center flex-col gap-3 text-slate-500">
-                  <Compass className="w-12 h-12 text-slate-800 animate-spin" />
+                  <Compass className="w-12 h-12 text-slate-600 animate-spin" />
                   <span className="font-mono text-xs italic">{t.selectPrompt}</span>
                 </div>
               )
@@ -1582,7 +1710,7 @@ export default function App() {
           ) : (
             /* Clean Center Placeholder State (Original) */
             <div className="w-full h-full flex items-center justify-center flex-col gap-3 text-slate-500">
-              <Compass className="w-12 h-12 text-slate-800 animate-spin" />
+              <Compass className="w-12 h-12 text-slate-600 animate-spin" />
               <span className="font-mono text-xs italic">{t.selectPrompt}</span>
             </div>
           )}
@@ -1594,6 +1722,13 @@ export default function App() {
       {/* Floating HITL Security Gate Alert */}
       <HITLGate requests={hitlRequests} onRespond={handleHITLResponse} lang={lang} />
 
+      {/* Design Judge drawer (LangGraph parallel proposals + judge) */}
+      <DesignJudgePanel
+        open={showDesignJudge}
+        onClose={() => setShowDesignJudge(false)}
+        lang={lang}
+      />
+
       {/* Node Execution Result Drawer */}
       <NodeResultPanel 
         nodeId={selectedNodeId} 
@@ -1604,18 +1739,18 @@ export default function App() {
 
       {/* 3. Create Project Modal Dialog */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
-          <div className="w-[480px] bg-[#0b0f19] border border-slate-850 rounded-xl shadow-2xl p-6 font-sans relative">
+        <div className="fixed inset-0 theme-overlay backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
+          <div className="w-[480px] theme-modal border border-cyber-border rounded-xl shadow-2xl p-6 font-sans relative">
             <button 
               onClick={() => {
                 setShowCreateModal(false);
                 setNewProjectPath('');
               }}
-              className="absolute right-4 top-4 text-slate-500 hover:text-slate-350 text-sm font-bold transition"
+              className="absolute right-4 top-4 text-slate-500 hover:text-slate-300 text-sm font-bold transition"
             >
               ✕
             </button>
-            <h3 className="text-base font-bold text-slate-100 mb-4 tracking-wide">{t.createProject}</h3>
+            <h3 className="text-base font-bold text-cyber-text mb-4 tracking-wide">{t.createProject}</h3>
             
             <div className="space-y-4">
               <label className="block text-[10px] font-bold text-slate-450 uppercase tracking-widest font-mono">
