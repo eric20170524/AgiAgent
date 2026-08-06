@@ -23,7 +23,7 @@ for _p in (str(_NANOMATE_ROOT), str(_NANOMATE_ROOT / "nanobot_core")):
         sys.path.insert(0, _p)
 
 DEFAULT_OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "anthropic/claude-sonnet-4.6"
+DEFAULT_MODEL = "anthropic/claude-sonnet-5"
 
 
 class OpenRouterNotConfiguredError(RuntimeError):
@@ -34,7 +34,7 @@ def normalize_openrouter_model(model: str | None) -> str:
     """
     Normalize model id for LiteLLM OpenRouter gateway.
 
-    Pass OpenRouter-style ids like ``anthropic/claude-sonnet-4.6``.
+    Pass OpenRouter-style ids like ``anthropic/claude-sonnet-5``.
     Strip a leading ``openrouter/`` if present to avoid double-prefixing
     (LiteLLMProvider adds ``openrouter/`` when provider_name=openrouter).
     """

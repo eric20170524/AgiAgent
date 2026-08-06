@@ -17,8 +17,8 @@ from packages.shared.design_judge_graph import _extract_json_object, LANGGRAPH_A
 
 
 def test_normalize_strips_openrouter_prefix():
-    assert normalize_openrouter_model("openrouter/anthropic/claude-sonnet-4.6") == "anthropic/claude-sonnet-4.6"
-    assert normalize_openrouter_model("anthropic/claude-sonnet-4.6") == "anthropic/claude-sonnet-4.6"
+    assert normalize_openrouter_model("openrouter/anthropic/claude-sonnet-5") == "anthropic/claude-sonnet-5"
+    assert normalize_openrouter_model("anthropic/claude-sonnet-5") == "anthropic/claude-sonnet-5"
     assert normalize_openrouter_model("openrouter/x-ai/grok-4.5") == "x-ai/grok-4.5"
     assert normalize_openrouter_model("  ") != ""
     assert normalize_openrouter_model(None) != ""

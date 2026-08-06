@@ -4,7 +4,7 @@
   "notes": [
     "Model ids are OpenRouter-style (provider/model). Do NOT prefix with openrouter/ — LiteLLM gateway adds it.",
     "Actual availability depends on your OpenRouter account, region, ToS, and model lifecycle.",
-    "Catalog is a curated recommendation list (2026-08); custom model ids are still accepted by the API.",
+    "Catalog curated for 2026-08 OpenRouter latest flagships; custom model ids are still accepted by the API.",
     "Use POST /api/design-judge/probe-models or the UI 'Probe models' button to verify live access."
   ],
   "defaults": {
@@ -29,18 +29,18 @@
   },
   "models": [
     {
-      "id": "anthropic/claude-opus-4.6",
-      "name": "Claude Opus 4.6",
+      "id": "anthropic/claude-opus-5",
+      "name": "Claude Opus 5",
       "vendor": "Anthropic",
       "tags": ["language", "coding", "judge", "flagship"],
-      "role_hint": "Best as Judge or flagship designer for complex long-horizon work"
+      "role_hint": "Anthropic flagship for demanding reasoning, coding, and long-horizon agent work"
     },
     {
-      "id": "anthropic/claude-sonnet-4.6",
-      "name": "Claude Sonnet 4.6",
+      "id": "anthropic/claude-sonnet-5",
+      "name": "Claude Sonnet 5",
       "vendor": "Anthropic",
       "tags": ["language", "coding", "judge", "workhorse"],
-      "role_hint": "Strong coding workhorse; good designer or cost-aware judge"
+      "role_hint": "Latest Sonnet-class workhorse; strong designer or cost-aware judge"
     },
     {
       "id": "x-ai/grok-4.5",
@@ -71,11 +71,11 @@
       "role_hint": "High-throughput general model; good parallel designer"
     },
     {
-      "id": "google/gemini-2.5-pro",
-      "name": "Gemini 2.5 Pro",
+      "id": "google/gemini-3.1-pro-preview",
+      "name": "Gemini 3.1 Pro Preview",
       "vendor": "Google",
-      "tags": ["language", "coding", "long-context"],
-      "role_hint": "Long-context language + coding designer"
+      "tags": ["language", "coding", "long-context", "multimodal"],
+      "role_hint": "Latest Gemini Pro frontier for multimodal reasoning and agentic coding"
     },
     {
       "id": "deepseek/deepseek-v4-pro",
@@ -96,7 +96,7 @@
       "name": "Qwen3.8 Max",
       "vendor": "Alibaba Qwen",
       "tags": ["language", "coding", "multimodal", "agentic"],
-      "role_hint": "Multimodal reasoning / agentic designer"
+      "role_hint": "Latest Qwen3.8 flagship multimodal reasoning / agentic designer"
     },
     {
       "id": "poolside/laguna-s-2.1",
@@ -106,11 +106,11 @@
       "role_hint": "Coding-agent specialist (Terminal-Bench oriented)"
     },
     {
-      "id": "z-ai/glm-4.5",
-      "name": "GLM-4.5",
+      "id": "z-ai/glm-5.2",
+      "name": "GLM 5.2",
       "vendor": "Zhipu / Z.AI",
-      "tags": ["language", "coding", "budget"],
-      "role_hint": "Budget bilingual designer when available on OpenRouter"
+      "tags": ["language", "coding", "reasoning", "agentic"],
+      "role_hint": "Latest Z.ai flagship for long-horizon agent workflows and project-level SWE"
     }
   ]
 }

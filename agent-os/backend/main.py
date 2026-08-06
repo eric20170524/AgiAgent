@@ -70,7 +70,7 @@ class HITLResponseRequest(BaseModel):
 class DesignerSpecRequest(BaseModel):
     id: str = "designer"
     style: str = "通用"
-    model: str = "anthropic/claude-sonnet-4.6"
+    model: str = "anthropic/claude-sonnet-5"
 
 
 class DesignJudgeAttachment(BaseModel):

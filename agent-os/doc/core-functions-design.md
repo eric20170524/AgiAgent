@@ -31,7 +31,7 @@ Agent-OS 的核心功能围绕“目标提交、任务拆解、受控执行、�
 
 - 编排：`packages/shared/design_judge_graph.py`（LangGraph `Send` fan-out → designer 节点 → judge fan-in）。
 - LLM：**不自建 HTTP 客户端**；经 `packages/shared/openrouter_llm.py` 复用 NanoMate `LiteLLMProvider.chat_with_retry`，强制 `provider_name=openrouter`。
-- 模型目录：`config/openrouter_models.json`（OpenRouter 风格 id，如 `anthropic/claude-sonnet-4.6`；勿预置 `openrouter/` 前缀）。
+- 模型目录：`config/openrouter_models.json`（OpenRouter 风格 id，如 `anthropic/claude-sonnet-5`；勿预置 `openrouter/` 前缀）。
 - API：
   - `GET /api/design-judge/models` — 推荐模型 + OpenRouter 就绪状态
   - `GET /api/design-judge/health` — LangGraph / OpenRouter 健康
