@@ -87,5 +87,59 @@ NanoMate 现在从两个稳定位置加载技能：
    3. 在 Vertex Project ID 栏，填入您在第一步获取的真实项目 ID（替换掉 vertex-1）。
    4. 在 Vertex Location 栏，确保填的是模型所在的区域（如 global）。
 
-                                                                                                                                                                                                                                                                                                                   
- 
+---
+
+## ⚖️ AI 工程方案评审台 (Tribunal 对抗式审判引擎)
+
+NanoMate 内置了针对工程架构变更、技术选型与高危运维的 **多 Agent 对抗式审判引擎（Tribunal）**。系统基于跨模型家族异构对抗博弈，采用「盲审独立提案 → 红队质询取证 → 门禁判定与反共识压力推演 → 终审裁决」五阶段闭环，杜绝单一模型的谄媚盲从与逻辑漏洞。
+
+### 1. 核心功能与使用流程
+1. **绑定工程项目根目录**：在发起评审时选择或输入本地项目绝对路径（如 `D:/StudioProjects/my-app`），评审 Agent 将获得严格受限的只读文件检索取证能力（阻止任何写操作与外部网络穿透）。
+2. **选择评审场景模板**：
+   - **标准工程方案评审 (`default`)**：1 中立主持 + 2 提出者 + 2 批判者，权衡架构合理性与工程落地收益。
+   - **架构重构深度评审 (`architecture_review`)**：侧重模块接口边界、解耦性与回滚兜底。
+   - **高危变更与运维门禁 (`high_risk_ops`)**：1 提出者 vs 3 批判者，严格的一票否决与人工介入门禁。
+   - **技术选型对比评审 (`tech_selection`)**：3 提出者 vs 2 批判者，多方案选型优缺点权衡。
+3. **多席位独立供应商与模型配置**：
+   - 支持为 **中立者 (主持归纳)** 以及 **多个提出者 (方案设计)**、**多个批判者 (红队质询)** 分别指定不同的供应商与模型。
+   - 每个阵营支持动态 `+ 添加席位` 或移除（1~4 席），未配置时自动按跨模型家族（Google/OpenAI/Anthropic/DeepSeek）异构分配。
+   - 评审全程支持 SSE 实时事件流同步、中途干预（暂停/恢复/一票否决/强制裁决）、模型动态热替换（Hot-Swap）以及历史评审判例向量检索参考。
+
+### 2. 本机 CLI 供应商与模型配置说明
+系统原生集成本地已登录的 CLI 工具作为模型供应商，执行时处于本地无头只读受控进程树中，超时自动强杀隔离，无需手动配置外部 API Key：
+
+#### 🖥️ AGY 本机 CLI (`agy`)
+- **检测路径**：`~/.local/bin/agy` 或 `%LOCALAPPDATA%\agy\bin\agy.EXE`
+- **默认模型**：`gemini-4-neon-high`
+- **可用模型名称全集（检测到 27 个）**：
+  - **Gemini 4 系列**：
+    - `gemini-4-neon-high`（推荐默认）、`gemini-4-neon-xhigh`、`gemini-4-neon-medium`、`gemini-4-neon-low`
+    - `gemini-4-carbon-high`、`gemini-4-carbon-medium`、`gemini-4-carbon-low`
+    - `gemini-4-argon-high`、`gemini-4-argon-medium`、`gemini-4-argon-low`
+    - `gemini-4-hydrogen-xhigh`、`gemini-4-hydrogen-high`、`gemini-4-hydrogen-medium`、`gemini-4-hydrogen-low`
+    - `gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`、`gemini-pro-orchestrator-argon`
+  - **Gemini 3.8 系列（高性价比）**：
+    - `gemini-3.8-flash-high`、`gemini-3.8-flash-medium`、`gemini-3.8-flash-low`
+  - **Claude 5.5 系列**：
+    - `claude-opus-5-5-high`、`claude-opus-5-5-medium`、`claude-opus-5-5-low`
+    - `claude-sonnet-5-5-high`、`claude-sonnet-5-5-medium`、`claude-sonnet-5-5-low`
+  - **开源大模型**：
+    - `gpt-oss-120b-medium`
+
+#### 🖥️ Cursor Agent CLI (`cursor`)
+- **检测路径**：`cursor-agent.cmd`（`%LOCALAPPDATA%\cursor-agent\cursor-agent.cmd`）
+- **默认模型**：`auto`（推荐首选，由 Cursor 本地智能路由器根据任务自动匹配最佳可用模型）
+- **高频与常用模型名称（支持 280+ 个候选模型）**：
+  - **自动与主力推荐**：
+    - `auto`（推荐默认）
+  - **GPT-5 / Codex 代码推理系列**：
+    - `gpt-5.3-codex`、`gpt-5.3-codex-low`、`gpt-5.3-codex-high`、`gpt-5.3-codex-fast`、`gpt-5.2`、`gpt-5.6-sol-high`
+  - **Claude 深度思考系列**：
+    - `claude-opus-5-thinking-high`、`claude-sonnet-5-thinking-high`、`claude-fable-5-thinking-high`
+  - **Grok 系列**：
+    - `grok-4.7-low`、`grok-4.7-medium`、`grok-4.7-high`、`cursor-grok-4.5-high`
+  - **Composer 系列**：
+    - `composer-2.5`、`composer-1`
+
+> 💡 **提示**：在前端界面的席位配置下拉框中选择 `Cursor 本机 CLI` 或 `AGY 本机 CLI` 时，系统会自动从本机动态枚举所有当前已授权可用的模型列表，并在输入框下拉建议中直接选择。
+
