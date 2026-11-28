@@ -222,6 +222,7 @@ __marimo__/
 poetry.lock
 botpy.log
 tests/
+!NanoMate/tests/
 node_modules/
 package-lock.json
 docker-compose.yml

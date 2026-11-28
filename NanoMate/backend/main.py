@@ -64,7 +64,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from app.api.v1.endpoints import nanobot, llm_proxy, engineering, license as license_endpoint
+from app.api.v1.endpoints import nanobot, llm_proxy, engineering, tribunal, license as license_endpoint
 from app.utils.logger import get_logger, api_logger
 
 # 创建根日志记录器，合并写入 nanobot.log
@@ -178,6 +178,13 @@ async def global_exception_handler(request: Request, exc: Exception):
 async def startup_event():
     """应用启动时执行的钩子"""
     try:
+        from nanomate_ext.tribunal.integration import register_tribunal_extension
+        register_tribunal_extension()
+        root_logger.info("Tribunal extension registered.")
+    except Exception as e:
+        root_logger.warning(f"Failed to register Tribunal extension: {e}")
+
+    try:
         from app.services.nanobot import get_cli
         service = get_cli()
         status = service.gateway_status()
@@ -199,6 +206,12 @@ async def startup_event():
 async def shutdown_event():
     """应用关闭时执行的钩子"""
     try:
+        from app.services.tribunal_service import get_tribunal_service
+        await get_tribunal_service().shutdown()
+    except Exception as e:
+        root_logger.warning(f"Error shutting down Tribunal service: {e}")
+
+    try:
         from app.services.nanobot import get_cli
         service = get_cli()
         root_logger.info("Stopping nanobot daemon processes...")
@@ -215,6 +228,7 @@ app.include_router(license_endpoint.router, prefix="/api/v1/license", tags=["lic
 app.include_router(nanobot.router, prefix="/api/v1/nanobot", tags=["nanomate"])
 app.include_router(llm_proxy.router, prefix="/api/v1/llm/v1", tags=["llm-proxy"])
 app.include_router(engineering.router, prefix="/api/v1/nanomate/engineering", tags=["engineering"])
+app.include_router(tribunal.router, prefix="/api/v1/tribunal", tags=["tribunal"])
 
 
 @app.get("/api/health")

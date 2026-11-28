@@ -2,9 +2,10 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { 
   FolderOpen, Play, CheckCircle2, Loader2, 
   ShieldAlert, FileText, ExternalLink, RefreshCw, 
-  XCircle, Info, ShieldCheck, Check, X
+  XCircle, Info, ShieldCheck, Check, X, Scale
 } from 'lucide-react';
 import { nanobotApi, EngineeringTaskStatus } from '../../../services/nanobotService';
+import { tribunalApi, EscalateHitlResponse } from '../../../services/tribunalService';
 import { useI18n } from '../../../i18n';
 
 export const EngineeringTaskPanel: React.FC = () => {
@@ -28,6 +29,8 @@ export const EngineeringTaskPanel: React.FC = () => {
   // Final report / history
   const [finalReport, setFinalReport] = useState<string | null>(null);
   const [artifacts, setArtifacts] = useState<any[]>([]);
+  const [escalatingTaskId, setEscalatingTaskId] = useState<string | null>(null);
+  const [escalatedByTask, setEscalatedByTask] = useState<Record<string, EscalateHitlResponse>>({});
 
   // Toast alert state
   const [toast, setToast] = useState<{
@@ -213,6 +216,45 @@ export const EngineeringTaskPanel: React.FC = () => {
     } catch (err) {
       showToast(`审批提交失败: ${err}`, 'error');
     }
+  };
+
+  const handleEscalateToTribunal = async (req: Record<string, any>) => {
+    const taskKey = String(req.task_id || 'default');
+    const actionText = [req.reason, req.command].filter(Boolean).join('\n') || taskKey;
+    setEscalatingTaskId(taskKey);
+    try {
+      showToast(t('tribunal.hitl.escalating'), 'info');
+      const res = await tribunalApi.escalateHitl({
+        action_text: actionText,
+        session_id: threadId,
+        context: {
+          dag_id: activeDagId || undefined,
+          project_id: projectId || undefined,
+          project_path: projectPath || undefined,
+          reason: req.reason,
+          command: req.command,
+        },
+        task_id: req.task_id,
+        project_path: projectPath.trim() || undefined,
+        workspace_path: projectPath.trim() || undefined,
+      });
+      setEscalatedByTask((prev) => ({ ...prev, [taskKey]: res }));
+      showToast(t('tribunal.hitl.escalateSuccess'), 'success');
+      window.dispatchEvent(
+        new CustomEvent('open-tribunal-case', { detail: { caseId: res.case_id } })
+      );
+    } catch (err: any) {
+      const detail = err?.message ? `: ${err.message}` : '';
+      showToast(`${t('tribunal.hitl.escalateFailed')}${detail}`, 'error');
+    } finally {
+      setEscalatingTaskId(null);
+    }
+  };
+
+  const handleOpenEscalatedCase = (caseId: string) => {
+    window.dispatchEvent(
+      new CustomEvent('open-tribunal-case', { detail: { caseId } })
+    );
   };
 
   // Open artifact file natively
@@ -449,32 +491,98 @@ export const EngineeringTaskPanel: React.FC = () => {
                   </div>
                 </div>
                 
-                {taskStatus.hitl_pending.map((req: any, idx: number) => (
-                  <div key={idx} className="bg-white border border-amber-200/55 rounded-lg p-2.5 text-xs space-y-2">
-                    {req.reason && <p className="text-slate-700 font-semibold">{req.reason}</p>}
-                    {req.command && (
-                      <div className="bg-slate-50 border border-slate-200 rounded p-1.5 font-mono text-[10px] text-slate-600 overflow-x-auto">
-                        {req.command}
+                {taskStatus.hitl_pending.map((req: any, idx: number) => {
+                  const taskKey = String(req.task_id || 'default');
+                  const isEscalating = escalatingTaskId === taskKey;
+                  const escalatedInfo = escalatedByTask[taskKey];
+
+                  return (
+                    <div key={idx} className="bg-white border border-amber-200/55 rounded-lg p-2.5 text-xs space-y-2">
+                      {req.reason && <p className="text-slate-700 font-semibold">{req.reason}</p>}
+                      {req.command && (
+                        <div className="bg-slate-50 border border-slate-200 rounded p-1.5 font-mono text-[10px] text-slate-600 overflow-x-auto">
+                          {req.command}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2 pt-1.5 justify-end">
+                        <button
+                          type="button"
+                          data-testid="tribunal-escalate-btn"
+                          onClick={() => handleEscalateToTribunal(req)}
+                          disabled={isEscalating}
+                          className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold rounded-lg transition-all flex items-center gap-1 disabled:opacity-50"
+                        >
+                          {isEscalating ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Scale size={13} />
+                          )}
+                          {isEscalating
+                            ? t('tribunal.hitl.escalating')
+                            : t('tribunal.hitl.escalateBtn')}
+                        </button>
+                        <button
+                          onClick={() => handleHitlDecision(req.task_id, 'reject')}
+                          className="px-3 py-1 bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-600 text-xs font-semibold rounded-lg transition-all flex items-center gap-1"
+                        >
+                          <X size={13} />
+                          拒绝 (Reject)
+                        </button>
+                        <button
+                          onClick={() => handleHitlDecision(req.task_id, 'approve')}
+                          className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-all shadow-md shadow-indigo-600/10 hover:shadow-indigo-600/20 flex items-center gap-1"
+                        >
+                          <Check size={13} />
+                          同意授权 (Approve)
+                        </button>
                       </div>
-                    )}
-                    <div className="flex gap-2 pt-1.5 justify-end">
-                      <button
-                        onClick={() => handleHitlDecision(req.task_id, 'reject')}
-                        className="px-3 py-1 bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-600 text-xs font-semibold rounded-lg transition-all flex items-center gap-1"
-                      >
-                        <X size={13} />
-                        拒绝 (Reject)
-                      </button>
-                      <button
-                        onClick={() => handleHitlDecision(req.task_id, 'approve')}
-                        className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-all shadow-md shadow-indigo-600/10 hover:shadow-indigo-600/20 flex items-center gap-1"
-                      >
-                        <Check size={13} />
-                        同意授权 (Approve)
-                      </button>
+
+                      {escalatedInfo && (
+                        <div
+                          data-testid="tribunal-hitl-summary-card"
+                          className="mt-2 bg-slate-50 border border-indigo-200 rounded-lg p-2.5 space-y-1.5 text-[11px]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-indigo-700 flex items-center gap-1">
+                              <Scale size={12} />
+                              {t('tribunal.hitl.escalatedTitle')}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
+                              {t('tribunal.hitl.riskLevel')}: {t(`tribunal.risk.${escalatedInfo.risk_level}`)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-slate-600 font-mono text-[10px]">
+                            <span>
+                              {t('tribunal.hitl.recommendation')}:{' '}
+                              {t(`tribunal.vote.${escalatedInfo.recommendation}`)}
+                            </span>
+                            <span>
+                              {t('tribunal.hitl.openBlockers')}: {escalatedInfo.open_blockers_count}
+                            </span>
+                            <span>
+                              {t('tribunal.hitl.approvalRatio')}:{' '}
+                              {Math.round(escalatedInfo.approval_ratio * 100)}%
+                            </span>
+                          </div>
+                          {escalatedInfo.summary && (
+                            <p className="text-slate-700 leading-relaxed">{escalatedInfo.summary}</p>
+                          )}
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              data-testid="tribunal-open-case-btn"
+                              onClick={() => handleOpenEscalatedCase(escalatedInfo.case_id)}
+                              className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-semibold transition-colors"
+                            >
+                              <ExternalLink size={12} />
+                              {t('tribunal.hitl.openCaseBtn')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

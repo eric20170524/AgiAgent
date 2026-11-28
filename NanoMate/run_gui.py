@@ -280,6 +280,20 @@ class API:
             logger.error(f"Failed to open log file: {e}")
             return {"status": "error", "error": str(e)}
 
+    def select_project_directory(self):
+        """Open native folder picker dialog for selecting a project root directory."""
+        global gui_window
+        if not gui_window:
+            return {"status": "error", "error": "GUI window is not initialized"}
+        try:
+            result = gui_window.create_file_dialog(webview.FOLDER_DIALOG)
+            if result and len(result) > 0:
+                return {"status": "success", "path": str(result[0])}
+            return {"status": "cancelled"}
+        except Exception as e:
+            logger.error(f"Failed to select project directory: {e}")
+            return {"status": "error", "error": str(e)}
+
 def on_closing():
     global really_quit, gui_window
     if really_quit:

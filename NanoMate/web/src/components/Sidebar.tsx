@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { History, MessageSquare, Terminal, Bot, LayoutDashboard, Hexagon, User, Languages } from 'lucide-react';
+import { History, MessageSquare, Terminal, Bot, LayoutDashboard, Hexagon, User, Languages, Scale } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { getSessions } from '../services/nanobotService';
 
 interface SidebarProps {
   activePage: string;
-  setActivePage: (page: 'chat' | 'dashboard') => void;
+  setActivePage: (page: 'chat' | 'dashboard' | 'tribunal') => void;
 }
 
 const LanguageSwitcher: React.FC = () => {
@@ -96,6 +96,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ activePage, setActivePage }) =
         >
           <LayoutDashboard size={18} className={activePage === 'dashboard' ? 'text-indigo-600' : 'text-slate-400'} />
           <span>{t('app.dashboard')}</span>
+        </button>
+        <button
+          data-testid="tribunal-nav-btn"
+          onClick={() => setActivePage('tribunal')}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+            activePage === 'tribunal'
+              ? 'bg-indigo-50 text-indigo-700 shadow-sm border border-indigo-100/50'
+              : 'text-slate-600 hover:bg-slate-100 border border-transparent'
+          }`}
+        >
+          <Scale size={18} className={activePage === 'tribunal' ? 'text-indigo-600' : 'text-slate-400'} />
+          <span>{t('app.tribunal')}</span>
         </button>
       </div>
 

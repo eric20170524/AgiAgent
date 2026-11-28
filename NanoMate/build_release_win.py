@@ -175,8 +175,6 @@ def main():
     # 复制 GUI 入口文件
     print("  Copying GUI entry points...")
     shutil.copy(root_dir / "run_gui.py", dist_dir / "run_gui.py")
-    if (root_dir / "run_gui_win.py").exists():
-        shutil.copy(root_dir / "run_gui_win.py", dist_dir / "run_gui_win.py")
     if (root_dir / "run_nanomate.py").exists():
         shutil.copy(root_dir / "run_nanomate.py", dist_dir / "run_nanomate.py")
 
@@ -541,7 +539,7 @@ set "PATH=%TARGET_DIR%\tools;%PATH%"
 :: This preserves the Console Handle required by winpty/ptyprocess but hides the CMD window.
 (
     echo Set oWS = WScript.CreateObject^("WScript.Shell"^)
-    echo sCmd = "cmd /c " ^& Chr^(34^) ^& ".venv\Scripts\python.exe run_gui_win.py > logs\gui.log 2>&1" ^& Chr^(34^)
+    echo sCmd = "cmd /c " ^& Chr^(34^) ^& ".venv\Scripts\python.exe run_gui.py > logs\gui.log 2>&1" ^& Chr^(34^)
     echo oWS.Run sCmd, 0, False
 ) > "!LAUNCH_VBS!"
 

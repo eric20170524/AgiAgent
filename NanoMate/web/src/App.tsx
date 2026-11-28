@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { NanobotChat, NanobotDashboard } from './pages/Nanobot';
+import { TribunalConsole } from './pages/Tribunal';
 import { Sidebar } from './components/Sidebar';
 import { JsonlViewerModal } from './components/JsonlViewerModal';
 import { licenseApi } from './services/nanobotService';
 
 const App: React.FC = () => {
-  const [activePage, setActivePage] = useState<'chat' | 'dashboard'>('chat');
+  const [activePage, setActivePage] = useState<'chat' | 'dashboard' | 'tribunal'>('chat');
+  const [externalTribunalCaseId, setExternalTribunalCaseId] = useState<string | null>(null);
   const [jsonlPath, setJsonlPath] = useState<string | null>(null);
   
   const [loadingLicense, setLoadingLicense] = useState(true);
@@ -33,8 +35,19 @@ const App: React.FC = () => {
       const customEvent = e as CustomEvent;
       setJsonlPath(customEvent.detail.path);
     };
+    const handleOpenTribunalCase = (e: Event) => {
+      const customEvent = e as CustomEvent<{ caseId?: string }>;
+      if (customEvent.detail?.caseId) {
+        setExternalTribunalCaseId(customEvent.detail.caseId);
+      }
+      setActivePage('tribunal');
+    };
     window.addEventListener('open-jsonl', handleOpenJsonl);
-    return () => window.removeEventListener('open-jsonl', handleOpenJsonl);
+    window.addEventListener('open-tribunal-case', handleOpenTribunalCase);
+    return () => {
+      window.removeEventListener('open-jsonl', handleOpenJsonl);
+      window.removeEventListener('open-tribunal-case', handleOpenTribunalCase);
+    };
   }, []);
 
   if (loadingLicense) {
@@ -94,6 +107,12 @@ const App: React.FC = () => {
         </div>
         <div className={`flex-1 flex flex-col min-h-0 ${activePage === 'dashboard' ? 'flex' : 'hidden'}`}>
           <NanobotDashboard />
+        </div>
+        <div className={`flex-1 flex flex-col min-h-0 h-full w-full ${activePage === 'tribunal' ? 'flex' : 'hidden'}`}>
+          <TribunalConsole
+            externalCaseId={externalTribunalCaseId}
+            onExternalCaseHandled={() => setExternalTribunalCaseId(null)}
+          />
         </div>
       </main>
       

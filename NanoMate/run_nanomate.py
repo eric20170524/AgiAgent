@@ -20,6 +20,13 @@ import logging
 from nanobot.cli.commands import app, agent
 import typer
 
+try:
+    from nanomate_ext.tribunal.integration import register_tribunal_extension
+
+    register_tribunal_extension()
+except Exception as _tribunal_exc:
+    logging.getLogger("nanomate").debug(f"Tribunal extension not loaded: {_tribunal_exc}")
+
 @app.command(name="chat", help="Interact with the agent directly, loading recent history")
 def chat_cmd(
     message: str = typer.Option(None, "--message", "-m", help="Message to send to the agent"),

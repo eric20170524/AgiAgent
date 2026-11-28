@@ -1,0 +1,1 @@
+export { TribunalConsole } from './TribunalConsole';
