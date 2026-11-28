@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
+  ChevronDown,
   Cpu,
   FolderOpen,
   History,
+  LayoutGrid,
+  ListChecks,
   Loader2,
+  Maximize2,
   Play,
   Plus,
   RefreshCw,
@@ -18,20 +23,30 @@ import { useI18n } from '../../i18n';
 import { ApiError } from '../../services/nanobotService';
 import {
   BoardEvent,
+  CriticSeatSpec,
   ExecuteVerdictResponse,
   NotifyChannelsResponse,
   PrecedentItem,
   SeatModelSpec,
   TribunalCaseSummary,
   TribunalCaseView,
+  TribunalPresetGroup,
   TribunalPresetItem,
   TribunalProviderItem,
   ValidateProjectPathResponse,
   tribunalApi,
 } from '../../services/tribunalService';
 import { GuardrailHeader } from './components/GuardrailHeader';
+import { HistoryDrawer } from './components/HistoryDrawer';
+import { IssueLedgerModal } from './components/IssueLedgerModal';
+import { IssueLedgerPanel } from './components/IssueLedgerPanel';
 import { LiveDocketStream } from './components/LiveDocketStream';
 import { RosterAndLedgerPanel } from './components/RosterAndLedgerPanel';
+import { VerdictHeroCard } from './components/VerdictHeroCard';
+import {
+  classifyHistoryOutcome,
+  formatShortOutcome,
+} from './components/tribunalFormatters';
 
 interface TribunalConsoleProps {
   externalCaseId?: string | null;
@@ -39,7 +54,36 @@ interface TribunalConsoleProps {
 }
 
 type SeatDraft = { provider_name: string; model: string };
+type DomainFilter = 'all' | 'engineering' | 'game';
 const MAX_ROLE_SEATS = 4;
+
+const PRESET_GROUP_ORDER = [
+  'engineering_ops',
+  'game_genre_gdd',
+  'game_specialized_gate',
+] as const;
+
+const FALLBACK_PRESET_CATALOG: Record<string, string[]> = {
+  engineering_ops: ['default', 'architecture_review', 'high_risk_ops', 'tech_selection'],
+  game_genre_gdd: [
+    'game_minigame_hybrid',
+    'game_indie_buyout',
+    'game_live_gaas',
+    'game_multiplayer_pvp',
+    'game_aaa_production',
+  ],
+  game_specialized_gate: [
+    'game_economy_numeric',
+    'game_level_performance',
+    'game_compliance_ai_gate',
+  ],
+};
+
+const isGroupInDomain = (groupId: string, domain: DomainFilter): boolean => {
+  if (domain === 'engineering') return groupId === 'engineering_ops';
+  if (domain === 'game') return groupId !== 'engineering_ops';
+  return true;
+};
 
 const createEmptySeatDraft = (): SeatDraft => ({ provider_name: '', model: '' });
 
@@ -54,10 +98,11 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
   externalCaseId,
   onExternalCaseHandled,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   // Reference metadata
   const [presets, setPresets] = useState<TribunalPresetItem[]>([]);
+  const [presetGroups, setPresetGroups] = useState<TribunalPresetGroup[]>([]);
   const [providers, setProviders] = useState<TribunalProviderItem[]>([]);
   const [defaultModels, setDefaultModels] = useState<Record<string, string>>({});
 
@@ -71,6 +116,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
   // Launcher drawer
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [topic, setTopic] = useState('');
+  const [domainFilter, setDomainFilter] = useState<DomainFilter>('all');
   const [preset, setPreset] = useState('default');
   const [maxRounds, setMaxRounds] = useState('3');
   const [maxCostUsd, setMaxCostUsd] = useState('0.50');
@@ -103,12 +149,19 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
   const [highlightedIssueId, setHighlightedIssueId] = useState<string | null>(null);
   const [executionResult, setExecutionResult] = useState<ExecuteVerdictResponse | null>(null);
   const [notifyResult, setNotifyResult] = useState<NotifyChannelsResponse | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<'combined' | 'docket' | 'ledger'>('combined');
+  const [jumpToVerdictTick, setJumpToVerdictTick] = useState(0);
+  const [hitlHighlighted, setHitlHighlighted] = useState(false);
+  const [deletingCaseId, setDeletingCaseId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'error' | 'success' | 'info';
     message: string;
   } | null>(null);
 
   const highlightTimerRef = useRef<number | null>(null);
+  const hitlTimerRef = useRef<number | null>(null);
 
   const showError = useCallback(
     (err: unknown, fallbackKey: string) => {
@@ -150,6 +203,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
       ]);
       const loadedPresets = presetsRes.presets || [];
       setPresets(loadedPresets);
+      setPresetGroups(presetsRes.groups || []);
       setProviders(providersRes.providers || []);
       setDefaultModels(providersRes.default_models || {});
       const loadedCases = casesRes.cases || [];
@@ -536,6 +590,87 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
     applyPresetDefaults(nextPreset, presets);
   };
 
+  const getGroupLabel = useCallback(
+    (groupId: string) => {
+      const i18nKey = `tribunal.presetGroup.${groupId}`;
+      const translated = t(i18nKey);
+      if (translated !== i18nKey) {
+        return translated;
+      }
+      const matched = presetGroups.find((g) => g.group_id === groupId);
+      if (matched) {
+        return locale === 'en'
+          ? matched.group_label_en || matched.group_label
+          : matched.group_label;
+      }
+      return groupId;
+    },
+    [locale, presetGroups, t]
+  );
+
+  const getPresetOptionLabel = useCallback(
+    (name: string, item?: TribunalPresetItem) => {
+      const i18nKey = `tribunal.preset.${name}`;
+      const translated = t(i18nKey);
+      if (translated !== i18nKey) {
+        return translated;
+      }
+      if (locale === 'en' && item?.title_en) {
+        return `${item.title_en} (${name})`;
+      }
+      return item?.display_label || item?.title || name;
+    },
+    [locale, t]
+  );
+
+  const buildGroupedPresets = useCallback(
+    (domain: DomainFilter) => {
+      const orderedGroupIds =
+        presetGroups.length > 0
+          ? presetGroups.map((g) => g.group_id)
+          : [...PRESET_GROUP_ORDER];
+
+      return orderedGroupIds
+        .filter((groupId) => isGroupInDomain(groupId, domain))
+        .map((groupId) => {
+          if (presets.length > 0) {
+            const items = presets.filter(
+              (p) => (p.group_id || 'engineering_ops') === groupId
+            );
+            return {
+              groupId,
+              label: getGroupLabel(groupId),
+              items: items.map((p) => ({ name: p.name, item: p })),
+            };
+          }
+          const fallbackNames = FALLBACK_PRESET_CATALOG[groupId] || [];
+          return {
+            groupId,
+            label: getGroupLabel(groupId),
+            items: fallbackNames.map((name) => ({ name, item: undefined })),
+          };
+        })
+        .filter((g) => g.items.length > 0);
+    },
+    [getGroupLabel, presetGroups, presets]
+  );
+
+  const visiblePresetGroups = useMemo(
+    () => buildGroupedPresets(domainFilter),
+    [buildGroupedPresets, domainFilter]
+  );
+
+  const handleDomainChange = (nextDomain: DomainFilter) => {
+    setDomainFilter(nextDomain);
+    const groupsInDomain = buildGroupedPresets(nextDomain);
+    const allowedNames = groupsInDomain.flatMap((g) => g.items.map((it) => it.name));
+    if (allowedNames.length > 0 && !allowedNames.includes(preset)) {
+      const firstPreset = allowedNames[0];
+      setPreset(firstPreset);
+      applyPresetDefaults(firstPreset, presets);
+    }
+  };
+
   const handleLaunchCase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!topic.trim()) {
@@ -596,40 +731,81 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
     }
   };
 
-  const handleDeleteCase = async () => {
-    if (!selectedCaseId) return;
+  const handleDeleteCase = async (targetId?: string) => {
+    const idToDelete = targetId || selectedCaseId;
+    if (!idToDelete) return;
     if (!window.confirm(t('tribunal.deleteConfirm'))) {
       return;
     }
     setActionLoading('delete');
+    setDeletingCaseId(idToDelete);
     try {
-      await tribunalApi.deleteCase(selectedCaseId);
+      await tribunalApi.deleteCase(idToDelete);
       const res = await tribunalApi.listCases();
       const remaining = res.cases || [];
       setCases(remaining);
-      if (remaining.length > 0) {
-        setSelectedCaseId(remaining[0].case_id);
-      } else {
-        setSelectedCaseId(null);
-        setActiveCase(null);
-        setLauncherOpen(true);
+      if (idToDelete === selectedCaseId) {
+        if (remaining.length > 0) {
+          setSelectedCaseId(remaining[0].case_id);
+        } else {
+          setSelectedCaseId(null);
+          setActiveCase(null);
+          setLauncherOpen(true);
+        }
       }
       setFeedback({ type: 'success', message: t('tribunal.deleteSuccess') });
     } catch (err) {
       showError(err, 'tribunal.error.actionFailed');
     } finally {
       setActionLoading(null);
+      setDeletingCaseId(null);
     }
   };
 
   const handleSelectIssue = (issueId: string) => {
+    if (workspaceTab === 'ledger') {
+      setWorkspaceTab('combined');
+    }
     setHighlightedIssueId(issueId);
     if (highlightTimerRef.current) {
       window.clearTimeout(highlightTimerRef.current);
     }
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedIssueId(null);
-    }, 4000);
+    }, 4500);
+  };
+
+  const handleJumpToReport = () => {
+    if (workspaceTab === 'ledger') {
+      setWorkspaceTab('combined');
+    }
+    setJumpToVerdictTick((prev) => prev + 1);
+  };
+
+  const handleJumpToHitl = () => {
+    const el = document.getElementById('tribunal-hitl-panel');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setHitlHighlighted(true);
+    if (hitlTimerRef.current) {
+      window.clearTimeout(hitlTimerRef.current);
+    }
+    hitlTimerRef.current = window.setTimeout(() => {
+      setHitlHighlighted(false);
+    }, 2500);
+  };
+
+  const handleJumpToLedger = () => {
+    if (workspaceTab === 'docket') {
+      setWorkspaceTab('ledger');
+      return;
+    }
+    window.setTimeout(() => {
+      document
+        .getElementById('tribunal-issue-ledger-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
   };
 
   const handlePause = async () => {
@@ -771,7 +947,8 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
     seat: SeatDraft,
     onProviderChange: (providerName: string) => void,
     onModelChange: (model: string) => void,
-    onRemove?: () => void
+    onRemove?: () => void,
+    criticSpec?: CriticSeatSpec | null
   ) => {
     const selectedProv = providers.find((p) => p.provider_name === seat.provider_name);
     const modelListId = `tribunal-seat-models-${seatId}`;
@@ -783,6 +960,23 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
 
     return (
       <div key={seatId} data-testid={`tribunal-seat-row-${seatId}`} className="space-y-1">
+        {criticSpec && (criticSpec.label || criticSpec.persona || criticSpec.assigned_tier) && (
+          <div className="flex flex-wrap items-center gap-1.5 pl-0.5 text-[10px] text-slate-600">
+            {criticSpec.assigned_tier && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-mono font-semibold">
+                {criticSpec.assigned_tier}
+              </span>
+            )}
+            {criticSpec.label && (
+              <span className="font-semibold text-slate-700">{criticSpec.label}</span>
+            )}
+            {criticSpec.persona && (
+              <span className="text-slate-500 truncate max-w-[340px]" title={criticSpec.persona}>
+                · {criticSpec.persona}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex items-center gap-1.5">
           {seatLabel && (
             <span className="text-[11px] font-medium text-slate-600 w-16 flex-shrink-0 truncate">
@@ -887,26 +1081,55 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            data-testid="tribunal-case-select"
-            aria-label={t('tribunal.switchCase')}
-            value={selectedCaseId || ''}
-            onChange={(e) => {
-              const nextId = e.target.value || null;
-              setSelectedCaseId(nextId);
-              if (nextId) {
-                setLauncherOpen(false);
-              }
-            }}
-            className="text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 max-w-[280px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          <button
+            type="button"
+            data-testid="tribunal-history-btn"
+            onClick={() => setHistoryOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 text-xs font-semibold text-slate-700 transition-colors max-w-[360px]"
           >
-            <option value="">{t('tribunal.switchCase')}</option>
-            {cases.map((c) => (
-              <option key={c.case_id} value={c.case_id}>
-                [{c.stage}] {c.topic.slice(0, 42)} ({c.case_id})
-              </option>
-            ))}
-          </select>
+            <History size={14} className="text-indigo-600 flex-shrink-0" />
+            <span className="flex-shrink-0">
+              {t('tribunal.history.button')} ({cases.length})
+            </span>
+            {activeCase && (
+              <>
+                <span className="text-slate-300">|</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex-shrink-0 ${
+                    (() => {
+                      const b = classifyHistoryOutcome(
+                        activeCase.verdict?.outcome,
+                        activeCase.stage,
+                        activeCase.running
+                      );
+                      if (b === 'APPROVED') return 'bg-emerald-100 text-emerald-700';
+                      if (b === 'CONDITIONAL') return 'bg-amber-100 text-amber-800';
+                      if (b === 'DEADLOCK') return 'bg-purple-100 text-purple-800';
+                      if (b === 'REJECTED') return 'bg-red-100 text-red-700';
+                      return 'bg-indigo-100 text-indigo-700';
+                    })()
+                  }`}
+                >
+                  {(() => {
+                    const b = classifyHistoryOutcome(
+                      activeCase.verdict?.outcome,
+                      activeCase.stage,
+                      activeCase.running
+                    );
+                    if (b === 'APPROVED') return t('tribunal.history.badgeApproved');
+                    if (b === 'CONDITIONAL') return t('tribunal.history.badgeConditional');
+                    if (b === 'DEADLOCK') return t('tribunal.history.badgeDeadlock');
+                    if (b === 'REJECTED') return t('tribunal.history.badgeRejected');
+                    return t('tribunal.history.badgeRunning');
+                  })()}
+                </span>
+                <span className="truncate text-slate-500 font-normal hidden sm:inline max-w-[140px]">
+                  {activeCase.topic}
+                </span>
+              </>
+            )}
+            <ChevronDown size={13} className="text-slate-400 flex-shrink-0" />
+          </button>
 
           <button
             type="button"
@@ -928,7 +1151,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
               type="button"
               data-testid="tribunal-delete-case-btn"
               disabled={actionLoading === 'delete'}
-              onClick={handleDeleteCase}
+              onClick={() => handleDeleteCase(selectedCaseId)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-xs font-medium text-red-600 transition-colors disabled:opacity-50"
             >
               <Trash2 size={14} />
@@ -997,29 +1220,61 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
                 onChange={(e) => setTopic(e.target.value)}
                 required
                 rows={3}
-                placeholder={t('tribunal.launcher.topicPlaceholder')}
+                placeholder={selectedPresetItem?.ui_hint || t('tribunal.launcher.topicPlaceholder')}
                 className="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 resize-none"
               />
             </div>
 
             <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 block">
-                  {t('tribunal.launcher.presetLabel')}
-                </label>
+              <div className="sm:col-span-2 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-600 block">
+                    {t('tribunal.launcher.presetLabel')}
+                  </label>
+                  <div
+                    data-testid="tribunal-domain-filter-pills"
+                    className="inline-flex items-center gap-1"
+                  >
+                    {(
+                      [
+                        { id: 'all' as const, labelKey: 'tribunal.launcher.domainAll' },
+                        { id: 'engineering' as const, labelKey: 'tribunal.launcher.domainEngineering' },
+                        { id: 'game' as const, labelKey: 'tribunal.launcher.domainGame' },
+                      ] as const
+                    ).map((pill) => {
+                      const active = domainFilter === pill.id;
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          data-testid={`tribunal-domain-filter-${pill.id}`}
+                          onClick={() => handleDomainChange(pill.id)}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {t(pill.labelKey)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <select
                   data-testid="tribunal-preset-select"
                   value={preset}
                   onChange={(e) => handlePresetChange(e.target.value)}
                   className="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 >
-                  {(presets.length > 0
-                    ? presets.map((p) => p.name)
-                    : ['default', 'architecture_review', 'high_risk_ops', 'tech_selection']
-                  ).map((name) => (
-                    <option key={name} value={name}>
-                      {t(`tribunal.preset.${name}`)}
-                    </option>
+                  {visiblePresetGroups.map((group) => (
+                    <optgroup key={group.groupId} label={group.label}>
+                      {group.items.map(({ name, item }) => (
+                        <option key={name} value={name}>
+                          {getPresetOptionLabel(name, item)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -1215,13 +1470,18 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
                     {seats.map((seat, idx) => {
                       const seatId = `${group}_${idx + 1}`;
                       const seatLabel = t(seatLabelKey).replace('{index}', String(idx + 1));
+                      const criticSpec =
+                        group === 'critic'
+                          ? selectedPresetItem?.critic_seats?.[idx] ?? null
+                          : null;
                       return renderSeatRow(
                         seatId,
                         seatLabel,
                         seat,
                         (prov) => handleSeatProviderChange(group, idx, prov),
                         (mod) => handleSeatModelChange(group, idx, mod),
-                        seats.length > 1 ? () => handleRemoveSeat(group, idx) : undefined
+                        seats.length > 1 ? () => handleRemoveSeat(group, idx) : undefined,
+                        criticSpec
                       );
                     })}
                   </div>
@@ -1231,15 +1491,88 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
           </div>
 
           {selectedPresetItem && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              <span className="font-semibold text-slate-700">
-                {selectedPresetItem.description}
-              </span>
-              {selectedPresetItem.focus_areas.length > 0 && (
-                <span className="text-slate-400">
-                  · {t('tribunal.launcher.focusAreas')}:{' '}
-                  {selectedPresetItem.focus_areas.join(' / ')}
+            <div
+              data-testid="tribunal-preset-summary"
+              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 space-y-1.5 text-[11px] text-slate-600"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-700">
+                  {selectedPresetItem.description}
                 </span>
+                {selectedPresetItem.focus_areas.length > 0 && (
+                  <span className="text-slate-400">
+                    · {t('tribunal.launcher.focusAreas')}:{' '}
+                    {selectedPresetItem.focus_areas.join(' / ')}
+                  </span>
+                )}
+              </div>
+
+              {(selectedPresetItem.hydrated_routing?.priority_stack?.length ||
+                (selectedPresetItem.hydrated_routing?.threshold_slots &&
+                  Object.keys(selectedPresetItem.hydrated_routing.threshold_slots).length > 0) ||
+                selectedPresetItem.blocker_redlines?.length ||
+                selectedPresetItem.waiver_rules?.length) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-slate-200/70 text-[10px]">
+                  {selectedPresetItem.hydrated_routing?.priority_stack &&
+                    selectedPresetItem.hydrated_routing.priority_stack.length > 0 && (
+                      <div className="inline-flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-slate-700">
+                          {t('tribunal.launcher.priorityStack')}:
+                        </span>
+                        {selectedPresetItem.hydrated_routing.priority_stack.map((tier) => (
+                          <span
+                            key={tier}
+                            className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono"
+                          >
+                            {tier}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                  {selectedPresetItem.hydrated_routing?.threshold_slots &&
+                    Object.keys(selectedPresetItem.hydrated_routing.threshold_slots).length > 0 && (
+                      <div className="inline-flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-slate-700">
+                          {t('tribunal.launcher.thresholds')}:
+                        </span>
+                        {Object.entries(selectedPresetItem.hydrated_routing.threshold_slots)
+                          .slice(0, 4)
+                          .map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 font-mono"
+                            >
+                              {k}={Array.isArray(v) ? v.join('/') : String(v)}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                  {selectedPresetItem.blocker_redlines &&
+                    selectedPresetItem.blocker_redlines.length > 0 && (
+                      <div className="inline-flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-red-700">
+                          {t('tribunal.launcher.redlines')} ({selectedPresetItem.blocker_redlines.length}):
+                        </span>
+                        <span className="text-red-700/90 truncate max-w-[360px]" title={selectedPresetItem.blocker_redlines.join(' | ')}>
+                          {selectedPresetItem.blocker_redlines[0]}
+                        </span>
+                      </div>
+                    )}
+
+                  {selectedPresetItem.waiver_rules &&
+                    selectedPresetItem.waiver_rules.length > 0 && (
+                      <div className="inline-flex flex-wrap items-center gap-1">
+                        <span className="font-semibold text-amber-700">
+                          {t('tribunal.launcher.waivers')} ({selectedPresetItem.waiver_rules.length}):
+                        </span>
+                        <span className="text-amber-700/90 truncate max-w-[320px]" title={selectedPresetItem.waiver_rules.map((w) => `${w.trigger} -> ${w.required_compensations.join(', ')}`).join(' | ')}>
+                          {selectedPresetItem.waiver_rules[0].trigger}
+                        </span>
+                      </div>
+                    )}
+                </div>
               )}
             </div>
           )}
@@ -1285,8 +1618,8 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
                       <span className="font-semibold text-slate-800 truncate">
                         {item.topic}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-mono text-[10px]">
-                        {item.outcome}
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 text-[10px] font-semibold">
+                        {formatShortOutcome(item.outcome, locale)}
                       </span>
                     </div>
                     <p className="text-slate-500 line-clamp-2">{item.summary}</p>
@@ -1341,13 +1674,14 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
           </p>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50">
           <GuardrailHeader
             activeCase={activeCase}
             sseConnected={sseConnected}
             actionLoading={actionLoading}
             executionResult={executionResult}
             notifyResult={notifyResult}
+            hitlHighlighted={hitlHighlighted}
             onPause={handlePause}
             onResume={handleResume}
             onForceVerdict={handleForceVerdict}
@@ -1356,23 +1690,134 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
             onNotifyChannels={handleNotifyChannels}
           />
 
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            <LiveDocketStream
-              activeCase={activeCase}
-              highlightedIssueId={highlightedIssueId}
-            />
-            <RosterAndLedgerPanel
-              activeCase={activeCase}
-              providers={providers}
-              defaultModels={defaultModels}
-              highlightedIssueId={highlightedIssueId}
-              actionLoading={actionLoading}
-              onSelectIssue={handleSelectIssue}
-              onHotSwapModel={handleHotSwapModel}
-              onIntervene={handleIntervene}
-            />
+          <div className="max-w-[1680px] mx-auto p-4 sm:p-5 space-y-5">
+            {/* Prominent Pinned-Top Final Verdict Hero Callout */}
+            {(activeCase.verdict || activeCase.stage === 'FINAL_VERDICT') && (
+              <VerdictHeroCard
+                activeCase={activeCase}
+                onJumpToReport={handleJumpToReport}
+                onJumpToHitl={handleJumpToHitl}
+                onJumpToLedger={handleJumpToLedger}
+              />
+            )}
+
+            {/* Workspace View Switcher Bar */}
+            <div
+              data-testid="tribunal-workspace-tabs"
+              className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'combined' as const,
+                      label: t('tribunal.ledger.viewCombined'),
+                      icon: <LayoutGrid size={13} />,
+                    },
+                    {
+                      id: 'docket' as const,
+                      label: `${t('tribunal.ledger.viewDocket')} (${
+                        activeCase.proposals.length + activeCase.critiques.length
+                      })`,
+                      icon: <BookOpen size={13} />,
+                    },
+                    {
+                      id: 'ledger' as const,
+                      label: `${t('tribunal.ledger.viewLedger')} (${activeCase.issues.length})`,
+                      icon: <ListChecks size={13} />,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = workspaceTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-testid={`tribunal-workspace-tab-${tab.id}`}
+                      onClick={() => setWorkspaceTab(tab.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tab.icon}
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                data-testid="tribunal-toolbar-open-ledger-modal"
+                onClick={() => setLedgerModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors"
+              >
+                <Maximize2 size={13} />
+                {t('tribunal.ledger.openModal')}
+              </button>
+            </div>
+
+            {/* Main Wide Content + Clean Right Rail */}
+            <div className="flex flex-col xl:flex-row items-start gap-5">
+              <div className="flex-1 min-w-0 w-full space-y-5">
+                {workspaceTab !== 'ledger' && (
+                  <LiveDocketStream
+                    activeCase={activeCase}
+                    highlightedIssueId={highlightedIssueId}
+                    jumpToVerdictTick={jumpToVerdictTick}
+                  />
+                )}
+
+                {workspaceTab !== 'docket' && (
+                  <IssueLedgerPanel
+                    issues={activeCase.issues}
+                    highlightedIssueId={highlightedIssueId}
+                    onSelectIssue={handleSelectIssue}
+                    onOpenModal={() => setLedgerModalOpen(true)}
+                  />
+                )}
+              </div>
+
+              <RosterAndLedgerPanel
+                activeCase={activeCase}
+                providers={providers}
+                defaultModels={defaultModels}
+                actionLoading={actionLoading}
+                onOpenWideLedger={() => setWorkspaceTab('ledger')}
+                onOpenLedgerModal={() => setLedgerModalOpen(true)}
+                onHotSwapModel={handleHotSwapModel}
+                onIntervene={handleIntervene}
+              />
+            </div>
           </div>
         </div>
+      )}
+
+      {/* Rich History List Drawer */}
+      <HistoryDrawer
+        open={historyOpen}
+        cases={cases}
+        selectedCaseId={selectedCaseId}
+        deletingCaseId={deletingCaseId}
+        onClose={() => setHistoryOpen(false)}
+        onSelectCase={(caseId) => {
+          setSelectedCaseId(caseId);
+          setLauncherOpen(false);
+        }}
+        onDeleteCase={(caseId) => handleDeleteCase(caseId)}
+      />
+
+      {/* Full-Screen Issue Ledger Reader Modal */}
+      {activeCase && (
+        <IssueLedgerModal
+          open={ledgerModalOpen}
+          issues={activeCase.issues}
+          highlightedIssueId={highlightedIssueId}
+          onClose={() => setLedgerModalOpen(false)}
+          onSelectIssue={handleSelectIssue}
+        />
       )}
     </div>
   );

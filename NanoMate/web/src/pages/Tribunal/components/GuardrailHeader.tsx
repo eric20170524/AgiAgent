@@ -22,6 +22,7 @@ import {
   NotifyChannelsResponse,
   TribunalCaseView,
 } from '../../../services/tribunalService';
+import { formatHitlDecision, getOutcomeTheme } from './tribunalFormatters';
 
 interface GuardrailHeaderProps {
   activeCase: TribunalCaseView;
@@ -29,6 +30,7 @@ interface GuardrailHeaderProps {
   actionLoading: string | null;
   executionResult: ExecuteVerdictResponse | null;
   notifyResult: NotifyChannelsResponse | null;
+  hitlHighlighted?: boolean;
   onPause: () => void;
   onResume: () => void;
   onForceVerdict: () => void;
@@ -43,6 +45,7 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
   actionLoading,
   executionResult,
   notifyResult,
+  hitlHighlighted = false,
   onPause,
   onResume,
   onForceVerdict,
@@ -50,7 +53,7 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
   onExecuteVerdict,
   onNotifyChannels,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [hitlNote, setHitlNote] = useState('');
   const [showNotifyOptions, setShowNotifyOptions] = useState(false);
   const [notifyChannel, setNotifyChannel] = useState('');
@@ -81,7 +84,15 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
     !activeCase.hitl_decision;
 
   const stageLabel = t(`tribunal.stage.${activeCase.stage}`);
-  const outcomeLabel = activeCase.verdict ? t(`tribunal.outcome.${activeCase.verdict.outcome}`) : null;
+  const outcomeTheme = activeCase.verdict ? getOutcomeTheme(activeCase.verdict.outcome) : null;
+  const outcomeLabel = outcomeTheme
+    ? locale === 'zh'
+      ? outcomeTheme.zhLabel
+      : outcomeTheme.enLabel
+    : null;
+  const presetKey = `tribunal.preset.${activeCase.preset}`;
+  const translatedPreset = t(presetKey);
+  const presetLabel = translatedPreset !== presetKey ? translatedPreset : activeCase.preset;
 
   const getStageBadgeClass = () => {
     if (activeCase.stage === 'FINAL_VERDICT') {
@@ -89,9 +100,9 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
         return 'bg-red-50 text-red-600 border-red-200';
       }
       if (activeCase.verdict?.outcome === 'DEADLOCK') {
-        return 'bg-yellow-50 text-yellow-700 border-yellow-300';
+        return 'bg-purple-50 text-purple-700 border-purple-200';
       }
-      return 'bg-green-50 text-green-600 border-green-200';
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
     if (isPaused) {
       return 'bg-yellow-50 text-yellow-700 border-yellow-300';
@@ -102,7 +113,7 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
   return (
     <div
       data-testid="tribunal-guardrail-header"
-      className="bg-white border-b border-slate-200 px-5 py-4 space-y-3 flex-shrink-0"
+      className="bg-white border-b border-slate-200 px-5 py-3 space-y-2.5 flex-shrink-0"
     >
       {/* Top Row: Case Title, Stage, Controls */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -115,17 +126,17 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
               <Activity size={13} className={activeCase.running && !isPaused ? 'animate-pulse' : ''} />
               {stageLabel}
             </span>
-            {outcomeLabel && (
+            {outcomeLabel && outcomeTheme && (
               <span
                 data-testid="tribunal-outcome-badge"
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${outcomeTheme.badgeClass}`}
               >
                 <Gavel size={12} />
                 {outcomeLabel}
               </span>
             )}
             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-              {t(`tribunal.preset.${activeCase.preset}`)}
+              {presetLabel}
             </span>
             <span
               data-testid="tribunal-sse-status"
@@ -290,84 +301,92 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
         </div>
       )}
 
-      {/* 4 Live Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 4 Live Metric Cards (compact strip when verdict Hero is already shown) */}
+      <div className={`grid grid-cols-2 lg:grid-cols-4 ${isFinal ? 'gap-2' : 'gap-3'}`}>
         {/* 1. Current Round */}
         <div
           data-testid="tribunal-metric-round"
-          className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+          className={`bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between ${
+            isFinal ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+          }`}
         >
-          <div>
+          <div className={isFinal ? 'flex items-baseline gap-2' : ''}>
             <span className="text-[11px] font-medium text-slate-500 block">
               {t('tribunal.header.round')}
             </span>
-            <span className="text-base font-bold text-slate-800">
+            <span className={`${isFinal ? 'text-xs' : 'text-base'} font-bold text-slate-800`}>
               {currentRound} / {maxRounds}
             </span>
           </div>
-          <RefreshCw size={18} className="text-indigo-600" />
+          <RefreshCw size={isFinal ? 14 : 18} className="text-indigo-600" />
         </div>
 
         {/* 2. Accumulated Cost + 80% Warning Badge */}
         <div
           data-testid="tribunal-metric-cost"
-          className={`border rounded-xl px-3.5 py-2.5 flex flex-col justify-between ${
+          className={`border rounded-xl flex flex-col justify-between ${
+            isFinal ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+          } ${
             isBudgetWarning
               ? 'bg-yellow-50/70 border-yellow-400'
               : 'bg-slate-50 border-slate-200'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-medium text-slate-500 block">
+          <div className="flex items-center justify-between gap-2">
+            <div className={isFinal ? 'flex items-baseline gap-2 min-w-0' : ''}>
+              <span className="text-[11px] font-medium text-slate-500 block flex-shrink-0">
                 {t('tribunal.header.cost')}
               </span>
-              <span className="text-base font-bold text-slate-800">
+              <span className={`${isFinal ? 'text-xs' : 'text-base'} font-bold text-slate-800 truncate`}>
                 ${totalCostUsd.toFixed(4)} / ${maxCostUsd.toFixed(2)}
               </span>
             </div>
-            <Coins size={18} className={isBudgetWarning ? 'text-yellow-500' : 'text-indigo-600'} />
+            <Coins size={isFinal ? 14 : 18} className={isBudgetWarning ? 'text-yellow-500' : 'text-indigo-600'} />
           </div>
-          <div className="flex items-center justify-between gap-2 mt-1">
-            <span className="text-[10px] text-slate-500 font-mono">
-              {totalTokens.toLocaleString()} {t('tribunal.header.tokens')}
-            </span>
-            {isBudgetWarning && (
-              <span
-                data-testid="tribunal-budget-warning-badge"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-yellow-500 text-white text-[10px] font-bold"
-              >
-                <AlertTriangle size={10} />
-                {t('tribunal.header.budgetWarning')}
+          {!isFinal && (
+            <div className="flex items-center justify-between gap-2 mt-1">
+              <span className="text-[10px] text-slate-500 font-mono">
+                {totalTokens.toLocaleString()} {t('tribunal.header.tokens')}
               </span>
-            )}
-          </div>
+              {isBudgetWarning && (
+                <span
+                  data-testid="tribunal-budget-warning-badge"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-yellow-500 text-white text-[10px] font-bold"
+                >
+                  <AlertTriangle size={10} />
+                  {t('tribunal.header.budgetWarning')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 3. Approval Ratio */}
         <div
           data-testid="tribunal-metric-approval"
-          className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+          className={`bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between ${
+            isFinal ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+          }`}
         >
-          <div>
+          <div className={isFinal ? 'flex items-baseline gap-2' : ''}>
             <span className="text-[11px] font-medium text-slate-500 block">
               {t('tribunal.header.approval')}
             </span>
             <div className="flex items-baseline gap-1.5">
               <span
-                className={`text-base font-bold ${
+                className={`${isFinal ? 'text-xs' : 'text-base'} font-bold ${
                   approvalRatio >= minApprovalRatio ? 'text-green-600' : 'text-slate-800'
                 }`}
               >
                 {Math.round(approvalRatio * 100)}%
               </span>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[10px] text-slate-400">
                 ({t('tribunal.header.target')} {Math.round(minApprovalRatio * 100)}%)
               </span>
             </div>
           </div>
           <ShieldCheck
-            size={18}
+            size={isFinal ? 14 : 18}
             className={approvalRatio >= minApprovalRatio ? 'text-green-600' : 'text-slate-400'}
           />
         </div>
@@ -375,18 +394,20 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
         {/* 4. Open Blockers */}
         <div
           data-testid="tribunal-metric-blockers"
-          className={`border rounded-xl px-3.5 py-2.5 flex items-center justify-between ${
+          className={`border rounded-xl flex items-center justify-between ${
+            isFinal ? 'px-3 py-1.5' : 'px-3.5 py-2.5'
+          } ${
             openBlockers > 0
               ? 'bg-red-50/70 border-red-200'
               : 'bg-slate-50 border-slate-200'
           }`}
         >
-          <div>
+          <div className={isFinal ? 'flex items-baseline gap-2' : ''}>
             <span className="text-[11px] font-medium text-slate-500 block">
               {t('tribunal.header.blockers')}
             </span>
             <span
-              className={`text-base font-bold ${
+              className={`${isFinal ? 'text-xs' : 'text-base'} font-bold ${
                 openBlockers > 0 ? 'text-red-600' : 'text-green-600'
               }`}
             >
@@ -394,7 +415,7 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
             </span>
           </div>
           <ShieldAlert
-            size={18}
+            size={isFinal ? 14 : 18}
             className={openBlockers > 0 ? 'text-red-600' : 'text-green-600'}
           />
         </div>
@@ -403,8 +424,11 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
       {/* DEADLOCK / HITL Resolution Controls */}
       {needsHitlResolution && (
         <div
+          id="tribunal-hitl-panel"
           data-testid="tribunal-deadlock-hitl-panel"
-          className="bg-yellow-50 border border-yellow-300 rounded-xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          className={`bg-amber-50 border border-amber-300 rounded-xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-all ${
+            hitlHighlighted ? 'ring-2 ring-purple-500 shadow-md' : ''
+          }`}
         >
           <div className="flex items-start gap-2.5">
             <ShieldAlert size={18} className="text-yellow-600 flex-shrink-0 mt-0.5" />
@@ -463,7 +487,9 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
         >
           <Check size={14} />
           <span className="font-semibold">{t('tribunal.deadlock.resolved')}:</span>
-          <span className="font-mono uppercase">{String(activeCase.hitl_decision.decision || '')}</span>
+          <span className="font-semibold">
+            {formatHitlDecision(String(activeCase.hitl_decision.decision || ''), locale)}
+          </span>
           {activeCase.hitl_decision.note && (
             <span className="text-slate-600">— {String(activeCase.hitl_decision.note)}</span>
           )}

@@ -10,7 +10,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from nanomate_ext.tribunal.board_ledger import BoardLedger, estimate_cost_usd
-from nanomate_ext.tribunal.presets import PRESETS, PrecedentStore, get_preset, list_presets
+from nanomate_ext.tribunal.presets import (
+    PRESETS,
+    PrecedentStore,
+    get_preset,
+    list_preset_groups,
+    list_presets,
+)
 from nanomate_ext.tribunal.schemas import (
     CriticSubmission,
     CritiqueIssue,
@@ -185,14 +191,32 @@ class TestSchemasAndLedger(unittest.TestCase):
             self.assertEqual(seq_got, 5)
 
     def test_presets_and_precedent_store(self) -> None:
-        for expected in ("default", "architecture_review", "high_risk_ops", "tech_selection"):
+        expected_presets = (
+            "default",
+            "architecture_review",
+            "high_risk_ops",
+            "tech_selection",
+            "game_minigame_hybrid",
+            "game_indie_buyout",
+            "game_live_gaas",
+            "game_multiplayer_pvp",
+            "game_aaa_production",
+            "game_economy_numeric",
+            "game_level_performance",
+            "game_compliance_ai_gate",
+        )
+        for expected in expected_presets:
             self.assertIn(expected, PRESETS)
             cfg = get_preset(expected)
             self.assertEqual(cfg.preset, expected)
 
         self.assertEqual(get_preset("high_risk_ops").num_critics, 3)
         self.assertEqual(get_preset("high_risk_ops").min_approval_ratio, 1.0)
-        self.assertEqual(len(list_presets()), 4)
+        self.assertEqual(len(list_presets()), 12)
+        self.assertEqual(
+            [g["group_id"] for g in list_preset_groups()],
+            ["engineering_ops", "game_genre_gdd", "game_specialized_gate"],
+        )
         with self.assertRaises(KeyError):
             get_preset("nonexistent_preset")
 

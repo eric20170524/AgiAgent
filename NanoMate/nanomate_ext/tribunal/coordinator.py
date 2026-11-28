@@ -18,6 +18,7 @@ from nanomate_ext.tribunal.cli_providers import (
     LOCAL_CLI_PROVIDERS,
     AgyCLIProvider,
     CursorCLIProvider,
+    recommended_cli_timeout,
 )
 from nanomate_ext.tribunal.presets import PrecedentStore, get_preset
 from nanomate_ext.tribunal.prompts import load_prompt
@@ -52,6 +53,8 @@ from nanomate_ext.tribunal.schemas import (
     VerdictOutcome,
     VerdictReport,
     VoteType,
+    build_language_directive,
+    compute_scaled_budgets,
     count_words,
     enforce_word_limit,
     utc_now_iso,
@@ -64,15 +67,155 @@ from nanomate_ext.tribunal.termination import (
 
 _THINK_RE = re.compile(r"<think>([\s\S]*?)</think>", re.IGNORECASE)
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_DSML_PREFIX = r"[｜|]+DSML[｜|]+\s*"
+_DSML_BLOCK_RE = re.compile(
+    rf"<{_DSML_PREFIX}(?:function_)?calls>([\s\S]*?)</{_DSML_PREFIX}(?:function_)?calls>",
+    re.IGNORECASE,
+)
+_DSML_INVOKE_RE = re.compile(
+    rf'<{_DSML_PREFIX}invoke\s+name="([^"]+)"[^>]*>([\s\S]*?)</{_DSML_PREFIX}invoke>',
+    re.IGNORECASE,
+)
+_DSML_PARAM_RE = re.compile(
+    rf'<{_DSML_PREFIX}parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?[^>]*>([\s\S]*?)</{_DSML_PREFIX}parameter>',
+    re.IGNORECASE,
+)
+_DSML_DANGLING_RE = re.compile(rf"<{_DSML_PREFIX}[\s\S]*$", re.IGNORECASE)
+
+
+class _ParsedDSMLToolCall:
+    """Lightweight tool-call adapter parsed from DeepSeek raw DSML XML."""
+
+    def __init__(self, call_id: str, name: str, arguments: dict[str, Any]) -> None:
+        self.id = call_id
+        self.name = name
+        self.arguments = arguments
+
+    def to_openai_tool_call(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "arguments": json.dumps(self.arguments, ensure_ascii=False),
+            },
+        }
+
+
+def _coerce_dsml_value(raw_val: str, string_flag: Optional[str]) -> Any:
+    if (string_flag or "").lower() == "false":
+        stripped = raw_val.strip()
+        try:
+            return json.loads(stripped)
+        except Exception:
+            if stripped.lower() == "true":
+                return True
+            if stripped.lower() == "false":
+                return False
+            return stripped
+    return raw_val
+
+
+def _normalize_dsml_tool_args(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Normalize common DeepSeek DSML argument aliases to NanoMate read-only tool schemas."""
+    norm = dict(args)
+    if tool_name == "grep_search" and "query" not in norm and "pattern" in norm:
+        norm["query"] = norm.pop("pattern")
+    if tool_name == "read_file" and "path" not in norm and "file_path" in norm:
+        norm["path"] = norm.pop("file_path")
+    if tool_name in ("list_dir", "glob_files") and "path" not in norm:
+        for alias in ("directory", "dir", "root"):
+            if alias in norm:
+                norm["path"] = norm.pop(alias)
+                break
+    return norm
+
+
+def _strip_dsml_markup(text: str | None) -> str:
+    """Strip complete or truncated DeepSeek DSML tool-call XML blocks from text."""
+    if not text:
+        return ""
+    cleaned = _DSML_BLOCK_RE.sub("", text)
+    cleaned = _DSML_INVOKE_RE.sub("", cleaned)
+    cleaned = _DSML_DANGLING_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+def _parse_dsml_tool_calls(text: str | None) -> tuple[list[_ParsedDSMLToolCall], str]:
+    """Parse DeepSeek `<｜DSML｜ calls>` XML blocks into tool calls and stripped text."""
+    if not text or "DSML" not in text:
+        return [], (text or "")
+    calls: list[_ParsedDSMLToolCall] = []
+    idx = 0
+    for inv_match in _DSML_INVOKE_RE.finditer(text):
+        tool_name = inv_match.group(1).strip()
+        body = inv_match.group(2)
+        args: dict[str, Any] = {}
+        for p_match in _DSML_PARAM_RE.finditer(body):
+            p_name = p_match.group(1).strip()
+            p_str_flag = p_match.group(2)
+            p_val = p_match.group(3)
+            args[p_name] = _coerce_dsml_value(p_val, p_str_flag)
+        if tool_name:
+            idx += 1
+            calls.append(
+                _ParsedDSMLToolCall(
+                    call_id=f"dsml_{idx}",
+                    name=tool_name,
+                    arguments=_normalize_dsml_tool_args(tool_name, args),
+                )
+            )
+    return calls, _strip_dsml_markup(text)
 
 
 def _extract_think_and_clean(text: str | None) -> tuple[str, Optional[str]]:
-    """Extract <think> blocks and return (clean_text, reasoning)."""
+    """Extract <think> blocks, strip residual DSML XML, and return (clean_text, reasoning)."""
     if not text:
         return "", None
     thinks = [m.strip() for m in _THINK_RE.findall(text) if m.strip()]
     cleaned = _THINK_RE.sub("", text).strip()
+    cleaned = _strip_dsml_markup(cleaned)
     return cleaned, ("\n\n".join(thinks) if thinks else None)
+
+
+def _compact_brief_for_prompt(
+    brief: FramedBrief,
+    *,
+    include_raw_topic: bool = False,
+) -> str:
+    """Serialize FramedBrief compactly for downstream prompts so precedent bloat never crowds out proposals."""
+    compact_precedents: list[dict[str, str]] = []
+    total_prec_chars = 0
+    for hint in (brief.precedent_hints or [])[:3]:
+        if isinstance(hint, dict):
+            cid = str(hint.get("case_id") or "")
+            outcome = str(hint.get("outcome") or "")
+            raw_sum = str(hint.get("summary") or hint.get("topic") or "").strip()
+            summary = (raw_sum[:260] + "…") if len(raw_sum) > 260 else raw_sum
+            entry = {"case_id": cid, "outcome": outcome, "summary": summary}
+        else:
+            raw_s = str(hint).strip()
+            entry = {"summary": (raw_s[:260] + "…") if len(raw_s) > 260 else raw_s}
+        entry_len = len(json.dumps(entry, ensure_ascii=False))
+        if total_prec_chars + entry_len > 1200 and compact_precedents:
+            break
+        compact_precedents.append(entry)
+        total_prec_chars += entry_len
+
+    payload: dict[str, Any] = {
+        "case_id": brief.case_id,
+        "neutral_question": (brief.neutral_question or "")[:1200],
+        "decision_boundaries": [str(x)[:300] for x in (brief.decision_boundaries or [])[:8]],
+        "hard_constraints": [str(x)[:300] for x in (brief.hard_constraints or [])[:8]],
+        "evaluation_criteria": [str(x)[:300] for x in (brief.evaluation_criteria or [])[:8]],
+        "workspace_context_summary": (brief.workspace_context_summary or "")[:1200],
+    }
+    if include_raw_topic and brief.raw_topic:
+        raw_t = brief.raw_topic.strip()
+        payload["raw_topic"] = (raw_t[:1800] + "…") if len(raw_t) > 1800 else raw_t
+    if compact_precedents:
+        payload["precedent_hints"] = compact_precedents
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def _parse_json_payload(text: str | None) -> Optional[dict[str, Any]]:
@@ -202,11 +345,12 @@ class TribunalCoordinator:
         workspace: Optional[str | Path] = None,
         nanobot_config: Any = None,
         rng: Optional[random.Random] = None,
-        max_tool_iterations: int = 4,
+        max_tool_iterations: int = 6,
         per_call_timeout_sec: Optional[float] = None,
     ) -> None:
         self.topic = topic.strip()
         self.case_id = case_id or f"case_{uuid.uuid4().hex[:12]}"
+        explicit_fields = set(config.model_fields_set) if config is not None else set()
         if config is not None:
             self.config = config.model_copy(deep=True)
             self.preset = self.config.preset or preset
@@ -257,6 +401,23 @@ class TribunalCoordinator:
             self.seats = [s.model_copy(deep=True) for s in self.roster_allocation.seats]
 
         self._seats_by_id: dict[str, SeatAssignment] = {s.seat_id: s for s in self.seats}
+
+        # Auto-scale un-overridden token/duration caps to match allocated seats (e.g. CLI high/xhigh)
+        if "max_tokens" not in explicit_fields or "max_duration_sec" not in explicit_fields:
+            scaled_tokens, scaled_duration = compute_scaled_budgets(
+                base_max_tokens=self.config.max_tokens,
+                base_max_duration_sec=self.config.max_duration_sec,
+                max_cost_usd=self.config.max_cost_usd,
+                num_proposers=self.config.num_proposers,
+                num_critics=self.config.num_critics,
+                max_rounds=self.config.max_rounds,
+                seat_providers_and_models=[(s.provider_name, s.model) for s in self.seats],
+            )
+            if "max_tokens" not in explicit_fields:
+                self.config.max_tokens = scaled_tokens
+            if "max_duration_sec" not in explicit_fields:
+                self.config.max_duration_sec = scaled_duration
+
         self.stop_rule = stop_rule or build_default_policy(self.config)
 
         self._pause_event = asyncio.Event()
@@ -463,16 +624,25 @@ class TribunalCoordinator:
             )
         return self._provider_cache[cache_key]
 
-    def _effective_timeout(self) -> Optional[float]:
+    def _effective_timeout(
+        self,
+        provider: Any = None,
+        model: Optional[str] = None,
+    ) -> Optional[float]:
+        """Compute per-call timeout with full headroom; never starve Stage 3/4 synthesis."""
         if self.per_call_timeout_sec is not None:
             return max(0.05, float(self.per_call_timeout_sec))
-        has_cli = any(s.provider_name in LOCAL_CLI_PROVIDERS for s in self.seats)
-        cap = 120.0 if has_cli else 60.0
-        if self.config.max_duration_sec > 0:
-            elapsed = time.monotonic() - self._start_monotonic
-            remaining = max(1.0, self.config.max_duration_sec - elapsed)
-            return min(cap, remaining)
-        return cap
+        is_cli = bool(getattr(provider, "is_cli_provider", False))
+        if is_cli:
+            if hasattr(provider, "resolve_timeout_for_model"):
+                cli_turn = float(provider.resolve_timeout_for_model(model))
+            else:
+                cli_turn = recommended_cli_timeout(
+                    model, default_sec=float(getattr(provider, "timeout_sec", 180.0))
+                )
+            # Leave generous headroom above CLI --print-timeout and transient retries
+            return cli_turn + 90.0
+        return 150.0
 
     async def _call_provider_once(
         self,
@@ -481,13 +651,18 @@ class TribunalCoordinator:
         tools: Optional[list[dict[str, Any]]],
         model: str,
     ) -> Any:
-        timeout = self._effective_timeout()
+        timeout = self._effective_timeout(provider=provider, model=model)
         if hasattr(provider, "chat_with_retry"):
             coro = provider.chat_with_retry(messages=messages, tools=tools, model=model)
         else:
             coro = provider.chat(messages=messages, tools=tools, model=model)
         if timeout is not None:
-            return await asyncio.wait_for(coro, timeout=timeout)
+            try:
+                return await asyncio.wait_for(coro, timeout=timeout)
+            except asyncio.TimeoutError as exc:
+                raise TimeoutError(
+                    f"Provider call for '{model}' timed out after {int(timeout)}s"
+                ) from exc
         return await coro
 
     async def _run_candidate_with_tools(
@@ -507,18 +682,35 @@ class TribunalCoordinator:
             if is_cli
             else ""
         )
+        if is_cli and not enable_tools:
+            project_hint += (
+                "[Tool Policy] Do NOT invoke file or search tools in this synthesis step; "
+                "synthesize the required strict JSON directly from the provided context.\n"
+            )
+        lang_directive = build_language_directive(self.config.language)
+        effective_system_prompt = f"{system_prompt}\n\n{lang_directive}"
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": effective_system_prompt},
             {
                 "role": "user",
-                "content": f"[Transient Slice: {transient_key}]\n{project_hint}\n{user_prompt}",
+                "content": (
+                    f"[Transient Slice: {transient_key}]\n"
+                    f"{lang_directive}\n"
+                    f"{project_hint}\n"
+                    f"{user_prompt}"
+                ),
             },
         ]
-        tool_defs = (
-            self.tool_guard.get_definitions()
-            if (not is_cli and enable_tools and self.tool_guard and self.tool_guard.tool_names)
-            else None
-        )
+        if not is_cli and enable_tools and self.tool_guard and self.tool_guard.tool_names:
+            if seat.allowed_tools:
+                tool_defs = (
+                    self.tool_guard.get_definitions(allowed_tools=seat.allowed_tools)
+                    or self.tool_guard.get_definitions()
+                )
+            else:
+                tool_defs = self.tool_guard.get_definitions()
+        else:
+            tool_defs = None
         tool_evidence_logs: list[str] = []
         call_cost = 0.0
         call_tokens = 0
@@ -551,8 +743,11 @@ class TribunalCoordinator:
             seat.tokens_used += rec["tokens_used"]
             seat.latency_ms = round(seat.latency_ms + step_ms, 2)
 
-            tool_calls = getattr(response, "tool_calls", None) or []
-            if tool_calls and active_tools is not None:
+            native_tool_calls = list(getattr(response, "tool_calls", None) or [])
+            resp_content = getattr(response, "content", None)
+            dsml_calls, content_without_dsml = _parse_dsml_tool_calls(resp_content)
+
+            if native_tool_calls and active_tools is not None:
                 tc_dicts = [
                     tc.to_openai_tool_call()
                     if hasattr(tc, "to_openai_tool_call")
@@ -564,16 +759,16 @@ class TribunalCoordinator:
                             "arguments": json.dumps(tc.arguments, ensure_ascii=False),
                         },
                     }
-                    for tc in tool_calls
+                    for tc in native_tool_calls
                 ]
                 messages.append(
                     {
                         "role": "assistant",
-                        "content": getattr(response, "content", None),
+                        "content": resp_content,
                         "tool_calls": tc_dicts,
                     }
                 )
-                for tc in tool_calls:
+                for tc in native_tool_calls:
                     res = await self.tool_guard.execute(tc.name, tc.arguments)
                     res_str = str(res)
                     tool_evidence_logs.append(
@@ -588,6 +783,72 @@ class TribunalCoordinator:
                         }
                     )
                 continue
+
+            if not native_tool_calls and dsml_calls and not is_cli:
+                # DeepSeek-family models may emit raw <｜DSML｜ calls> XML instead of OpenAI tool_calls.
+                if active_tools is not None:
+                    obs_lines: list[str] = []
+                    for tc in dsml_calls:
+                        res = await self.tool_guard.execute(tc.name, tc.arguments)
+                        res_str = str(res)
+                        args_preview = json.dumps(tc.arguments, ensure_ascii=False)[:120]
+                        tool_evidence_logs.append(f"{tc.name}({args_preview}) -> {res_str[:200]}")
+                        obs_lines.append(f"[{tc.name}({args_preview})]\n{res_str[:2500]}")
+                    messages.append(
+                        {
+                            "role": "assistant",
+                            "content": content_without_dsml or "Executed read-only inspection queries.",
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "[Read-Only Tool Observations]\n"
+                                + "\n\n".join(obs_lines)
+                                + "\n\nUsing these verified observations, return ONLY the required strict JSON object "
+                                "(do NOT emit DSML XML)."
+                            ),
+                        }
+                    )
+                    continue
+                if not content_without_dsml.strip():
+                    # Tool budget exhausted yet model still emitted only DSML XML: one final synthesis turn.
+                    messages.append(
+                        {
+                            "role": "assistant",
+                            "content": "Inspection complete.",
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Read-only tool inspection budget is exhausted. Do NOT emit tool calls or DSML XML. "
+                                "Output ONLY the final required JSON response now based on the evidence already gathered."
+                            ),
+                        }
+                    )
+                    t_final = time.monotonic()
+                    final_resp = await self._call_provider_once(provider, messages, None, model)
+                    final_ms = round((time.monotonic() - t_final) * 1000.0, 2)
+                    call_latency += final_ms
+                    if final_resp is not None and getattr(final_resp, "finish_reason", None) != "error":
+                        f_usage = dict(getattr(final_resp, "usage", None) or {})
+                        f_exp = f_usage.get("cost_usd")
+                        f_rec = self.ledger.record_usage(
+                            seat_id=seat.seat_id,
+                            model=model,
+                            usage=f_usage,
+                            latency_ms=final_ms,
+                            cost_usd=float(f_exp) if f_exp is not None else None,
+                        )
+                        call_cost = round(call_cost + f_rec["cost_usd"], 6)
+                        call_tokens += f_rec["tokens_used"]
+                        seat.cost_usd = round(seat.cost_usd + f_rec["cost_usd"], 6)
+                        seat.tokens_used += f_rec["tokens_used"]
+                        seat.latency_ms = round(seat.latency_ms + final_ms, 2)
+                        response = final_resp
 
             return response, tool_evidence_logs, call_cost, call_tokens, call_latency
 
@@ -708,11 +969,28 @@ class TribunalCoordinator:
 
         chair = self.chair_seat
         sys_prompt = load_prompt("chair")
+        hydration_parts: list[str] = []
+        if self.config.chair_framing_prompt:
+            hydration_parts.append(f"Chair Framing Guidance: {self.config.chair_framing_prompt}")
+        if self.config.hydrated_routing is not None:
+            hydration_parts.append(
+                f"Hydrated Routing: {self.config.hydrated_routing.model_dump_json()}"
+            )
+        if self.config.blocker_redlines:
+            hydration_parts.append(
+                f"Blocker Redlines: {json.dumps(self.config.blocker_redlines, ensure_ascii=False)}"
+            )
+        if self.config.waiver_rules:
+            hydration_parts.append(
+                f"Waiver Rules: {json.dumps([w.model_dump() for w in self.config.waiver_rules], ensure_ascii=False)}"
+            )
+        hydration_block = ("\n".join(hydration_parts) + "\n") if hydration_parts else ""
         user_prompt = (
             "Stage 0: Frame the following topic neutrally as a JSON FramedBrief.\n"
             f"Preset: {self.preset}\n"
             f"Bound Project Directory: {self.workspace}\n"
             f"Raw Topic: {self.topic}\n"
+            f"{hydration_block}"
             f"Recalled Precedents: {json.dumps(precedents, ensure_ascii=False)}\n"
             f"Workspace Pre-scan:\n{prescan_text or '(none)'}"
         )
@@ -772,7 +1050,7 @@ class TribunalCoordinator:
         )
         user_prompt = (
             f"Stage 1 (Round 1 Initial Proposal, <= {self.config.r1_word_limit} words).\n"
-            f"FramedBrief: {brief.model_dump_json()}\n"
+            f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=True)}\n"
             + (f"Judge Interventions:\n{interventions}\n" if interventions else "")
             + "Return JSON with title, content, and evidence_refs."
         )
@@ -879,10 +1157,37 @@ class TribunalCoordinator:
         interventions = "\n".join(
             f"- {item['note']}" for item in self.record.judge_interventions
         )
+        critic_ctx_parts: list[str] = []
+        if seat.persona:
+            critic_ctx_parts.append(f"Assigned Critic Persona: {seat.persona}")
+        if seat.assigned_tier:
+            critic_ctx_parts.append(f"Assigned Priority Tier: {seat.assigned_tier}")
+        routing = self.config.hydrated_routing
+        if routing is not None:
+            if routing.priority_stack:
+                critic_ctx_parts.append(
+                    f"Priority Stack (P0 -> P4 override order): {' > '.join(routing.priority_stack)}"
+                )
+            if routing.threshold_slots:
+                critic_ctx_parts.append(
+                    f"Threshold Slots: {json.dumps(routing.threshold_slots, ensure_ascii=False)}"
+                )
+        if self.config.blocker_redlines:
+            critic_ctx_parts.append(
+                f"Blocker Redlines: {json.dumps(self.config.blocker_redlines, ensure_ascii=False)}"
+            )
+        if self.config.waiver_rules:
+            critic_ctx_parts.append(
+                "Waiver Rules (if waiver compensations are met, vote CONDITIONAL instead of REJECT "
+                "unless a higher-priority redline is violated): "
+                + json.dumps([w.model_dump() for w in self.config.waiver_rules], ensure_ascii=False)
+            )
+        critic_hydration = ("\n".join(critic_ctx_parts) + "\n") if critic_ctx_parts else ""
         user_prompt = (
             f"Stage 2 (Round {round_num} Blind Critique — do NOT assume peer opinions).\n"
-            f"FramedBrief: {brief.model_dump_json()}\n"
-            f"Blind Proposals: {json.dumps(blind_proposals, ensure_ascii=False)}\n"
+            f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
+            + critic_hydration
+            + f"Blind Proposals: {json.dumps(blind_proposals, ensure_ascii=False)}\n"
             f"Currently OPEN Issues: {json.dumps([i.model_dump() for i in open_issues], ensure_ascii=False)}\n"
             + (f"Judge Interventions:\n{interventions}\n" if interventions else "")
             + prev_hint
@@ -1079,6 +1384,22 @@ class TribunalCoordinator:
                 return
         self.record.issues.append(incoming.model_copy(deep=True))
 
+    def _chair_policy_context(self) -> str:
+        """Build priority stack (P0 -> P4) and waiver rules context for Chair adjudication."""
+        parts: list[str] = []
+        routing = self.config.hydrated_routing
+        if routing is not None and routing.priority_stack:
+            parts.append(
+                "Priority Stack Override Order (P0 -> P4, higher tier overrides lower): "
+                + " > ".join(routing.priority_stack)
+            )
+        if self.config.waiver_rules:
+            parts.append(
+                "Waiver Rules: "
+                + json.dumps([w.model_dump() for w in self.config.waiver_rules], ensure_ascii=False)
+            )
+        return ("\n".join(parts) + "\n") if parts else ""
+
     async def _stage_3_gate_eval(
         self,
         round_num: int,
@@ -1093,7 +1414,8 @@ class TribunalCoordinator:
         sys_prompt = load_prompt("chair")
         user_prompt = (
             f"Stage 3 (Round {round_num} Issue Ledger Adjudication).\n"
-            f"Existing Issues: {json.dumps([i.model_dump() for i in self.record.issues], ensure_ascii=False)}\n"
+            + self._chair_policy_context()
+            + f"Existing Issues: {json.dumps([i.model_dump() for i in self.record.issues], ensure_ascii=False)}\n"
             f"Round Critiques: {json.dumps([c.model_dump() for c in round_critiques], ensure_ascii=False)}\n"
             f"Latest Rebuttals: {json.dumps([r.model_dump(exclude={'seat_id'}) for r in latest_rebuttals], ensure_ascii=False)}\n"
             "Classify issues into OPEN / RESOLVED / INVALIDATED and return JSON with ledger_updates and round_summary."
@@ -1232,7 +1554,7 @@ class TribunalCoordinator:
         user_prompt = (
             f"Targeted Rebuttal (Round {round_num + 1}, <= {self.config.rebuttal_word_limit} words).\n"
             + warning_line
-            + f"FramedBrief: {brief.model_dump_json()}\n"
+            + f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
             + f"Your Current Proposal ({target_proposal.anon_id}): {target_proposal.content}\n"
             + f"OPEN Issues Only: {json.dumps([i.model_dump() for i in targeted_issues], ensure_ascii=False)}\n"
             + (f"Judge Interventions:\n{interventions}\n" if interventions else "")
@@ -1425,7 +1747,7 @@ class TribunalCoordinator:
             sys_prompt = load_prompt("steelman")
             user_prompt = (
                 "Perform mandatory Steelman counter-check on the fast-path unanimously approved proposal.\n"
-                f"FramedBrief: {brief.model_dump_json()}\n"
+                f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
                 f"Leading Proposal ({leading.anon_id}): {leading.content}\n"
                 "Return JSON matching the Steelman schema."
             )
@@ -1474,8 +1796,9 @@ class TribunalCoordinator:
         sys_prompt = load_prompt("chair")
         user_prompt = (
             f"Stage 4 (Final Verdict Synthesis after {round_num} round(s), stop_reason={stop_reason}).\n"
-            f"FramedBrief: {brief.model_dump_json()}\n"
-            f"Active Proposals: {json.dumps(to_blind_proposals_view(active_proposals), ensure_ascii=False)}\n"
+            f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
+            + self._chair_policy_context()
+            + f"Active Proposals: {json.dumps(to_blind_proposals_view(active_proposals), ensure_ascii=False)}\n"
             f"Issues Ledger: {json.dumps([i.model_dump() for i in self.record.issues], ensure_ascii=False)}\n"
             f"Steelman Notes: {steelman_notes or '(not triggered)'}\n"
             "Return JSON with winning_proposal_id, winning_proposal_summary, recommended_plan, "
@@ -1519,20 +1842,37 @@ class TribunalCoordinator:
         else:
             outcome = VerdictOutcome.MODIFIED
 
-        if force_hitl_required or (
-            self.config.hitl_escalation
-            and (
-                outcome == VerdictOutcome.DEADLOCK
-                or self.snapshot.open_blockers_count > 0
-                or steelman_material_flaw
+        open_major_or_blocker = [
+            i
+            for i in self.record.issues
+            if i.status == IssueStatus.OPEN and i.severity in (Severity.BLOCKER, Severity.MAJOR)
+        ]
+        if (
+            force_hitl_required
+            or (self.config.escalate_to_hitl_on_any_open_major and bool(open_major_or_blocker))
+            or (
+                self.config.hitl_escalation
+                and (
+                    outcome == VerdictOutcome.DEADLOCK
+                    or self.snapshot.open_blockers_count > 0
+                    or steelman_material_flaw
+                )
             )
         ):
             hitl_required = True
-            hitl_reason = (
-                hitl_reason
-                or force_hitl_reason
-                or "High-risk escalation requires final human confirmation."
-            )
+            if not hitl_reason:
+                if force_hitl_required and force_hitl_reason:
+                    hitl_reason = force_hitl_reason
+                elif self.config.escalate_to_hitl_on_any_open_major and open_major_or_blocker:
+                    hitl_reason = (
+                        f"Escalated to HITL: {len(open_major_or_blocker)} open BLOCKER/MAJOR "
+                        "issue(s) remain under escalate_to_hitl_on_any_open_major policy."
+                    )
+                else:
+                    hitl_reason = (
+                        force_hitl_reason
+                        or "High-risk escalation requires final human confirmation."
+                    )
 
         resolved_issues = [i for i in self.record.issues if i.status == IssueStatus.RESOLVED]
         open_issues = [i for i in self.record.issues if i.status == IssueStatus.OPEN]

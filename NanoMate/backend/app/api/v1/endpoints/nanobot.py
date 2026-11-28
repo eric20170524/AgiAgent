@@ -8,7 +8,7 @@ import asyncio
 import json
 import time
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -68,6 +68,14 @@ class ProviderLoginRequest(BaseModel):
 
 class ProviderUpdateRequest(BaseModel):
     """供应商配置更新请求"""
+    api_key: Optional[str] = None
+    api_base: Optional[str] = None
+    model: Optional[str] = None
+    extra_headers: Optional[dict[str, str]] = None
+
+
+class ProviderTestRequest(BaseModel):
+    """供应商连接测试请求（可选覆盖表单中的未保存配置）"""
     api_key: Optional[str] = None
     api_base: Optional[str] = None
     model: Optional[str] = None
@@ -521,10 +529,12 @@ async def provider_clear(
 @provider_router.post("/{provider_name}/test")
 async def provider_test_route(
     provider_name: str,
+    request: Optional[ProviderTestRequest] = Body(default=None),
     service=Depends(get_nanobot_service)
 ):
     """测试供应商连接"""
-    result = await service.provider_test(provider_name)
+    overrides = request.model_dump(exclude_none=True) if request else None
+    result = await service.provider_test(provider_name, overrides=overrides)
     if result.success:
         return {"success": True, "message": result.output}
     else:

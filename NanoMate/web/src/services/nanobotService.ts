@@ -605,11 +605,15 @@ export const nanobotApi = {
   /**
    * 测试供应商连接
    */
-  testProviderConnection: async (providerName: string): Promise<{ success: boolean; message?: string; error?: string }> => {
+  testProviderConnection: async (
+    providerName: string,
+    config?: ProviderUpdateRequest
+  ): Promise<{ success: boolean; message?: string; error?: string }> => {
     return request<{ success: boolean; message?: string; error?: string }>(
       `/v1/nanobot/providers/${providerName}/test`,
       {
         method: 'POST',
+        ...(config ? { body: JSON.stringify(config) } : {}),
       }
     );
   },

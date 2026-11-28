@@ -233,7 +233,7 @@ def _build_tribunal_tool_class() -> type:
                     "preset": {
                         "type": "string",
                         "enum": list(PRESETS.keys()),
-                        "description": "Optional Tribunal preset (default, architecture_review, high_risk_ops, tech_selection).",
+                        "description": f"Optional Tribunal preset ({', '.join(PRESETS.keys())}).",
                     },
                     "max_rounds": {
                         "type": "integer",

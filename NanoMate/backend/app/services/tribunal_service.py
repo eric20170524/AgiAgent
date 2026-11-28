@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,7 +24,12 @@ from nanomate_ext.tribunal.integration import (
     dispatch_verdict_to_channels,
     format_verdict_summary_card,
 )
-from nanomate_ext.tribunal.presets import PrecedentStore, get_preset, list_presets
+from nanomate_ext.tribunal.presets import (
+    PrecedentStore,
+    get_preset,
+    list_preset_groups,
+    list_presets,
+)
 from nanomate_ext.tribunal.roster_router import (
     DEFAULT_PROVIDER_MODELS,
     detect_model_family,
@@ -39,6 +46,7 @@ from nanomate_ext.tribunal.schemas import (
     TribunalStateSnapshot,
     VerdictOutcome,
     VerdictReport,
+    compute_scaled_budgets,
     utc_now_iso,
 )
 
@@ -151,33 +159,155 @@ class TribunalService:
         return data
 
     @staticmethod
-    def _serialize_summary(record: TribunalCaseRecord, running: bool) -> dict[str, Any]:
+    def _compact_summary_text(raw: Optional[str], max_chars: int = 180) -> Optional[str]:
+        if not raw:
+            return None
+        cleaned = re.sub(r"\s+", " ", str(raw)).strip()
+        if not cleaned:
+            return None
+        if len(cleaned) <= max_chars:
+            return cleaned
+        return cleaned[: max_chars - 1].rstrip() + "…"
+
+    def _resolve_case_timestamps(
+        self,
+        case_id: str,
+        record: TribunalCaseRecord,
+    ) -> tuple[str, str]:
+        """Resolve ISO8601 created_at/updated_at with fallback to board.jsonl events & file mtime."""
+        case_dir = self.base_dir / case_id
+        case_path = case_dir / "case.json"
+        board_path = case_dir / "board.jsonl"
+
+        raw_created: Optional[str] = None
+        raw_updated: Optional[str] = None
+        if case_path.exists():
+            try:
+                raw_json = json.loads(case_path.read_text(encoding="utf-8"))
+                if isinstance(raw_json, dict):
+                    raw_created = (raw_json.get("created_at") or "").strip() or None
+                    raw_updated = (raw_json.get("updated_at") or "").strip() or None
+            except Exception:
+                pass
+        else:
+            raw_created = (record.created_at or "").strip() or None
+            raw_updated = (record.updated_at or "").strip() or None
+
+        first_ev_ts: Optional[str] = None
+        last_ev_ts: Optional[str] = None
+        if (not raw_created or not raw_updated) and board_path.exists():
+            try:
+                for line in board_path.read_text(encoding="utf-8").splitlines():
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    ev = json.loads(stripped)
+                    ts = (ev.get("ts") or "").strip()
+                    if ts:
+                        if first_ev_ts is None:
+                            first_ev_ts = ts
+                        last_ev_ts = ts
+            except Exception:
+                pass
+
+        mtime_iso: Optional[str] = None
+        if not raw_created or not raw_updated:
+            ref_path = case_path if case_path.exists() else (board_path if board_path.exists() else None)
+            if ref_path is not None:
+                try:
+                    mtime_iso = datetime.fromtimestamp(
+                        ref_path.stat().st_mtime, tz=timezone.utc
+                    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+                except Exception:
+                    mtime_iso = None
+
+        created_at = raw_created or first_ev_ts or mtime_iso or record.created_at
+        updated_at = raw_updated or last_ev_ts or mtime_iso or record.updated_at or created_at
+        return created_at, updated_at
+
+    def _serialize_summary(self, record: TribunalCaseRecord, running: bool) -> dict[str, Any]:
         snap = record.snapshot
         verdict = record.verdict
+        paused = bool(snap.paused) if snap else (record.stage == TribunalStage.PAUSED)
+        if running:
+            status = "paused" if paused else "running"
+        elif paused:
+            status = "paused"
+        elif verdict is not None or record.stage == TribunalStage.FINAL_VERDICT:
+            status = "completed"
+        elif record.stage == TribunalStage.ESCALATED:
+            status = "escalated"
+        else:
+            status = "idle"
+
+        verdict_summary = None
+        if verdict is not None:
+            verdict_summary = (
+                self._compact_summary_text(verdict.winning_proposal_summary, max_chars=180)
+                or self._compact_summary_text(verdict.recommended_plan, max_chars=180)
+                or self._compact_summary_text(verdict.stop_reason, max_chars=180)
+            )
+        elif snap is not None and snap.stop_reason:
+            verdict_summary = self._compact_summary_text(snap.stop_reason, max_chars=180)
+
+        created_at, updated_at = self._resolve_case_timestamps(record.case_id, record)
+        stop_reason = (
+            verdict.stop_reason
+            if verdict is not None
+            else (snap.stop_reason if snap is not None else None)
+        )
+        total_cost_usd = (
+            snap.total_cost_usd
+            if snap is not None
+            else (verdict.total_cost_usd if verdict is not None else 0.0)
+        )
+        total_tokens = (
+            snap.total_tokens
+            if snap is not None
+            else (verdict.total_tokens if verdict is not None else 0)
+        )
+        open_blockers_count = (
+            snap.open_blockers_count
+            if snap is not None
+            else sum(
+                1
+                for iss in record.issues
+                if iss.severity == Severity.BLOCKER and iss.status.value == "OPEN"
+            )
+        )
         return {
             "case_id": record.case_id,
             "topic": record.topic,
             "preset": record.preset,
             "stage": record.stage.value,
+            "status": status,
             "outcome": verdict.outcome.value if verdict else None,
-            "current_round": snap.current_round if snap else 0,
+            "verdict_summary": verdict_summary,
+            "recommended_winner": verdict.winning_proposal_id if verdict else None,
+            "stop_reason": stop_reason,
+            "current_round": snap.current_round if snap else (verdict.total_rounds if verdict else 0),
             "max_rounds": record.config.max_rounds,
-            "total_cost_usd": snap.total_cost_usd if snap else 0.0,
+            "total_cost_usd": total_cost_usd,
             "max_cost_usd": record.config.max_cost_usd,
-            "total_tokens": snap.total_tokens if snap else 0,
+            "total_tokens": total_tokens,
             "approval_ratio": snap.approval_ratio if snap else 0.0,
-            "open_blockers_count": snap.open_blockers_count if snap else 0,
-            "paused": bool(snap.paused) if snap else (record.stage == TribunalStage.PAUSED),
+            "open_blockers_count": open_blockers_count,
+            "paused": paused,
             "hitl_required": bool(verdict.hitl_required) if verdict else False,
+            "hitl_decision": record.hitl_decision,
             "running": running,
             "project_path": record.config.project_path or record.config.workspace_path,
-            "created_at": record.created_at,
-            "updated_at": record.updated_at,
+            "created_at": created_at,
+            "updated_at": updated_at,
         }
 
     def list_presets(self) -> list[dict[str, Any]]:
-        """Return available Phase 3 Tribunal presets."""
+        """Return available Tribunal presets."""
         return list_presets()
+
+    def list_preset_groups(self) -> list[dict[str, Any]]:
+        """Return ordered Tribunal preset groups."""
+        return list_preset_groups()
 
     def list_providers(self) -> dict[str, Any]:
         """Return configured NanoMate providers plus default model suggestions."""
@@ -266,6 +396,34 @@ class TribunalService:
                 if isinstance(spec, dict) and spec.get("provider_name"):
                     existing_seats[str(seat_key).strip()] = spec
             merged["seat_overrides"] = existing_seats
+
+        explicit_tokens = bool(config_overrides and config_overrides.get("max_tokens") is not None)
+        explicit_duration = bool(
+            config_overrides and config_overrides.get("max_duration_sec") is not None
+        )
+        if not explicit_tokens or not explicit_duration:
+            seat_pairs: list[tuple[str, str]] = []
+            for bucket in (merged.get("role_overrides") or {}, merged.get("seat_overrides") or {}):
+                if isinstance(bucket, dict):
+                    for spec in bucket.values():
+                        if isinstance(spec, dict):
+                            seat_pairs.append(
+                                (str(spec.get("provider_name") or ""), str(spec.get("model") or ""))
+                            )
+            scaled_tokens, scaled_duration = compute_scaled_budgets(
+                base_max_tokens=int(merged.get("max_tokens") or 600000),
+                base_max_duration_sec=float(merged.get("max_duration_sec") or 360.0),
+                max_cost_usd=float(merged.get("max_cost_usd") or 0.50),
+                num_proposers=int(merged.get("num_proposers") or 2),
+                num_critics=int(merged.get("num_critics") or 2),
+                max_rounds=int(merged.get("max_rounds") or 3),
+                seat_providers_and_models=seat_pairs,
+            )
+            if not explicit_tokens:
+                merged["max_tokens"] = scaled_tokens
+            if not explicit_duration:
+                merged["max_duration_sec"] = scaled_duration
+
         return TribunalConfig.model_validate(merged)
 
     def validate_project_path(self, path: str) -> dict[str, Any]:

@@ -313,10 +313,28 @@ class TestTribunalAPI(unittest.TestCase):
         with patch("app.services.license_service.check_local_license", return_value=True):
             presets_resp = self.client.get("/api/v1/tribunal/presets")
             self.assertEqual(presets_resp.status_code, 200)
-            names = {p["name"] for p in presets_resp.json()["presets"]}
+            payload = presets_resp.json()
+            names = {p["name"] for p in payload["presets"]}
             self.assertEqual(
                 names,
-                {"default", "architecture_review", "high_risk_ops", "tech_selection"},
+                {
+                    "default",
+                    "architecture_review",
+                    "high_risk_ops",
+                    "tech_selection",
+                    "game_minigame_hybrid",
+                    "game_indie_buyout",
+                    "game_live_gaas",
+                    "game_multiplayer_pvp",
+                    "game_aaa_production",
+                    "game_economy_numeric",
+                    "game_level_performance",
+                    "game_compliance_ai_gate",
+                },
+            )
+            self.assertEqual(
+                [g["group_id"] for g in payload["groups"]],
+                ["engineering_ops", "game_genre_gdd", "game_specialized_gate"],
             )
 
             prov_resp = self.client.get("/api/v1/tribunal/providers")

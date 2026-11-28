@@ -1448,7 +1448,7 @@ export const ProviderConfigForm: React.FC<{
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await nanobotApi.testProviderConnection(providerId);
+      const result = await nanobotApi.testProviderConnection(providerId, formData);
       setTestResult({
         success: result.success,
         message: result.success ? (result.message || t('providers.testSuccess')) : (result.error || t('providers.testFailed'))

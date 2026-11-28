@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from nanomate_ext import ensure_nanobot_on_path
 from nanomate_ext.tribunal.cli_providers import discover_local_cli_providers
+from nanomate_ext.tribunal.sandbox_guard import READONLY_TOOL_WHITELIST
 from nanomate_ext.tribunal.schemas import (
     ProposalSubmission,
     SeatAssignment,
@@ -21,6 +22,37 @@ from nanomate_ext.tribunal.schemas import (
     SeatRole,
     TribunalConfig,
 )
+
+_LOGICAL_TOOL_ALIASES: dict[str, list[str]] = {
+    "DOC_READER": ["read_file", "list_dir", "glob_files"],
+    "CODE_SEARCH": ["grep_search", "read_file", "glob_files"],
+    "FORMULA_CHECKER": ["read_file", "grep_search"],
+    "WEB_SEARCH": ["web_search", "web_fetch"],
+}
+
+
+def _map_tool_aliases(tools: Sequence[str]) -> list[str]:
+    """Expand logical tool aliases to deduplicated read-only whitelisted tool names."""
+    resolved: list[str] = []
+    seen: set[str] = set()
+    for raw in tools or ():
+        token = str(raw or "").strip()
+        if not token:
+            continue
+        upper = token.upper()
+        if upper in _LOGICAL_TOOL_ALIASES:
+            candidates = _LOGICAL_TOOL_ALIASES[upper]
+        elif token in READONLY_TOOL_WHITELIST:
+            candidates = [token]
+        elif token.lower() in READONLY_TOOL_WHITELIST:
+            candidates = [token.lower()]
+        else:
+            continue
+        for name in candidates:
+            if name in READONLY_TOOL_WHITELIST and name not in seen:
+                seen.add(name)
+                resolved.append(name)
+    return resolved
 
 ensure_nanobot_on_path()
 
@@ -406,9 +438,12 @@ class RosterRouter:
             return pool[0]
 
         seats: list[SeatAssignment] = []
+        overridden_seat_ids: set[str] = set()
 
         # 1. Chair
         chair_ov = _resolve_override("chair", SeatRole.CHAIR)
+        if chair_ov is not None:
+            overridden_seat_ids.add("chair")
         chair_cand = (
             _make_overridden_candidate("chair", chair_ov)
             if chair_ov is not None
@@ -435,6 +470,7 @@ class RosterRouter:
             seat_id = f"proposer_{idx}"
             prop_ov = _resolve_override(seat_id, SeatRole.PROPOSER)
             if prop_ov is not None:
+                overridden_seat_ids.add(seat_id)
                 cand = _make_overridden_candidate(seat_id, prop_ov)
             else:
                 cand = _pick_candidate(used_families)
@@ -459,6 +495,7 @@ class RosterRouter:
             seat_id = f"critic_{idx}"
             crit_ov = _resolve_override(seat_id, SeatRole.CRITIC)
             if crit_ov is not None:
+                overridden_seat_ids.add(seat_id)
                 cand = _make_overridden_candidate(seat_id, crit_ov)
             else:
                 cand = _pick_candidate(used_families)
@@ -469,6 +506,11 @@ class RosterRouter:
             used_families.add(cand["family"])
             critic_families.add(cand["family"])
             used_providers.add((cand["provider_name"], cand["model"]))
+            seat_spec = (
+                tcfg.critic_seat_specs[idx - 1]
+                if idx - 1 < len(tcfg.critic_seat_specs)
+                else None
+            )
             seats.append(
                 SeatAssignment(
                     seat_id=seat_id,
@@ -478,8 +520,50 @@ class RosterRouter:
                     family=str(cand["family"]),
                     fallback_chain=_build_fallback_chain(cand, pool),
                     weight=float(tcfg.seat_weights.get(seat_id, 1.0)),
+                    persona=(seat_spec.persona or seat_spec.label or None) if seat_spec else None,
+                    assigned_tier=seat_spec.assigned_tier if seat_spec else None,
+                    allowed_tools=_map_tool_aliases(seat_spec.tools) if seat_spec else [],
                 )
             )
+
+        # When explicit seat/role overrides are provided, restrict overridden seats'
+        # fallback chains strictly to providers present in the allocated roster so
+        # excluded/unselected providers (e.g. DeepSeek) are never silently pulled in.
+        if overridden_seat_ids:
+            allowed_providers = {s.provider_name.strip().lower() for s in seats}
+            scoped_pool: list[dict[str, Any]] = []
+            seen_pairs: set[tuple[str, str]] = set()
+            for s in seats:
+                pair = (s.provider_name, s.model)
+                if pair not in seen_pairs:
+                    seen_pairs.add(pair)
+                    scoped_pool.append(
+                        {
+                            "provider_name": s.provider_name,
+                            "model": s.model,
+                            "family": s.family,
+                        }
+                    )
+            for item in pool:
+                prov = str(item.get("provider_name") or "").strip()
+                mod = str(item.get("model") or "").strip()
+                if prov.lower() in allowed_providers and (prov, mod) not in seen_pairs:
+                    seen_pairs.add((prov, mod))
+                    scoped_pool.append(
+                        {
+                            "provider_name": prov,
+                            "model": mod,
+                            "family": str(item.get("family") or detect_model_family(prov, mod)),
+                        }
+                    )
+            for seat in seats:
+                if seat.seat_id in overridden_seat_ids:
+                    primary = {
+                        "provider_name": seat.provider_name,
+                        "model": seat.model,
+                        "family": seat.family,
+                    }
+                    seat.fallback_chain = _build_fallback_chain(primary, scoped_pool)
 
         return RosterAllocation(
             seats=seats,

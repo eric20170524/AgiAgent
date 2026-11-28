@@ -100,6 +100,15 @@ class LiteLLMProvider(LLMProvider):
             prefix = self._gateway.litellm_prefix
             if self._gateway.strip_model_prefix:
                 model = model.split("/")[-1]
+            if self._gateway.name == "openrouter":
+                # Already LiteLLM-prefixed like "openrouter/anthropic/claude-..."
+                if model.startswith("openrouter/") and model.count("/") >= 2:
+                    return model
+                # Bare OpenAI model names (e.g. "gpt-3.5-turbo") hit LiteLLM's
+                # open_ai_chat_completion_models branch before openrouter, where
+                # OpenrouterConfig's top-level `usage` param breaks AsyncCompletions.create().
+                if "/" not in model and model in litellm.open_ai_chat_completion_models:
+                    model = f"openai/{model}"
             if prefix and not any(model.startswith(s) for s in self._gateway.skip_prefixes):
                 model = f"{prefix}/{model}"
             return model
@@ -280,11 +289,18 @@ class LiteLLMProvider(LLMProvider):
         if self._langsmith_enabled:
             kwargs.setdefault("callbacks", []).append("langsmith")
 
-        if self.api_key:
-            kwargs["api_key"] = self.api_key
         spec = self._gateway or find_by_model(original_model)
-        if self.api_base and (spec is None or spec.pass_api_base):
-            kwargs["api_base"] = self.api_base
+        if spec and spec.name == "vertexai":
+            if self.api_key:
+                kwargs["vertex_project"] = self.api_key
+            location = self.api_base or spec.default_api_base
+            if location:
+                kwargs["vertex_location"] = location
+        else:
+            if self.api_key:
+                kwargs["api_key"] = self.api_key
+            if self.api_base and (spec is None or spec.pass_api_base):
+                kwargs["api_base"] = self.api_base
         if self.extra_headers:
             kwargs["extra_headers"] = self.extra_headers
 

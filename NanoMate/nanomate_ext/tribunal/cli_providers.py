@@ -39,7 +39,94 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 _CACHE_TTL_SEC = 60.0
 _CLI_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_MAX_PROMPT_CHARS = 24_000
+_MAX_PROMPT_CHARS = 120_000
+_MAX_ARGV_PROMPT_CHARS = 20_000
+_CLI_SEMAPHORES: dict[tuple[int, str], asyncio.Semaphore] = {}
+
+_TRANSIENT_CLI_ERROR_MARKERS: tuple[str, ...] = (
+    "etimedout",
+    "econnreset",
+    "econnrefused",
+    "unavailable",
+    "socket hang up",
+    "connection reset",
+    "connection refused",
+    "connection closed",
+    "broken pipe",
+    "tls handshake timeout",
+    "i/o timeout",
+    "client.timeout",
+    "unexpected eof",
+    ": eof",
+    "502",
+    "503",
+    "504",
+    "429",
+    "rate limit",
+    "overloaded",
+    "temporarily unavailable",
+)
+_TRANSIENT_EOF_RE = re.compile(r"\beof\b", re.IGNORECASE)
+_PERMANENT_CLI_ERROR_MARKERS: tuple[str, ...] = (
+    "cli timed out after",
+    "actionrequirederror",
+    "not included in your weekly usage",
+    "not found on path",
+    "not installed",
+    "unauthorized",
+    "authentication",
+    "invalid model",
+    "unknown model",
+)
+
+
+def recommended_cli_timeout(
+    model: Optional[str] = None,
+    default_sec: float = 180.0,
+) -> float:
+    """Return a model-appropriate per-turn timeout for local headless CLI providers."""
+    env_override = os.environ.get("NANOMATE_CLI_TIMEOUT_SEC", "").strip()
+    if env_override:
+        try:
+            parsed = float(env_override)
+            if parsed >= 10.0:
+                return parsed
+        except ValueError:
+            pass
+    m = (model or "").strip().lower()
+    if any(tok in m for tok in ("xhigh", "-max", "max-thinking")):
+        return max(float(default_sec), 360.0)
+    if any(tok in m for tok in ("-high", "thinking", "opus")):
+        return max(float(default_sec), 300.0)
+    return max(float(default_sec), 180.0)
+
+
+def _get_cli_semaphore(provider_name: str) -> asyncio.Semaphore:
+    """Return a bounded per-loop, per-provider concurrency semaphore for local CLI subprocesses."""
+    loop = asyncio.get_running_loop()
+    key = (id(loop), (provider_name or "cli").strip().lower())
+    sem = _CLI_SEMAPHORES.get(key)
+    if sem is None:
+        raw_limit = os.environ.get("NANOMATE_CLI_MAX_CONCURRENCY", "3").strip()
+        try:
+            limit = max(1, min(8, int(raw_limit)))
+        except ValueError:
+            limit = 3
+        sem = asyncio.Semaphore(limit)
+        _CLI_SEMAPHORES[key] = sem
+    return sem
+
+
+def _is_transient_cli_error(error_text: Optional[str]) -> bool:
+    """Return True for fast transient network/5xx/SSE-EOF CLI errors worth retrying."""
+    lower = (error_text or "").strip().lower()
+    if not lower:
+        return False
+    if any(marker in lower for marker in _PERMANENT_CLI_ERROR_MARKERS):
+        return False
+    if any(marker in lower for marker in _TRANSIENT_CLI_ERROR_MARKERS):
+        return True
+    return bool(_TRANSIENT_EOF_RE.search(lower))
 
 
 @dataclass
@@ -314,8 +401,14 @@ def discover_local_cli_providers(refresh: bool = False) -> list[dict[str, Any]]:
 def _render_messages_to_prompt(
     messages: list[dict[str, Any]],
     project_path: Optional[Path] = None,
+    max_chars: int = _MAX_PROMPT_CHARS,
 ) -> str:
-    """Combine system/user chat messages into one self-contained CLI prompt."""
+    """Combine system/user chat messages into one self-contained CLI prompt.
+
+    If truncation is ever needed, preserves BOTH the head (guard/system instructions)
+    and the tail (active proposals, critiques, open issues, output schema) by trimming
+    only middle auxiliary context—never silently chopping off the tail.
+    """
     sections: list[str] = []
     if project_path is not None:
         sections.append(
@@ -327,7 +420,10 @@ def _render_messages_to_prompt(
         "You are running non-interactively without a human operator. "
         "Use local read-only file inspection tools ONLY (read, grep, glob, list). "
         "NEVER invoke web_search, web_fetch, MCP tools, or any tool requiring interactive approval. "
-        "Return the requested strict JSON concisely."
+        "Keep file inspection focused and bounded (prefer targeted reads/greps) so you finish well "
+        "within the turn budget, then return the requested strict JSON concisely. "
+        "Follow the required output language policy (default: Simplified Chinese / 简体中文 for all "
+        "natural-language fields while preserving exact JSON keys, enum tokens, code identifiers, and file paths)."
     )
     for msg in messages:
         role = str(msg.get("role") or "user").upper()
@@ -338,9 +434,13 @@ def _render_messages_to_prompt(
         if text:
             sections.append(f"[{role}]\n{text}")
     joined = "\n\n".join(sections)
-    if len(joined) > _MAX_PROMPT_CHARS:
-        head = joined[: _MAX_PROMPT_CHARS - 120]
-        joined = f"{head}\n\n[Truncated to fit CLI command length budget]"
+    limit = max(2000, int(max_chars))
+    if len(joined) > limit:
+        marker = "\n\n[... middle auxiliary context omitted to fit CLI prompt budget ...]\n\n"
+        budget = max(500, limit - len(marker))
+        head_budget = int(budget * 0.30)
+        tail_budget = budget - head_budget
+        joined = f"{joined[:head_budget]}{marker}{joined[-tail_budget:]}"
     return joined
 
 
@@ -364,6 +464,15 @@ def _extract_last_json_object(stdout_text: str) -> Optional[dict[str, Any]]:
                     return parsed
             except Exception:
                 continue
+    # Fallback for pretty-printed multi-line JSON preceded by warning lines
+    last_open = raw.rfind("\n{")
+    if last_open != -1:
+        try:
+            parsed = json.loads(raw[last_open + 1 :])
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
     return None
 
 
@@ -401,17 +510,28 @@ class _BaseCLIProvider:
         default_model: str,
         project_path: Optional[str | Path] = None,
         binary_path: Optional[str] = None,
-        timeout_sec: float = 120.0,
+        timeout_sec: Optional[float] = None,
     ) -> None:
         self.default_model = default_model
         self.project_path = (
             Path(project_path).expanduser().resolve() if project_path else None
         )
         self.binary_path = binary_path
-        self.timeout_sec = max(10.0, float(timeout_sec))
+        self._explicit_timeout = timeout_sec is not None
+        self.timeout_sec = (
+            max(10.0, float(timeout_sec))
+            if timeout_sec is not None
+            else recommended_cli_timeout(default_model)
+        )
 
     def get_default_model(self) -> str:
         return self.default_model
+
+    def resolve_timeout_for_model(self, model: Optional[str] = None) -> float:
+        """Compute effective turn timeout for a specific model."""
+        if self._explicit_timeout:
+            return self.timeout_sec
+        return max(self.timeout_sec, recommended_cli_timeout(model or self.default_model))
 
     async def _run_subprocess(
         self,
@@ -419,45 +539,51 @@ class _BaseCLIProvider:
         args: list[str],
         cwd: Optional[Path] = None,
         stdin_text: Optional[str] = None,
+        timeout_sec: Optional[float] = None,
     ) -> tuple[int, str, str]:
         cmd = _wrap_subprocess_cmd(binary, args)
         run_cwd = str(cwd) if (cwd is not None and cwd.exists() and cwd.is_dir()) else None
         stdin_mode = (
             asyncio.subprocess.PIPE if stdin_text is not None else asyncio.subprocess.DEVNULL
         )
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=run_cwd,
-            stdin=stdin_mode,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        effective_timeout = max(10.0, float(timeout_sec if timeout_sec is not None else self.timeout_sec))
         input_bytes = stdin_text.encode("utf-8") if stdin_text is not None else None
-        try:
-            out_b, err_b = await asyncio.wait_for(
-                proc.communicate(input=input_bytes), timeout=self.timeout_sec
+        sem = _get_cli_semaphore(self.provider_name)
+        async with sem:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=run_cwd,
+                stdin=stdin_mode,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
-        except asyncio.TimeoutError:
-            _kill_process_tree(proc)
             try:
-                await asyncio.wait_for(proc.wait(), timeout=3.0)
-            except Exception:
-                pass
-            raise TimeoutError(
-                f"{self.provider_name} CLI timed out after {int(self.timeout_sec)}s"
-            )
-        except asyncio.CancelledError:
-            _kill_process_tree(proc)
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=3.0)
-            except Exception:
-                pass
-            raise
+                out_b, err_b = await asyncio.wait_for(
+                    proc.communicate(input=input_bytes), timeout=effective_timeout
+                )
+            except asyncio.TimeoutError:
+                _kill_process_tree(proc)
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=3.0)
+                except Exception:
+                    pass
+                raise TimeoutError(
+                    f"{self.provider_name} CLI timed out after {int(effective_timeout)}s"
+                )
+            except asyncio.CancelledError:
+                _kill_process_tree(proc)
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=3.0)
+                except Exception:
+                    pass
+                raise
         return (
             int(proc.returncode or 0),
             out_b.decode("utf-8", errors="replace"),
             err_b.decode("utf-8", errors="replace"),
         )
+
+    _CLI_RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
 
     async def chat_with_retry(
         self,
@@ -468,14 +594,23 @@ class _BaseCLIProvider:
         temperature: float = 0.2,
         reasoning_effort: Optional[str] = None,
     ) -> Any:
-        return await self.chat(
-            messages=messages,
-            tools=tools,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
-        )
+        last_resp: Any = None
+        for attempt, delay in enumerate((*self._CLI_RETRY_DELAYS, None), start=1):
+            resp = await self.chat(
+                messages=messages,
+                tools=tools,
+                model=model,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                reasoning_effort=reasoning_effort,
+            )
+            last_resp = resp
+            if getattr(resp, "finish_reason", None) != "error":
+                return resp
+            if delay is None or not _is_transient_cli_error(getattr(resp, "content", None)):
+                return resp
+            await asyncio.sleep(delay)
+        return last_resp
 
 
 class AgyCLIProvider(_BaseCLIProvider):
@@ -488,7 +623,7 @@ class AgyCLIProvider(_BaseCLIProvider):
         default_model: str = "gemini-4-neon-high",
         project_path: Optional[str | Path] = None,
         binary_path: Optional[str] = None,
-        timeout_sec: float = 120.0,
+        timeout_sec: Optional[float] = None,
     ) -> None:
         super().__init__(
             default_model=default_model,
@@ -515,31 +650,77 @@ class AgyCLIProvider(_BaseCLIProvider):
             )
 
         target_model = (model or self.default_model or "gemini-4-neon-high").strip()
-        prompt_text = _render_messages_to_prompt(messages, self.project_path)
-        timeout_arg = f"{max(15, int(self.timeout_sec))}s"
-        args: list[str] = [
-            "--output-format",
-            "json",
-            "--model",
-            target_model,
-            "--sandbox",
-            "--disable-slash-commands",
-            "--print-timeout",
-            timeout_arg,
-        ]
-        if self.project_path is not None and self.project_path.exists():
-            args.extend(["--add-dir", str(self.project_path)])
-        args.append(f"--print={prompt_text}")
+        prompt_text = _render_messages_to_prompt(
+            messages, self.project_path, max_chars=_MAX_PROMPT_CHARS
+        )
+        effective_timeout = self.resolve_timeout_for_model(target_model)
+        timeout_arg = f"{max(15, int(effective_timeout))}s"
+        argv_limit = (
+            6500
+            if (sys.platform == "win32" and binary.lower().endswith((".cmd", ".bat")))
+            else _MAX_ARGV_PROMPT_CHARS
+        )
+        use_stream_stdin = len(prompt_text) > argv_limit
+
+        if use_stream_stdin:
+            # Deliver large prompts over stdin via stream-json to bypass Windows argv length limits.
+            args: list[str] = [
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--model",
+                target_model,
+                "--sandbox",
+                "--disable-slash-commands",
+                "--print-timeout",
+                timeout_arg,
+            ]
+            if self.project_path is not None and self.project_path.exists():
+                args.extend(["--add-dir", str(self.project_path)])
+            stdin_payload: Optional[str] = (
+                json.dumps(
+                    {
+                        "event": "user",
+                        "message": {"role": "user", "content": prompt_text},
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        else:
+            args = [
+                "--output-format",
+                "json",
+                "--model",
+                target_model,
+                "--sandbox",
+                "--disable-slash-commands",
+                "--print-timeout",
+                timeout_arg,
+            ]
+            if self.project_path is not None and self.project_path.exists():
+                args.extend(["--add-dir", str(self.project_path)])
+            args.append(f"--print={prompt_text}")
+            stdin_payload = None
 
         try:
+            # Give agy 20s headroom past --print-timeout to flush its final JSON cleanly.
             rc, stdout, stderr = await self._run_subprocess(
-                binary, args, cwd=self.project_path
+                binary,
+                args,
+                cwd=self.project_path,
+                stdin_text=stdin_payload,
+                timeout_sec=effective_timeout + 20.0,
             )
         except Exception as exc:
             return _make_llm_response(content=str(exc), finish_reason="error")
 
         payload = _extract_last_json_object(stdout)
         if payload is not None:
+            # Unwrap stream-json envelope {"event": "result", "result": {...}}
+            if payload.get("event") == "result" and isinstance(payload.get("result"), dict):
+                payload = payload["result"]
             status = str(payload.get("status") or "").upper()
             if status and status != "SUCCESS":
                 err_msg = payload.get("error") or payload.get("response") or stderr or stdout
@@ -551,7 +732,9 @@ class AgyCLIProvider(_BaseCLIProvider):
                 "reasoning_tokens": int(usage_raw.get("thinking_tokens") or 0),
                 "total_tokens": int(usage_raw.get("total_tokens") or 0),
             }
-            content = str(payload.get("response") or "").strip()
+            content = str(
+                payload.get("response") or payload.get("result") or payload.get("output") or ""
+            ).strip()
             return _make_llm_response(content=content, finish_reason="stop", usage=usage)
 
         if rc != 0:
@@ -572,7 +755,7 @@ class CursorCLIProvider(_BaseCLIProvider):
         default_model: str = "auto",
         project_path: Optional[str | Path] = None,
         binary_path: Optional[str] = None,
-        timeout_sec: float = 120.0,
+        timeout_sec: Optional[float] = None,
     ) -> None:
         super().__init__(
             default_model=default_model,
@@ -604,6 +787,7 @@ class CursorCLIProvider(_BaseCLIProvider):
 
         target_model = (model or self.default_model or "auto").strip()
         prompt_text = _render_messages_to_prompt(messages, self.project_path)
+        effective_timeout = self.resolve_timeout_for_model(target_model)
         # Enforce read-only plan mode and avoid --force / --yolo; pass prompt via stdin
         # so multi-line text/JSON survives Windows cmd.exe /c cursor-agent.cmd cleanly.
         # Cursor's `--sandbox enabled` is only supported on macOS/Linux (errors on Windows).
@@ -623,7 +807,11 @@ class CursorCLIProvider(_BaseCLIProvider):
             args.extend(["--workspace", str(self.project_path)])
         try:
             rc, stdout, stderr = await self._run_subprocess(
-                binary, args, cwd=self.project_path, stdin_text=prompt_text
+                binary,
+                args,
+                cwd=self.project_path,
+                stdin_text=prompt_text,
+                timeout_sec=effective_timeout,
             )
         except Exception as exc:
             return _make_llm_response(content=str(exc), finish_reason="error")

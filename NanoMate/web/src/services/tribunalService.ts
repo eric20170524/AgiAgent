@@ -100,6 +100,9 @@ export interface SeatAssignment {
   latency_ms: number;
   fallback_used?: boolean;
   last_error?: string | null;
+  persona?: string | null;
+  assigned_tier?: string | null;
+  allowed_tools?: string[];
 }
 
 export interface SeatModelSpec {
@@ -251,7 +254,11 @@ export interface TribunalCaseSummary {
   topic: string;
   preset: string;
   stage: TribunalStage;
+  status?: string;
   outcome: VerdictOutcome | string | null;
+  verdict_summary?: string | null;
+  recommended_winner?: string | null;
+  stop_reason?: string | null;
   current_round: number;
   max_rounds: number;
   total_cost_usd: number;
@@ -260,10 +267,44 @@ export interface TribunalCaseSummary {
   approval_ratio: number;
   open_blockers_count: number;
   paused: boolean;
+  running?: boolean;
   hitl_required: boolean;
+  hitl_decision?: {
+    decision?: string;
+    note?: string | null;
+    selected_proposal_id?: string | null;
+    resolved_at?: string;
+  } | null;
   project_path?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface TribunalPresetGroup {
+  group_id: string;
+  group_label: string;
+  group_label_en?: string;
+}
+
+export interface CriticSeatSpec {
+  id: string;
+  label?: string;
+  persona?: string;
+  assigned_tier?: string | null;
+  tools?: string[];
+}
+
+export interface HydratedRoutingConfig {
+  axis1_container?: string | null;
+  axis2_monetization?: string | null;
+  axis3_topology?: string | null;
+  priority_stack?: string[];
+  threshold_slots?: Record<string, any>;
+}
+
+export interface WaiverRuleSpec {
+  trigger: string;
+  required_compensations: string[];
 }
 
 export interface TribunalPresetItem {
@@ -272,6 +313,15 @@ export interface TribunalPresetItem {
   description: string;
   focus_areas: string[];
   config: TribunalConfig;
+  group_id?: string;
+  group_label?: string;
+  display_label?: string;
+  title_en?: string;
+  ui_hint?: string;
+  blocker_redlines?: string[];
+  hydrated_routing?: HydratedRoutingConfig | null;
+  waiver_rules?: WaiverRuleSpec[];
+  critic_seats?: CriticSeatSpec[];
 }
 
 export interface TribunalProviderItem {
@@ -437,8 +487,14 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 // ============== Tribunal REST & SSE Client ==============
 
 export const tribunalApi = {
-  listPresets: (): Promise<{ presets: TribunalPresetItem[] }> => {
-    return request<{ presets: TribunalPresetItem[] }>('/v1/tribunal/presets');
+  listPresets: (): Promise<{
+    presets: TribunalPresetItem[];
+    groups?: TribunalPresetGroup[];
+  }> => {
+    return request<{
+      presets: TribunalPresetItem[];
+      groups?: TribunalPresetGroup[];
+    }>('/v1/tribunal/presets');
   },
 
   listProviders: (): Promise<{

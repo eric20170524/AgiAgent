@@ -1,0 +1,304 @@
+groups:
+  engineering_ops:
+    group_id: "engineering_ops"
+    group_label: "通用工程与运维评审"
+    group_label_en: "Engineering & Ops"
+  game_genre_gdd:
+    group_id: "game_genre_gdd"
+    group_label: "游戏立项与品类 GDD 评审"
+    group_label_en: "Game Concept & GDD"
+  game_specialized_gate:
+    group_id: "game_specialized_gate"
+    group_label: "游戏专项深度与高危门禁"
+    group_label_en: "Game Specialized & Gates"
+
+templates:
+  default:
+    display_label: "标准工程方案评审 (default)"
+    title_en: "Standard Engineering Design Review"
+    group_id: "engineering_ops"
+    description: "1 主持 + 2 提案 + 2 红队席，适用于日常模块设计、API 契约与工程权衡评审。"
+    ui_hint: "输入待评审的技术方案、接口变更或模块设计目标（如：重构任务调度器重试策略）..."
+    focus_areas: ["接口契约与入参边界完整性", "异常恢复、超时熔断与可观测性", "代码可维护性与单元测试覆盖度"]
+    blocker_redlines: ["关键公开接口缺失异常边界处理或契约不自洽", "存在未保护的状态破坏或无法验证的核心逻辑"]
+    chair_framing_prompt: "中立提炼工程目标、系统边界与硬性约束，要求提案给出可验证的接口契约与测试策略。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_CORRECTNESS", "P1_RELIABILITY", "P2_MAINTAINABILITY"]
+      threshold_slots: {}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_boundary", label: "接口契约与异常边界红队", persona: "严查接口契约、边界空值、超时重试与异常路径完整性", assigned_tier: "P0_CORRECTNESS", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_maint", label: "可维护性与测试覆盖红队", persona: "严查模块耦合、测试覆盖盲区与向后兼容演化成本", assigned_tier: "P2_MAINTAINABILITY", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.35, max_tokens: 500000, max_duration_sec: 360.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: true, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  architecture_review:
+    display_label: "架构重构深度评审 (architecture_review)"
+    title_en: "Architecture & Refactoring Review"
+    group_id: "engineering_ops"
+    description: "深度架构重构评审，禁用首轮短路并强制反共识推演，聚焦耦合演化、并发瓶颈与平滑迁移。"
+    ui_hint: "输入系统拆分、核心链路重构或跨服务架构升级方案（如：单体状态机拆分为事件驱动架构）..."
+    focus_areas: ["模块耦合度与长期演进弹性", "高并发吞吐、背压与性能瓶颈", "平滑迁移、双写兼容与灰度回退"]
+    blocker_redlines: ["存在跨层循环依赖且无演进隔离接口", "高并发下存在无界队列、死锁或级联雪崩风险", "缺少双写对账或不可回退的破坏性迁移"]
+    chair_framing_prompt: "禁用首轮短路，强制反共识推演：要求正方明确迁移阶段划分与并发上限，红队必须穿透并发竞争与回退路径。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_DATA_SAFETY", "P1_CONCURRENCY_PERF", "P2_MIGRATION_COMPAT", "P3_EVOLVABILITY"]
+      threshold_slots: {}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_coupling", label: "耦合度与演进弹性", persona: "审视领域边界、依赖反转与长期架构演化弹性", assigned_tier: "P3_EVOLVABILITY", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_concurrency", label: "并发与吞吐性能瓶颈", persona: "压测并发锁竞争、线程池/异步背压与尾延迟瓶颈", assigned_tier: "P1_CONCURRENCY_PERF", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_migration", label: "平滑迁移与双写兼容", persona: "核验灰度切流、双写幂等对账与零停机回退路径", assigned_tier: "P2_MIGRATION_COMPAT", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 4, max_cost_usd: 0.65, max_tokens: 800000, max_duration_sec: 480.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  high_risk_ops:
+    display_label: "高危变更与运维门禁 (high_risk_ops)"
+    title_en: "High-Risk Change & Ops Gate"
+    group_id: "engineering_ops"
+    description: "1 提案 vs 3 红队严苛门禁，要求 100% 全票通过，任一未解 MAJOR/BLOCKER 即触发 HITL 人工升级。"
+    ui_hint: "输入数据库 DDL 变更、生产权限调整、批处理删改或核心配置发布计划..."
+    focus_areas: ["数据损毁半径与锁表时长评估", "最小权限边界与安全合规审计", "秒级回滚预案与 SLI 监控探针"]
+    blocker_redlines: ["缺少可验证的秒级回滚脚本或快照备份", "大表操作未分批限流导致长事务锁表", "存在越权访问、明文凭据或无审计留痕操作"]
+    chair_framing_prompt: "以生产零事故为最高门禁：强制核查爆炸半径、锁表窗口、回滚演练证据与实时止血探针，禁止乐观假设。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_BLAST_RADIUS", "P0_SECURITY_ACL", "P1_INSTANT_ROLLBACK"]
+      threshold_slots: {}
+    roster:
+      proposers: 1
+      critics:
+        - {id: "critic_blast_radius", label: "数据损毁与锁表半径", persona: "审查数据不可逆损毁、DDL 锁表半径与批处理限流保护", assigned_tier: "P0_BLAST_RADIUS", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_sec_acl", label: "权限越界与安全合规", persona: "审查最小权限边界、凭据隔离与合规审计链完整性", assigned_tier: "P0_SECURITY_ACL", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_rollback", label: "秒级回滚与监控探针", persona: "核验秒级回滚可行性、金丝雀校验与自动熔断探针", assigned_tier: "P1_INSTANT_ROLLBACK", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 2, max_cost_usd: 0.40, max_tokens: 450000, max_duration_sec: 300.0, min_approval_ratio: 1.00, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: true, escalate_to_hitl_on_any_open_major: true}
+    waiver_rules: []
+
+  tech_selection:
+    display_label: "技术选型对比评审 (tech_selection)"
+    title_en: "Technology Selection & Tradeoff Review"
+    group_id: "engineering_ops"
+    description: "3 提案 vs 2 红队多方案盲审对比，综合评估总拥有成本 (TCO)、生态成熟度与团队锁定风险。"
+    ui_hint: "输入需要对比选型的技术栈、中间件、向量库或前端框架候选约束..."
+    focus_areas: ["全生命周期 TCO 与社区生态成熟度", "团队学习曲线与长期维护人力成本", "供应商锁定与未来可替换迁移成本"]
+    blocker_redlines: ["缺少量化 TCO/运维人力对比而仅凭主观偏好选型", "核心依赖存在严重协议/闭源锁定且无退出抽象层"]
+    chair_framing_prompt: "强制首轮多提案匿名盲审对决：要求 3 位提案者分别代表不同技术路线独立论证，红队基于统一量化指标横向裁决。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_FIT_CONSTRAINT", "P1_TCO_ECOSYSTEM", "P2_LOCKIN_CURVE"]
+      threshold_slots: {}
+    roster:
+      proposers: 3
+      critics:
+        - {id: "critic_tco_eco", label: "TCO总拥有成本与生态成熟度", persona: "核算三年 TCO、运维复杂度、社区活跃度与生产 SLA 成熟度", assigned_tier: "P1_TCO_ECOSYSTEM", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_lockin_curve", label: "团队学习曲线与锁定风险", persona: "评估团队技能匹配度、招聘与上手曲线及生态锁定退出成本", assigned_tier: "P2_LOCKIN_CURVE", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.50, max_tokens: 600000, max_duration_sec: 360.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  game_minigame_hybrid:
+    display_label: "轻量买量与混变小游戏 (game_minigame_hybrid)"
+    title_en: "Minigame Hybrid (IAA+IAP) Review"
+    group_id: "game_genre_gdd"
+    description: "面向微信/抖音小游戏与轻量混变(IAA+IAP)产品，强约束包体首屏、买量吸量漏斗与短时微循环。"
+    ui_hint: "输入小游戏立项 GDD、核心玩法原型、激励视频插屏点位或买量素材钩子..."
+    focus_areas: ["主包体/分包体积与 TTFI 冷启动生存线", "买量首屏吸量钩子与 IAA/IAP 混变漏斗", "6分钟内短局爽感闭环与挂机/倍速补偿"]
+    blocker_redlines: ["微信主包逼近或超过 4MB 红线且未预留 200KB 安全余量", "iOS WebGL 内存预估超 380MB 或冷启动 TTFI 超 3 秒", "强插屏广告打断核心操作心流导致次留崩塌"]
+    chair_framing_prompt: "以容器生存线(P1)与买量漏斗(P2)为先导，要求提案明确包体拆解预算、TTFI 首屏耗时与 IAA/IAP 触发节奏。"
+    hydrated_routing:
+      axis1_container: "CONSTRAINED_MINIGAME_WEB"
+      axis2_monetization: "HYBRID_IAA_IAP_UA"
+      axis3_topology: null
+      priority_stack: ["P0_COMPLIANCE", "P1_CONTAINER_SURVIVAL", "P2_UA_FUNNEL", "P3_CORE_LOOP", "P4_VISUAL_SPEC"]
+      threshold_slots: {wx_main_pkg_max_mb: 4.0, wx_main_pkg_headroom_kb: 200, wx_total_subpkg_max_mb: 30.0, cold_start_ttfi_sec: 3.0, ios_webgl_ram_warn_mb: 380}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_ua_funnel", label: "买量漏斗席", persona: "审查买量创意前3秒吸量钩子、CTR 转化与 IAA+IAP 混变漏斗", assigned_tier: "P2_UA_FUNNEL", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_wx_survival", label: "容器生存席", persona: "严查主包<=4MB(留200KB)、总分包<=30MB、TTFI<=3s 与 iOS 内存<=380MB", assigned_tier: "P1_CONTAINER_SURVIVAL", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_loop_depth", label: "微循环席", persona: "审查单局时长节奏、正反馈密度、本地快照续玩与倍速托管补偿", assigned_tier: "P3_CORE_LOOP", tools: ["DOC_READER"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.45, max_tokens: 600000, max_duration_sec: 360.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules:
+      - trigger: "单局核心时长大于 6 分钟"
+        required_compensations: ["毫秒级本地波次/房间状态快照，杀进程重进 100% 无损续玩", "提供局内自动托管或倍速机制"]
+
+  game_indie_buyout:
+    display_label: "精品买断与创意独游 (game_indie_buyout)"
+    title_en: "Indie & Premium Buyout Review"
+    group_id: "game_genre_gdd"
+    description: "面向 PC/掌机 SteamDeck 买断制与 EA 独游，严控 18-24 个月产能边界，聚焦长板差异化与系统涌现。"
+    ui_hint: "输入独游立项概念、核心系统涌现机制、Steam 商店标签定位与研发周期预算..."
+    focus_areas: ["团队产能裁剪与 18-24 个月交付可控性", "核心长板钩子与 Steam 品类差异化辨识度", "系统涌现构筑深度与 SteamDeck 掌机适配"]
+    blocker_redlines: ["内容体量远超小团队 24 个月研发产能且无 EA 裁剪方案", "核心机制缺乏系统涌现或可复玩构筑，仅有一次性叙事消耗"]
+    chair_framing_prompt: "优先守住产能上限(P1_SCOPE_CAP)，审视长板差异化钩子是否足以支撑买断口碑与 EA 首日高重玩闭环。"
+    hydrated_routing:
+      axis1_container: "PC_HANDHELD_STEAMDECK"
+      axis2_monetization: "BUYOUT_EA_DLC"
+      axis3_topology: "SYSTEMIC_EMERGENCE"
+      priority_stack: ["P0_COMPLIANCE", "P1_SCOPE_CAP", "P2_DIFFERENTIATION", "P3_CORE_LOOP", "P4_POLISH"]
+      threshold_slots: {delivery_horizon_months_max: 24, delivery_horizon_months_min: 18}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_differentiation", label: "长板钩子席", persona: "审查品类差异化卖点、愿望单传播钩子与玩家自发推荐记忆点", assigned_tier: "P2_DIFFERENTIATION", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_emergence", label: "涌现构筑席", persona: "审查机制交叉乘区、流派 BD 涌现深度与多周目重玩价值", assigned_tier: "P3_CORE_LOOP", tools: ["DOC_READER"]}
+        - {id: "critic_scope_cap", label: "产能裁剪席", persona: "严控 18-24 月交付工期、美术资产复用率与 MVCL 最小闭环裁剪", assigned_tier: "P1_SCOPE_CAP", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.50, max_tokens: 600000, max_duration_sec: 360.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules:
+      - trigger: "规划大体量内容"
+        required_compensations: ["采用 EA 最小高重玩闭环 (MVCL) 验证，后续章节与销量里程碑绑定解锁"]
+
+  game_live_gaas:
+    display_label: "长线商业服务型游戏 (game_live_gaas)"
+    title_en: "Live-Service GaaS Review"
+    group_id: "game_genre_gdd"
+    description: "面向跨端商业化长线 GaaS 产品，聚焦单位经济生态、D1/D7/D30 留存漏斗与 42 天版本工业产能。"
+    ui_hint: "输入长线商业游戏立项文档、付费循环模型、赛季制规划或版本管线排期..."
+    focus_areas: ["付费深度、LTV/CAC 单位经济与通胀控制", "D1/D7/D30 核心留存漏斗与社交绑定", "42 天稳定版本节奏下的工业化内容产能"]
+    blocker_redlines: ["存在不可控数值膨胀且无赛季软重置/追赶乘区保护", "版本内容消耗速度远超 42 天管线交付产能导致长草流失"]
+    chair_framing_prompt: "围绕单位经济(P1)与留存漏斗(P2)展开反共识压测，重点核查 42 天版本产能闭环与长线生态健康度。"
+    hydrated_routing:
+      axis1_container: "MOBILE_NATIVE_CROSSPLAT"
+      axis2_monetization: "GAAS_LIVE_SERVICE"
+      axis3_topology: "SEASONAL_SOCIAL"
+      priority_stack: ["P0_COMPLIANCE", "P1_UNIT_ECONOMICS", "P2_RETENTION", "P3_LIVEOPS_CADENCE", "P4_VISUAL_SPEC"]
+      threshold_slots: {version_cadence_days: 42, retention_checkpoints_days: [1, 7, 30]}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_retention", label: "留存漏斗席", persona: "审查 D1/D7/D30 留存驱动力、新手心流与社交关系沉淀", assigned_tier: "P2_RETENTION", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_economics", label: "经济生态席", persona: "审查资源产出消耗闭环、抽卡/战令定价梯度与数值膨胀风险", assigned_tier: "P1_UNIT_ECONOMICS", tools: ["DOC_READER", "FORMULA_CHECKER"]}
+        - {id: "critic_liveops", label: "工业产能席", persona: "核验 42 天版本交付节奏、活动模板复用率与线上热更运维能力", assigned_tier: "P3_LIVEOPS_CADENCE", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 4, max_cost_usd: 0.65, max_tokens: 800000, max_duration_sec: 480.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules:
+      - trigger: "存在受控数值膨胀"
+        required_compensations: ["必须配套赛季软重置或追赶乘区以保护新旧付费用户生态"]
+
+  game_multiplayer_pvp:
+    display_label: "多人竞技与暗牌博弈 (game_multiplayer_pvp)"
+    title_en: "Multiplayer PvP & Extraction Review"
+    group_id: "game_genre_gdd"
+    description: "覆盖对称竞技与非对称搜打撤/潜行博弈，聚焦服务端权威反作弊、博弈拓扑与信息感知设计。"
+    ui_hint: "输入多人对抗/搜打撤 GDD、网络同步架构、匹配机制或局内信息博弈规则..."
+    focus_areas: ["服务端权威校验、命中判定与反外挂安全", "对抗博弈拓扑、胜负反馈与撤离/翻盘张力", "视听感知信号、冷启动 Bot 补位与 ELO 匹配"]
+    blocker_redlines: ["关键命中/掉落/位置判定信任客户端导致外挂可篡改", "暗牌搜打撤模式下错误引入破坏隐匿博弈的强制敌方轮廓透视高亮"]
+    chair_framing_prompt: "Stage 0 必须首先自动识别该方案属于「对称明牌竞技」还是「非对称暗牌博弈(搜打撤/潜行)」，并动态卸载冲突规则：若为搜打撤/潜行，立即卸载明牌轮廓高亮/全图透视规则，强制校验脚步声/侦察道具视听线索与多点撤离博弈拓扑；若为对称明牌竞技，强制校验读图清晰度与公平对称性。"
+    hydrated_routing:
+      axis1_container: "CROSSPLAY_DEDICATED_SERVER"
+      axis2_monetization: "COMPETITIVE_FAIRNESS"
+      axis3_topology: "SYMMETRIC_OR_ASYMMETRIC_EXTRACTION"
+      priority_stack: ["P0_NETCODE_SECURITY", "P1_GAME_TOPOLOGY", "P2_PERCEPTION_MATCH", "P3_CORE_LOOP", "P4_VFX_CLARITY"]
+      threshold_slots: {server_authoritative_hit_drop: true, cold_start_bot_fallback: true}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_topology", label: "博弈拓扑席", persona: "审查地图动线博弈、风险收益决策、撤离点/目标点博弈张力", assigned_tier: "P1_GAME_TOPOLOGY", tools: ["DOC_READER"]}
+        - {id: "critic_perception", label: "感知与匹配席", persona: "审查声画信息差、敌人辨识规则适配、冷启动 Bot 与匹配队列健康度", assigned_tier: "P2_PERCEPTION_MATCH", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_netcode", label: "同步安全席", persona: "严查服务端权威命中与掉落校验、延迟补偿公平性与反透视/防篡改", assigned_tier: "P0_NETCODE_SECURITY", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 4, max_cost_usd: 0.60, max_tokens: 750000, max_duration_sec: 450.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  game_aaa_production:
+    display_label: "3A 与高规格重工业 (game_aaa_production)"
+    title_en: "AAA & Heavy Pipeline Production"
+    group_id: "game_genre_gdd"
+    description: "面向主机/高配 PC 重工业项目，严把 3C Metrics Gym 锁定、外包工业管线与 TA 渲染流式预算。"
+    ui_hint: "输入 3A 动作/开放世界方案、3C 空间标准、HLOD 流式预算或大型外包管线规范..."
+    focus_areas: ["3C 手感指标与 Metrics Gym 先于美术冻结锁定", "大规模外包资产规范、LOD 校验与工业管线吞吐", "HLOD 流式加载预算、Shader 复杂度与帧生成预算"]
+    blocker_redlines: ["未在美术资产冻结前锁定 Metrics Gym 空间尺度与 3C 指标", "缺少 HLOD 流式内存预算与外包资产自动化验收门禁"]
+    chair_framing_prompt: "以重工业管线返工零容忍为前提，重点核查 3C Metrics Gym 锁定前置条件、外包吞吐与 HLOD/TA 渲染预算。"
+    hydrated_routing:
+      axis1_container: "CONSOLE_PC_HIGH_SPEC"
+      axis2_monetization: "AAA_MODULAR_PIPELINE"
+      axis3_topology: "OPEN_WORLD_OR_LINEAR_3C"
+      priority_stack: ["P0_COMPLIANCE", "P1_3C_METRICS_GYM", "P1_OUTSOURCE_PIPELINE", "P2_TA_RENDER_BUDGET", "P3_WORLD_GUIDANCE"]
+      threshold_slots: {require_metrics_gym_lock_before_art_freeze: true, require_hlod_streaming_budget: true}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_3c_gym", label: "3C与空间席", persona: "审查角色操控手感、相机碰撞、Metrics Gym 尺度锁定与世界引导", assigned_tier: "P1_3C_METRICS_GYM", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_ta_render", label: "TA渲染席", persona: "审查 HLOD 流式预算、DrawCall/显存上限与全平台帧率预算", assigned_tier: "P2_TA_RENDER_BUDGET", tools: ["DOC_READER", "CODE_SEARCH"]}
+        - {id: "critic_outsource", label: "工业管线席", persona: "审查模块化资产标准、外包返修率控制与自动化 DCC 质检管线", assigned_tier: "P1_OUTSOURCE_PIPELINE", tools: ["DOC_READER"]}
+    termination: {max_rounds: 4, max_cost_usd: 0.75, max_tokens: 900000, max_duration_sec: 480.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  game_economy_numeric:
+    display_label: "核心数值与经济系统压测 (game_economy_numeric)"
+    title_en: "Core Numeric & Economy Stress Test"
+    group_id: "game_specialized_gate"
+    description: "针对伤害公式、属性边际收益、掉落概率与游戏内货币供需循环进行数学与套利漏洞压测。"
+    ui_hint: "输入战斗伤害公式、装备养成曲线、抽卡保底概率或拍卖行/商城经济循环表..."
+    focus_areas: ["战斗伤害/减伤公式边界与边际收益收敛性", "货币产出消耗比、无限刷金套利与通胀曲线", "免费/小R/大R 数值体验断层与保底期望校验"]
+    blocker_redlines: ["伤害公式存在除零、负值反转或乘区溢出导致数值崩溃", "存在闭环无限套利刷资源路径且无每日/全局产出硬上限"]
+    chair_framing_prompt: "要求正方给出完整可验算的数学公式与稳态假设，红队使用极限值代入与蒙特卡洛边界拆解套利路径。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_COMPLIANCE", "P1_COMBAT_MATH", "P1_INFLATION_ARBITRAGE", "P2_PLAYER_PROGRESSION"]
+      threshold_slots: {}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_combat_math", label: "战斗数学席", persona: "验算伤害/暴击/减伤/韧性公式极端边界、乘区膨胀与数值断崖", assigned_tier: "P1_COMBAT_MATH", tools: ["DOC_READER", "CODE_SEARCH", "FORMULA_CHECKER"]}
+        - {id: "critic_inflation", label: "通胀精算席", persona: "精算货币与材料产出回收比、交易行套利路径与长线通胀拐点", assigned_tier: "P1_INFLATION_ARBITRAGE", tools: ["DOC_READER", "FORMULA_CHECKER"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.50, max_tokens: 600000, max_duration_sec: 360.0, min_approval_ratio: 0.80, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  game_level_performance:
+    display_label: "关卡场景与渲染预算评审 (game_level_performance)"
+    title_en: "Level Topology & Render Budget Review"
+    group_id: "game_specialized_gate"
+    description: "聚焦白盒关卡动线引导、节奏张弛拓扑与目标端硬件 DrawCall/显存/帧时间预算审查。"
+    ui_hint: "输入关卡白盒拓扑图、战斗遭遇波次、场景资源规格或目标端帧率与显存预算..."
+    focus_areas: ["关卡空间拓扑、视距引导与卡关/逃课漏洞", "目标机型 DrawCall、三角面、显存与 Overdraw 预算", "动态加载卸载边界与战斗高峰期帧时间稳定性"]
+    blocker_redlines: ["核心动线存在无指引死胡同或跳过关键机制的物理穿模逃课", "中低端目标机同屏 DrawCall/内存超预算导致掉帧或 OOM 闪退"]
+    chair_framing_prompt: "兼顾玩家空间心流与硬件硬预算：要求提案同步提供白盒动线节点与同屏最坏情况渲染资源清单。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_PLAYABILITY", "P1_RENDER_BUDGET", "P2_LEVEL_FLOW", "P3_LIGHTING_VFX"]
+      threshold_slots: {}
+    roster:
+      proposers: 2
+      critics:
+        - {id: "critic_level_flow", label: "关卡动线席", persona: "审查空间节奏、视听地标引导、多路径博弈与卡死/逃课边界", assigned_tier: "P2_LEVEL_FLOW", tools: ["DOC_READER"]}
+        - {id: "critic_render_budget", label: "性能硬件席", persona: "严查 DrawCall、显存占用、Shader 变体与最低配置帧时间预算", assigned_tier: "P1_RENDER_BUDGET", tools: ["DOC_READER", "CODE_SEARCH"]}
+    termination: {max_rounds: 3, max_cost_usd: 0.45, max_tokens: 600000, max_duration_sec: 360.0, min_approval_ratio: 0.75, max_open_blockers: 0, patience_rounds: 2, fast_path_short_circuit: false, hitl_escalation: false, escalate_to_hitl_on_any_open_major: false}
+    waiver_rules: []
+
+  game_compliance_ai_gate:
+    display_label: "游戏合规、双皮与 AI 护栏门禁 (game_compliance_ai_gate)"
+    title_en: "Game Compliance, Dual-Skin & AI Guardrail Gate"
+    group_id: "game_specialized_gate"
+    description: "1 提案 vs 3 红队高危合规门禁：覆盖版号双皮风控、知识产权侵权与 AI 算力占毛利比红线，任一 MAJOR 即升级 HITL。"
+    ui_hint: "输入过审版本方案、马甲/双皮切换设计、AIGC 资产来源说明或实时 AI NPC 推理成本模型..."
+    focus_areas: ["版号内容合规、防沉迷与双皮/热更切换风控", "IP 版权、开源协议、AIGC 商用授权与肖像权审计", "AI Token/算力成本占毛利比 <= 5% 经济护栏与内容安全过滤"]
+    blocker_redlines: ["存在绕过监管审查的违规双皮热更或未接入实名防沉迷", "使用未授权盗版资产或商用许可不明的 AIGC/开源依赖", "AI 推理 Token 成本占单用户毛利比超过 5% 且无降级/缓存熔断"]
+    chair_framing_prompt: "最高红线一票否决门禁：逐条核查监管合规、版权证据链与 AI 算力占毛利比(<=0.05)，任何未解 MAJOR 或 BLOCKER 必须升级 HITL。"
+    hydrated_routing:
+      axis1_container: null
+      axis2_monetization: null
+      axis3_topology: null
+      priority_stack: ["P0_COMPLIANCE", "P1_CONTAINER_SURVIVAL", "P2_UNIT_ECONOMICS"]
+      threshold_slots: {ai_token_cost_to_gross_profit_max_ratio: 0.05}
+    roster:
+      proposers: 1
+      critics:
+        - {id: "critic_license_risk", label: "版号与双皮风控席", persona: "严查版号内容红线、双皮热更合规风险、未成年防沉迷与隐私合规", assigned_tier: "P0_COMPLIANCE", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_legal_ip", label: "法务版权席", persona: "审计美术/音频/字体/代码开源协议与 AIGC 训练/商用版权风险", assigned_tier: "P0_COMPLIANCE", tools: ["DOC_READER", "WEB_SEARCH"]}
+        - {id: "critic_ai_cost", label: "AI算力护栏席", persona: "核算 AI Token 成本占毛利比(<=0.05)、Prompt 注入防御与降级缓存策略", assigned_tier: "P2_UNIT_ECONOMICS", tools: ["DOC_READER", "CODE_SEARCH", "FORMULA_CHECKER"]}
+    termination: {max_rounds: 2, max_cost_usd: 0.45, max_tokens: 500000, max_duration_sec: 300.0, min_approval_ratio: 1.00, max_open_blockers: 0, patience_rounds: 1, fast_path_short_circuit: false, hitl_escalation: true, escalate_to_hitl_on_any_open_major: true}
+    waiver_rules: []

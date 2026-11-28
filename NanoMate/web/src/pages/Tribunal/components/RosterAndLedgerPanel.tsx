@@ -4,16 +4,15 @@ import {
   Cpu,
   Gavel,
   ListChecks,
+  Maximize2,
   RefreshCw,
   Send,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import {
-  IssueStatus,
   SeatAssignment,
   SeatState,
-  Severity,
   TribunalCaseView,
   TribunalProviderItem,
 } from '../../../services/tribunalService';
@@ -22,9 +21,9 @@ interface RosterAndLedgerPanelProps {
   activeCase: TribunalCaseView;
   providers: TribunalProviderItem[];
   defaultModels: Record<string, string>;
-  highlightedIssueId: string | null;
   actionLoading: string | null;
-  onSelectIssue: (issueId: string) => void;
+  onOpenWideLedger?: () => void;
+  onOpenLedgerModal?: () => void;
   onHotSwapModel: (seatId: string, providerName: string, model: string) => Promise<void>;
   onIntervene: (note: string, vetoProposalId?: string | null) => Promise<void>;
 }
@@ -33,14 +32,13 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
   activeCase,
   providers,
   defaultModels,
-  highlightedIssueId,
   actionLoading,
-  onSelectIssue,
+  onOpenWideLedger,
+  onOpenLedgerModal,
   onHotSwapModel,
   onIntervene,
 }) => {
   const { t } = useI18n();
-  const [issueFilter, setIssueFilter] = useState<'ALL' | IssueStatus>('ALL');
   const [interventionNote, setInterventionNote] = useState('');
   const [vetoProposalId, setVetoProposalId] = useState('');
   const [swapDrafts, setSwapDrafts] = useState<
@@ -64,19 +62,17 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
     return options;
   }, [activeCase.proposals]);
 
-  const filteredIssues = useMemo(() => {
-    if (issueFilter === 'ALL') {
-      return activeCase.issues;
-    }
-    return activeCase.issues.filter((i) => i.status === issueFilter);
-  }, [activeCase.issues, issueFilter]);
-
-  const issueCounts = useMemo(() => {
-    const counts = { ALL: activeCase.issues.length, OPEN: 0, RESOLVED: 0, INVALIDATED: 0 };
+  const issueStats = useMemo(() => {
+    const stats = { total: activeCase.issues.length, open: 0, resolved: 0, blockersOpen: 0 };
     for (const i of activeCase.issues) {
-      counts[i.status] += 1;
+      if (i.status === 'OPEN') {
+        stats.open += 1;
+        if (i.severity === 'BLOCKER') stats.blockersOpen += 1;
+      } else if (i.status === 'RESOLVED') {
+        stats.resolved += 1;
+      }
     }
-    return counts;
+    return stats;
   }, [activeCase.issues]);
 
   const getSeatStateBadgeClass = (state: SeatState) => {
@@ -92,30 +88,6 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
       case 'IDLE':
       default:
         return 'bg-slate-100 text-slate-600 border-slate-200';
-    }
-  };
-
-  const getSeverityClass = (severity: Severity) => {
-    switch (severity) {
-      case 'BLOCKER':
-        return 'bg-red-600 text-white';
-      case 'MAJOR':
-        return 'bg-yellow-500 text-white';
-      case 'MINOR':
-      default:
-        return 'bg-slate-200 text-slate-700';
-    }
-  };
-
-  const getStatusClass = (status: IssueStatus) => {
-    switch (status) {
-      case 'RESOLVED':
-        return 'bg-green-50 text-green-600 border-green-200';
-      case 'INVALIDATED':
-        return 'bg-slate-100 text-slate-500 border-slate-200';
-      case 'OPEN':
-      default:
-        return 'bg-red-50 text-red-600 border-red-200';
     }
   };
 
@@ -162,12 +134,12 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
   return (
     <aside
       data-testid="tribunal-roster-ledger-panel"
-      className="w-full lg:w-[400px] xl:w-[430px] flex-shrink-0 border-l border-slate-200 bg-white flex flex-col h-full overflow-hidden"
+      className="w-full xl:w-[340px] flex-shrink-0 border border-slate-200 rounded-2xl bg-white flex flex-col overflow-hidden shadow-sm self-start"
     >
-      {/* Upper: Heterogeneous Seat Roster */}
+      {/* Upper: Heterogeneous Seat Roster (generous height, no longer cramped!) */}
       <div
         data-testid="tribunal-roster-section"
-        className="border-b border-slate-200 p-4 space-y-2.5 max-h-[38%] overflow-y-auto"
+        className="p-4 space-y-2.5 max-h-[520px] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
@@ -198,13 +170,21 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
                   className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                       <span className="text-xs font-bold text-slate-800 truncate">
                         {seat.seat_id}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 text-[10px] font-semibold">
                         {t(`tribunal.roster.role.${seat.role}`)}
                       </span>
+                      {seat.assigned_tier && (
+                        <span
+                          data-testid={`tribunal-roster-tier-${seat.seat_id}`}
+                          className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-mono font-semibold"
+                        >
+                          {seat.assigned_tier}
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getSeatStateBadgeClass(
@@ -214,6 +194,15 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
                       {t(`tribunal.roster.state.${seat.state}`)}
                     </span>
                   </div>
+
+                  {seat.persona && (
+                    <p
+                      data-testid={`tribunal-roster-persona-${seat.seat_id}`}
+                      className="text-[11px] text-slate-600 leading-snug"
+                    >
+                      {seat.persona}
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 font-mono">
                     <span className="inline-flex items-center gap-1 truncate max-w-[230px]" title={`${seat.provider_name}/${seat.model}`}>
@@ -302,93 +291,58 @@ export const RosterAndLedgerPanel: React.FC<RosterAndLedgerPanelProps> = ({
         )}
       </div>
 
-      {/* Middle: Issue Ledger */}
+      {/* Compact Issue Ledger Quick-Summary Card (full spacious ledger lives in main pane + modal) */}
       <div
-        data-testid="tribunal-issue-ledger"
-        className="flex-1 min-h-0 flex flex-col p-4 space-y-2.5 overflow-hidden"
+        data-testid="tribunal-ledger-quick-summary"
+        className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-2.5 flex-shrink-0"
       >
-        <div className="flex items-center justify-between flex-shrink-0">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
             <ListChecks size={14} className="text-indigo-600" />
             {t('tribunal.ledger.title')}
           </h3>
-          <span className="text-[11px] text-slate-400">
-            {t('tribunal.ledger.clickToLocate')}
-          </span>
+          <span className="text-xs font-mono font-bold text-slate-700">{issueStats.total}</span>
         </div>
 
-        {/* Status Filters */}
-        <div className="flex flex-wrap gap-1 flex-shrink-0">
-          {(['ALL', 'OPEN', 'RESOLVED', 'INVALIDATED'] as const).map((status) => (
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg bg-white border border-slate-200 py-1.5 px-1">
+            <span className="text-[10px] text-slate-500 block">{t('tribunal.issueStatus.OPEN').split(' ')[0]}</span>
+            <span className={`text-xs font-bold ${issueStats.open > 0 ? 'text-red-600' : 'text-slate-700'}`}>
+              {issueStats.open}
+            </span>
+          </div>
+          <div className="rounded-lg bg-white border border-slate-200 py-1.5 px-1">
+            <span className="text-[10px] text-slate-500 block">{t('tribunal.severity.BLOCKER').split(' ')[0]}</span>
+            <span className={`text-xs font-bold ${issueStats.blockersOpen > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+              {issueStats.blockersOpen}
+            </span>
+          </div>
+          <div className="rounded-lg bg-white border border-slate-200 py-1.5 px-1">
+            <span className="text-[10px] text-slate-500 block">{t('tribunal.issueStatus.RESOLVED').split(' ')[0]}</span>
+            <span className="text-xs font-bold text-emerald-600">{issueStats.resolved}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {onOpenWideLedger && (
             <button
-              key={status}
               type="button"
-              data-testid={`tribunal-issue-filter-${status}`}
-              onClick={() => setIssueFilter(status)}
-              className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${
-                issueFilter === status
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
+              onClick={onOpenWideLedger}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition-colors"
             >
-              {t(`tribunal.issueStatus.${status}`)} ({issueCounts[status]})
+              <ListChecks size={12} />
+              {t('tribunal.ledger.openWideLedger')}
             </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-          {filteredIssues.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4 text-center">
-              {t('tribunal.ledger.empty')}
-            </p>
-          ) : (
-            filteredIssues.map((issue) => {
-              const selected = highlightedIssueId === issue.issue_id;
-              return (
-                <button
-                  key={issue.issue_id}
-                  type="button"
-                  data-testid={`tribunal-ledger-issue-${issue.issue_id}`}
-                  onClick={() => onSelectIssue(issue.issue_id)}
-                  className={`w-full text-left rounded-xl border p-2.5 space-y-1 transition-all ${
-                    selected
-                      ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/30'
-                      : 'border-slate-200 bg-slate-50 hover:bg-white hover:border-indigo-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-mono text-[11px] font-bold text-slate-800">
-                        {issue.issue_id}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${getSeverityClass(
-                          issue.severity
-                        )}`}
-                      >
-                        {t(`tribunal.severity.${issue.severity}`)}
-                      </span>
-                      <span className="text-[10px] text-slate-500 truncate">
-                        {issue.target_proposal}
-                      </span>
-                    </div>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold border flex-shrink-0 ${getStatusClass(
-                        issue.status
-                      )}`}
-                    >
-                      {t(`tribunal.issueStatus.${issue.status}`)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-700 line-clamp-2">{issue.claim}</p>
-                  {issue.resolution_note && (
-                    <p className="text-[10px] text-green-700 bg-green-50 border border-green-200 rounded px-1.5 py-0.5">
-                      {t('tribunal.ledger.resolutionNote')}: {issue.resolution_note}
-                    </p>
-                  )}
-                </button>
-              );
-            })
+          )}
+          {onOpenLedgerModal && (
+            <button
+              type="button"
+              onClick={onOpenLedgerModal}
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition-colors"
+            >
+              <Maximize2 size={12} />
+              {t('tribunal.ledger.openModal').split(' / ')[0]}
+            </button>
           )}
         </div>
       </div>

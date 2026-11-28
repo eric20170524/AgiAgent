@@ -283,6 +283,41 @@ class SeatModelSpec(BaseModel):
     family: Optional[str] = None
 
 
+class PresetGroupSpec(BaseModel):
+    """Category metadata for grouping Tribunal scenario presets."""
+
+    group_id: str
+    group_label: str
+    group_label_en: str = ""
+
+
+class CriticSeatSpec(BaseModel):
+    """Scenario-specific persona, priority tier, and read-only tool spec for a Critic seat."""
+
+    id: str
+    label: str = ""
+    persona: str = ""
+    assigned_tier: Optional[str] = None
+    tools: list[str] = Field(default_factory=list)
+
+
+class HydratedRoutingConfig(BaseModel):
+    """Multi-axis domain routing, priority stack, and threshold slots for scenario templates."""
+
+    axis1_container: Optional[str] = None
+    axis2_monetization: Optional[str] = None
+    axis3_topology: Optional[str] = None
+    priority_stack: list[str] = Field(default_factory=list)
+    threshold_slots: dict[str, Any] = Field(default_factory=dict)
+
+
+class WaiverRuleSpec(BaseModel):
+    """Conditional waiver rule specifying compensations that downgrade REJECT to CONDITIONAL."""
+
+    trigger: str
+    required_compensations: list[str] = Field(default_factory=list)
+
+
 class SeatAssignment(BaseModel):
     """Heterogeneous provider/model assignment for a single Tribunal seat."""
 
@@ -299,18 +334,29 @@ class SeatAssignment(BaseModel):
     latency_ms: float = 0.0
     fallback_used: bool = False
     last_error: Optional[str] = None
+    persona: Optional[str] = None
+    assigned_tier: Optional[str] = None
+    allowed_tools: list[str] = Field(default_factory=list)
 
 
 class TribunalConfig(BaseModel):
     """Configuration controlling roster composition and deterministic stop policies."""
 
     preset: str = "default"
+    group_id: str = "engineering_ops"
+    ui_hint: str = ""
+    chair_framing_prompt: str = ""
+    blocker_redlines: list[str] = Field(default_factory=list)
+    critic_seat_specs: list[CriticSeatSpec] = Field(default_factory=list)
+    hydrated_routing: Optional[HydratedRoutingConfig] = None
+    waiver_rules: list[WaiverRuleSpec] = Field(default_factory=list)
     num_proposers: int = Field(default=2, ge=1, le=4)
     num_critics: int = Field(default=2, ge=1, le=4)
     max_rounds: int = Field(default=3, ge=1, le=10)
     max_cost_usd: float = Field(default=0.50, gt=0.0)
-    max_tokens: int = Field(default=80000, gt=0)
-    max_duration_sec: float = Field(default=180.0, gt=0.0)
+    max_tokens: int = Field(default=600000, gt=0)
+    max_duration_sec: float = Field(default=360.0, gt=0.0)
+    language: str = Field(default="zh-CN")
     min_approval_ratio: float = Field(default=0.75, ge=0.0, le=1.0)
     max_open_blockers: int = Field(default=0, ge=0)
     patience_rounds: int = Field(default=2, ge=1)
@@ -326,6 +372,7 @@ class TribunalConfig(BaseModel):
     role_overrides: dict[str, SeatModelSpec] = Field(default_factory=dict)
     seat_overrides: dict[str, SeatModelSpec] = Field(default_factory=dict)
     hitl_escalation: bool = False
+    escalate_to_hitl_on_any_open_major: bool = False
 
     @model_validator(mode="after")
     def _sync_project_and_overrides(self) -> "TribunalConfig":
@@ -338,7 +385,85 @@ class TribunalConfig(BaseModel):
             self.role_overrides = {
                 str(k).strip().lower(): v for k, v in self.role_overrides.items()
             }
+        clean_lang = (self.language or "").strip()
+        self.language = clean_lang or "zh-CN"
         return self
+
+
+def build_language_directive(language: str = "zh-CN") -> str:
+    """Return strict output-language enforcement instructions for Tribunal seats."""
+    lang = (language or "zh-CN").strip() or "zh-CN"
+    if lang.lower().startswith("zh"):
+        return (
+            f"[输出语言强约束 | Language Policy: {lang}]\n"
+            "所有面向评审者的自然语言文本字段必须使用**简体中文**撰写（覆盖开庭定调、提案正文与标题、"
+            "红队质询与争议问题账本 Issue Ledger 的 claim/evidence/resolution_note、反驳修订、反方压力测试、"
+            "轮次摘要 round_summary 以及终审裁决的 winning_proposal_summary/recommended_plan/"
+            "dissenting_opinions/residual_risks 等全部内容字段）。\n"
+            "必须原样保留：JSON 键名、枚举标识（APPROVE / CONDITIONAL / REJECT / BLOCKER / MAJOR / MINOR / "
+            "OPEN / RESOLVED / INVALIDATED / Proposal #A 等）、精确代码符号/函数名、配置键与文件路径。"
+        )
+    return (
+        f"[Language Policy: {lang}]\n"
+        f"Write all human-readable narrative fields (framing, proposals, critiques, Issue Ledger "
+        f"claim/evidence/resolution_note, rebuttals, counter-checks, round summaries, and final verdict) in {lang}. "
+        "Preserve exact JSON keys, enum tokens (APPROVE / CONDITIONAL / REJECT / BLOCKER / MAJOR / MINOR / "
+        "OPEN / RESOLVED / INVALIDATED / Proposal #A), code identifiers, config keys, and file paths verbatim."
+    )
+
+
+_LOCAL_CLI_NAMES: frozenset[str] = frozenset({"agy", "cursor"})
+_HEAVY_REASONING_MARKERS: tuple[str, ...] = (
+    "xhigh",
+    "-high",
+    "-max",
+    "thinking",
+    "opus",
+    "reasoner",
+)
+
+
+def compute_scaled_budgets(
+    *,
+    base_max_tokens: int,
+    base_max_duration_sec: float,
+    max_cost_usd: float,
+    num_proposers: int,
+    num_critics: int,
+    max_rounds: int,
+    seat_providers_and_models: Optional[list[tuple[str, str]]] = None,
+) -> tuple[int, float]:
+    """Scale default token and wall-clock caps to match cost cap, seats, rounds, and CLI reasoning tier.
+
+    Keeps ``max_cost_usd`` as the true spend fuse while preventing multi-seat / multi-round
+    read-only codebase reviews (especially local CLI high/xhigh models) from prematurely hitting
+    a small static token or duration cap after Round 1.
+    """
+    total_seats = max(1, 1 + int(num_proposers) + int(num_critics))
+    rounds = max(1, int(max_rounds))
+    pairs = seat_providers_and_models or []
+    has_cli = any((p or "").strip().lower() in _LOCAL_CLI_NAMES for p, _ in pairs)
+    has_heavy_cli = any(
+        (p or "").strip().lower() in _LOCAL_CLI_NAMES
+        and any(m in (mod or "").strip().lower() for m in _HEAVY_REASONING_MARKERS)
+        for p, mod in pairs
+    )
+
+    # At ~$1.0-$1.5 / 1M blended tokens, 1.2M tokens per USD ensures max_cost_usd fires first.
+    cost_scaled_tokens = int(max(0.0, float(max_cost_usd)) * 1_200_000)
+    per_seat_phase_tokens = 150_000 if has_cli else 60_000
+    seat_round_tokens = total_seats * (rounds + 1) * per_seat_phase_tokens
+    effective_tokens = max(int(base_max_tokens), cost_scaled_tokens, seat_round_tokens)
+
+    if has_heavy_cli:
+        # 3-round high/xhigh CLI reviews can take ~15-18 min/round -> 3600s for 3 rounds
+        duration_floor = 420.0 + rounds * 1060.0
+    elif has_cli:
+        duration_floor = 300.0 + rounds * 420.0
+    else:
+        duration_floor = 120.0 + rounds * 90.0
+    effective_duration = max(float(base_max_duration_sec), duration_floor)
+    return effective_tokens, effective_duration
 
 
 class TribunalStateSnapshot(BaseModel):
@@ -356,7 +481,7 @@ class TribunalStateSnapshot(BaseModel):
     blocker_history: list[int] = Field(default_factory=list)
     budget_warning: bool = False
     max_cost_usd: float = 0.50
-    max_tokens: int = 80000
+    max_tokens: int = 600000
     paused: bool = False
     force_verdict_requested: bool = False
     stop_reason: Optional[str] = None
