@@ -1199,7 +1199,36 @@ class TribunalCoordinator:
         raw_text = getattr(resp, "content", "") or ""
         cleaned, think_text = _extract_think_and_clean(raw_text)
         reasoning = getattr(resp, "reasoning_content", None) or think_text
-        parsed = _parse_json_payload(raw_text) or {}
+        parsed = _parse_json_payload(raw_text)
+
+        # If a CLI/LLM seat returned Markdown prose instead of CriticSubmission JSON, run one
+        # fast tool-free JSON normalization turn so real votes/issues are never lost to defaults.
+        if (parsed is None or ("vote" not in parsed and "winning_proposal_id" not in parsed)) and len(cleaned) >= 20:
+            repair_prompt = (
+                "Your previous review response was prose rather than strict CriticSubmission JSON.\n"
+                "Convert your review analysis below into ONLY a valid JSON object with keys: "
+                "vote (APPROVE | CONDITIONAL | REJECT), score (0~10), preferred_proposal, issues, "
+                "and vote_change_justification (mandatory non-empty string if changing prior REJECT/BLOCKER to APPROVE).\n\n"
+                f"[Your Prior Analysis]\n{cleaned[:12000]}"
+            )
+            try:
+                r_resp, _, r_cost, r_tok, r_lat = await self._invoke_seat_transient(
+                    seat, sys_prompt, repair_prompt, round_num=round_num, enable_tools=False
+                )
+                cost = round(cost + r_cost, 6)
+                tokens += r_tok
+                latency = round(latency + r_lat, 2)
+                r_parsed = _parse_json_payload(getattr(r_resp, "content", "") or "")
+                if isinstance(r_parsed, dict) and "vote" in r_parsed:
+                    parsed = r_parsed
+                    if not reasoning:
+                        reasoning = cleaned[:4000]
+            except Exception as exc:
+                self.record.audit_notes.append(
+                    f"CRITIC_JSON_REPAIR_WARNING: {seat.seat_id} R{round_num}: {exc}"
+                )
+
+        parsed = parsed or {}
 
         raw_vote = str(parsed.get("vote") or "CONDITIONAL").strip().upper()
         try:
@@ -1317,7 +1346,7 @@ class TribunalCoordinator:
                 seat_id=p.seat_id, role=SeatRole.PROPOSER, provider_name="", model="", family="other"
             )).state != SeatState.DEFECTED
         ] or active_proposals
-        blind_view = to_blind_proposals_view(visible_proposals)
+        blind_view = self._build_cumulative_blind_view(visible_proposals)
         open_issues = [i for i in self.record.issues if i.status == IssueStatus.OPEN]
 
         results = await asyncio.gather(
@@ -1533,6 +1562,34 @@ class TribunalCoordinator:
         )
         return stop_reason, round_summary
 
+    def _build_cumulative_blind_view(
+        self,
+        visible_proposals: Sequence[ProposalSubmission],
+    ) -> list[dict[str, Any]]:
+        """Build blind proposal view preserving Round 1 baseline content and prior patch_notes across rounds."""
+        base_views = to_blind_proposals_view(visible_proposals)
+        by_anon_history: dict[str, list[ProposalSubmission]] = {}
+        for p in self.record.proposals:
+            key = p.anon_id or p.proposal_id
+            if key:
+                by_anon_history.setdefault(key, []).append(p)
+
+        for view in base_views:
+            anon_key = view.get("anon_id") or ""
+            hist = sorted(by_anon_history.get(anon_key, []), key=lambda x: x.round_num)
+            if len(hist) > 1:
+                r1 = hist[0]
+                if r1.round_num == 1 and r1.content != view.get("content"):
+                    view["baseline_r1_content"] = r1.content
+                prior_patches: list[Any] = []
+                for prev_p in hist[:-1]:
+                    for pn in prev_p.patch_notes or []:
+                        if pn not in prior_patches:
+                            prior_patches.append(pn)
+                if prior_patches:
+                    view["prior_patch_notes"] = prior_patches
+        return base_views
+
     async def _run_single_rebuttal(
         self,
         seat: SeatAssignment,
@@ -1540,6 +1597,7 @@ class TribunalCoordinator:
         brief: FramedBrief,
         target_proposal: ProposalSubmission,
         targeted_issues: list[CritiqueIssue],
+        shared_open_blockers: Optional[list[CritiqueIssue]] = None,
     ) -> ProposalSubmission:
         sys_prompt = load_prompt("proposer")
         warning_line = ""
@@ -1551,12 +1609,31 @@ class TribunalCoordinator:
         interventions = "\n".join(
             f"- {item['note']}" for item in self.record.judge_interventions
         )
+        prior_hist = sorted(
+            [p for p in self.record.proposals if p.anon_id and p.anon_id == target_proposal.anon_id],
+            key=lambda x: x.round_num,
+        )
+        baseline_ctx = ""
+        if len(prior_hist) > 1 and prior_hist[0].round_num == 1:
+            prior_patches = [pn for p in prior_hist if p.patch_notes for pn in p.patch_notes]
+            baseline_ctx = f"Your Round 1 Baseline Proposal ({target_proposal.anon_id}): {prior_hist[0].content}\n"
+            if prior_patches:
+                baseline_ctx += f"Your Cumulative Prior Patch Notes: {json.dumps(prior_patches, ensure_ascii=False)}\n"
+        shared_ctx = ""
+        if shared_open_blockers:
+            shared_ctx = (
+                "Other Active OPEN Blockers Raised in This Review (if any also apply to your design or the shared codebase, "
+                "close them explicitly in patch_notes so no shared blind spots remain): "
+                f"{json.dumps([i.model_dump() for i in shared_open_blockers], ensure_ascii=False)}\n"
+            )
         user_prompt = (
             f"Targeted Rebuttal (Round {round_num + 1}, <= {self.config.rebuttal_word_limit} words).\n"
             + warning_line
             + f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
-            + f"Your Current Proposal ({target_proposal.anon_id}): {target_proposal.content}\n"
-            + f"OPEN Issues Only: {json.dumps([i.model_dump() for i in targeted_issues], ensure_ascii=False)}\n"
+            + baseline_ctx
+            + f"Your Latest Submission ({target_proposal.anon_id}, R{target_proposal.round_num}): {target_proposal.content}\n"
+            + f"OPEN Issues Targeting {target_proposal.anon_id}: {json.dumps([i.model_dump() for i in targeted_issues], ensure_ascii=False)}\n"
+            + shared_ctx
             + (f"Judge Interventions:\n{interventions}\n" if interventions else "")
             + "Return JSON with content, patch_notes, and optional defected_to."
         )
@@ -1644,7 +1721,16 @@ class TribunalCoordinator:
 
         results = await asyncio.gather(
             *(
-                self._run_single_rebuttal(seat, round_num, brief, prop, issues)
+                self._run_single_rebuttal(
+                    seat,
+                    round_num,
+                    brief,
+                    prop,
+                    issues,
+                    shared_open_blockers=[
+                        i for i in open_issues if i.severity == Severity.BLOCKER and i not in issues
+                    ],
+                )
                 for seat, prop, issues in proposals_to_wake
             ),
             return_exceptions=True,
@@ -1798,7 +1884,7 @@ class TribunalCoordinator:
             f"Stage 4 (Final Verdict Synthesis after {round_num} round(s), stop_reason={stop_reason}).\n"
             f"FramedBrief: {_compact_brief_for_prompt(brief, include_raw_topic=False)}\n"
             + self._chair_policy_context()
-            + f"Active Proposals: {json.dumps(to_blind_proposals_view(active_proposals), ensure_ascii=False)}\n"
+            + f"Active Proposals: {json.dumps(self._build_cumulative_blind_view(active_proposals), ensure_ascii=False)}\n"
             f"Issues Ledger: {json.dumps([i.model_dump() for i in self.record.issues], ensure_ascii=False)}\n"
             f"Steelman Notes: {steelman_notes or '(not triggered)'}\n"
             "Return JSON with winning_proposal_id, winning_proposal_summary, recommended_plan, "
@@ -2021,6 +2107,215 @@ class TribunalCoordinator:
     async def run_until_verdict(self) -> VerdictReport:
         """Alias for run()."""
         return await self.run()
+
+    @classmethod
+    def from_record(
+        cls,
+        record: TribunalCaseRecord,
+        *,
+        ledger: Optional[BoardLedger] = None,
+        base_dir: Optional[Path | str] = None,
+        precedent_store: Optional[PrecedentStore] = None,
+        tool_guard: Optional[Any] = None,
+        provider_factory: Optional[Callable[[str, str], Any]] = None,
+        providers: Optional[dict[str, Any]] = None,
+        default_provider: Optional[Any] = None,
+        workspace: Optional[str | Path] = None,
+        nanobot_config: Any = None,
+    ) -> "TribunalCoordinator":
+        """Hydrate a TribunalCoordinator from a persisted TribunalCaseRecord for checkpoint continuation."""
+        explicit_non_auto = bool(record.roster) and all(
+            (s.model or "").strip().lower() != "auto" for s in record.roster
+        )
+        restored_seats: list[SeatAssignment] = []
+        for s in record.roster:
+            sc = s.model_copy(deep=True)
+            if sc.state == SeatState.FAILED:
+                sc.state = SeatState.IDLE
+            if explicit_non_auto and sc.fallback_chain:
+                sc.fallback_chain = [
+                    fb
+                    for fb in sc.fallback_chain
+                    if (
+                        (fb.get("model") if isinstance(fb, dict) else str(fb).split("/", 1)[-1])
+                        or ""
+                    ).strip().lower()
+                    != "auto"
+                ]
+            restored_seats.append(sc)
+
+        ws = workspace or record.config.project_path or record.config.workspace_path
+        coord = cls(
+            topic=record.topic,
+            case_id=record.case_id,
+            config=record.config.model_copy(deep=True),
+            preset=record.preset,
+            ledger=ledger,
+            base_dir=base_dir,
+            precedent_store=precedent_store,
+            tool_guard=tool_guard,
+            provider_factory=provider_factory,
+            providers=providers,
+            default_provider=default_provider,
+            roster=restored_seats if restored_seats else None,
+            workspace=ws,
+            nanobot_config=nanobot_config,
+        )
+        coord.record = record.model_copy(deep=True)
+        coord.record.roster = [s.model_copy(deep=True) for s in coord.seats]
+        if record.snapshot is not None:
+            coord.snapshot = record.snapshot.model_copy(deep=True)
+        coord.ledger.restore_usage_from_record(coord.record)
+        return coord
+
+    async def continue_rounds(
+        self,
+        additional_rounds: int = 1,
+        config_overrides: Optional[dict[str, Any]] = None,
+    ) -> VerdictReport:
+        """Continue an ended/deadlocked/timed-out Tribunal case from its last completed round."""
+        add_n = max(1, int(additional_rounds))
+        overrides = dict(config_overrides or {})
+        for k, v in overrides.items():
+            if v is not None and hasattr(self.config, k):
+                setattr(self.config, k, v)
+
+        completed_round = max(
+            (c.round_num for c in self.record.critiques),
+            default=int(self.snapshot.current_round or 0),
+        )
+        if completed_round < 1 or self.record.brief is None or not self.record.proposals:
+            self.stop_rule = build_default_policy(self.config)
+            return await self.run()
+
+        target_max_rounds = max(int(self.config.max_rounds), completed_round + add_n)
+        if overrides.get("max_rounds") is not None:
+            target_max_rounds = max(completed_round + 1, int(overrides["max_rounds"]))
+        self.config.max_rounds = target_max_rounds
+
+        prior_elapsed = float(
+            self.snapshot.elapsed_sec
+            or (self.record.verdict.elapsed_sec if self.record.verdict else 0.0)
+        )
+        scaled_tokens, scaled_dur = compute_scaled_budgets(
+            base_max_tokens=self.config.max_tokens,
+            base_max_duration_sec=self.config.max_duration_sec,
+            max_cost_usd=self.config.max_cost_usd,
+            num_proposers=self.config.num_proposers,
+            num_critics=self.config.num_critics,
+            max_rounds=self.config.max_rounds,
+            seat_providers_and_models=[(s.provider_name, s.model) for s in self.seats],
+        )
+        has_heavy_cli = any((s.provider_name or "").lower() in ("agy", "cursor") for s in self.seats)
+        min_needed_dur = prior_elapsed + add_n * (1200.0 if has_heavy_cli else 360.0)
+        if overrides.get("max_duration_sec") is None:
+            self.config.max_duration_sec = max(self.config.max_duration_sec, scaled_dur, min_needed_dur)
+        if overrides.get("max_tokens") is None:
+            self.config.max_tokens = max(
+                self.config.max_tokens, scaled_tokens, int(self.snapshot.total_tokens) + add_n * 900_000
+            )
+        if overrides.get("max_cost_usd") is None and self.snapshot.total_cost_usd >= self.config.max_cost_usd * 0.85:
+            self.config.max_cost_usd = round(
+                max(self.config.max_cost_usd, self.snapshot.total_cost_usd + add_n * 1.50), 2
+            )
+        if overrides.get("patience_rounds") is None and len(self.snapshot.approval_history) >= 2:
+            self.config.patience_rounds = max(
+                int(self.config.patience_rounds), len(self.snapshot.approval_history) + 1
+            )
+
+        self.record.config = self.config.model_copy(deep=True)
+        self.snapshot.max_cost_usd = self.config.max_cost_usd
+        self.snapshot.max_tokens = self.config.max_tokens
+        self.stop_rule = build_default_policy(self.config)
+
+        prev_stop = self.snapshot.stop_reason or (
+            self.record.verdict.stop_reason if self.record.verdict else None
+        )
+        self.record.verdict = None
+        self.record.hitl_decision = None
+        self.snapshot.stop_reason = None
+        self.snapshot.paused = False
+        self.snapshot.force_verdict_requested = False
+        self._force_verdict = False
+        self._force_verdict_reason = None
+        self._pause_event.set()
+        self._start_monotonic = time.monotonic() - prior_elapsed
+
+        latest_by_anon: dict[str, ProposalSubmission] = {}
+        for p in sorted(self.record.proposals, key=lambda x: x.round_num):
+            latest_by_anon[p.anon_id or p.proposal_id] = p.model_copy(deep=True)
+        active_proposals = list(latest_by_anon.values())
+
+        prev_critiques: dict[str, CriticSubmission] = {}
+        for c in sorted(self.record.critiques, key=lambda x: x.round_num):
+            prev_critiques[c.seat_id] = c
+
+        self.record.audit_notes.append(
+            f"ROUND_CONTINUED: from R{completed_round} -> target R{self.config.max_rounds} (prev_stop={prev_stop})"
+        )
+        self._emit_event(
+            stage=TribunalStage.REBUTTAL,
+            event_type="ROUND_CONTINUED",
+            round_num=completed_round + 1,
+            payload={
+                "from_round": completed_round,
+                "target_max_rounds": self.config.max_rounds,
+                "previous_stop_reason": prev_stop,
+                "max_cost_usd": self.config.max_cost_usd,
+                "max_duration_sec": self.config.max_duration_sec,
+                "rebuttal_word_limit": self.config.rebuttal_word_limit,
+                "snapshot": self.snapshot.model_dump(),
+            },
+        )
+
+        brief = self.record.brief
+        round_num = completed_round
+        rebuttals_occurred = any(p.round_num >= 2 for p in self.record.proposals)
+        round_critiques: list[CriticSubmission] = list(prev_critiques.values())
+        stop_reason: Optional[str] = None
+
+        rebuttals = await self._stage_rebuttal(round_num, brief, active_proposals)
+        if rebuttals:
+            rebuttals_occurred = True
+        round_num += 1
+
+        while True:
+            await self._wait_if_paused()
+            if self._force_verdict:
+                stop_reason = self._force_verdict_reason or "FORCED_VERDICT_BY_JUDGE"
+                break
+
+            round_critiques = await self._stage_2_critique(
+                round_num, brief, active_proposals, prev_critiques
+            )
+            await self._wait_if_paused()
+
+            stop_reason, _ = await self._stage_3_gate_eval(
+                round_num,
+                round_critiques,
+                [p for p in active_proposals if p.round_num == round_num and round_num >= 2],
+            )
+            if stop_reason:
+                break
+
+            await self._wait_if_paused()
+            if self._force_verdict:
+                stop_reason = self._force_verdict_reason or "FORCED_VERDICT_BY_JUDGE"
+                break
+
+            rebuttals = await self._stage_rebuttal(round_num, brief, active_proposals)
+            if rebuttals:
+                rebuttals_occurred = True
+            round_num += 1
+
+        return await self._stage_4_steelman_and_verdict(
+            round_num=round_num,
+            brief=brief,
+            active_proposals=active_proposals,
+            round_critiques=round_critiques,
+            stop_reason=stop_reason or "COMPLETED",
+            rebuttals_occurred=rebuttals_occurred,
+        )
 
     async def run_hitl_escalation(
         self,

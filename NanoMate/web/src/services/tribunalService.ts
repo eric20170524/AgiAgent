@@ -398,6 +398,17 @@ export interface HitlResolveRequest {
   selected_proposal_id?: string;
 }
 
+export interface ContinueRoundsRequest {
+  additional_rounds?: number;
+  max_cost_usd?: number;
+  max_duration_sec?: number;
+  max_tokens?: number;
+  rebuttal_word_limit?: number;
+  patience_rounds?: number;
+  language?: string;
+  note?: string;
+}
+
 export interface ExecuteVerdictRequest {
   session_id?: string;
   extra_instruction?: string;
@@ -576,6 +587,19 @@ export const tribunalApi = {
     return request<{ case_id: string; paused: boolean; stage: TribunalStage }>(
       `/v1/tribunal/cases/${encodeURIComponent(caseId)}/resume`,
       { method: 'POST' }
+    );
+  },
+
+  continueCase: (
+    caseId: string,
+    payload: ContinueRoundsRequest = {}
+  ): Promise<TribunalCaseView> => {
+    return request<TribunalCaseView>(
+      `/v1/tribunal/cases/${encodeURIComponent(caseId)}/continue`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     );
   },
 

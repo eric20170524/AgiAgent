@@ -65,6 +65,7 @@ _TRANSIENT_CLI_ERROR_MARKERS: tuple[str, ...] = (
     "rate limit",
     "overloaded",
     "temporarily unavailable",
+    "empty response content",
 )
 _TRANSIENT_EOF_RE = re.compile(r"\beof\b", re.IGNORECASE)
 _PERMANENT_CLI_ERROR_MARKERS: tuple[str, ...] = (
@@ -476,6 +477,27 @@ def _extract_last_json_object(stdout_text: str) -> Optional[dict[str, Any]]:
     return None
 
 
+def _extract_agy_stream_text_deltas(stdout_text: str) -> str:
+    """Recover concatenated agent_response text_delta chunks from `agy --output-format stream-json`."""
+    chunks: list[str] = []
+    for raw_line in (stdout_text or "").splitlines():
+        line = raw_line.strip()
+        if not (line.startswith("{") and line.endswith("}")):
+            continue
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        if not isinstance(ev, dict) or ev.get("event") != "step_update":
+            continue
+        su = ev.get("step_update")
+        if isinstance(su, dict) and su.get("step_type") == "agent_response":
+            delta = su.get("text_delta")
+            if isinstance(delta, str) and delta:
+                chunks.append(delta)
+    return "".join(chunks).strip()
+
+
 def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
     """Terminate a subprocess and any Windows child processes cleanly."""
     pid = getattr(proc, "pid", None)
@@ -735,6 +757,14 @@ class AgyCLIProvider(_BaseCLIProvider):
             content = str(
                 payload.get("response") or payload.get("result") or payload.get("output") or ""
             ).strip()
+            if not content:
+                content = _extract_agy_stream_text_deltas(stdout)
+            if not content:
+                return _make_llm_response(
+                    content="agy CLI returned empty response content (possible turn/timeout exhaustion).",
+                    finish_reason="error",
+                    usage=usage,
+                )
             return _make_llm_response(content=content, finish_reason="stop", usage=usage)
 
         if rc != 0:
@@ -742,7 +772,13 @@ class AgyCLIProvider(_BaseCLIProvider):
                 content=(stderr or stdout or f"agy exited with code {rc}").strip(),
                 finish_reason="error",
             )
-        return _make_llm_response(content=stdout.strip(), finish_reason="stop")
+        plain_out = stdout.strip()
+        if not plain_out:
+            return _make_llm_response(
+                content="agy CLI returned empty response content.",
+                finish_reason="error",
+            )
+        return _make_llm_response(content=plain_out, finish_reason="stop")
 
 
 class CursorCLIProvider(_BaseCLIProvider):
@@ -837,6 +873,12 @@ class CursorCLIProvider(_BaseCLIProvider):
                 "total_tokens": tot_tok,
             }
             content = str(payload.get("result") or payload.get("response") or "").strip()
+            if not content:
+                return _make_llm_response(
+                    content="cursor-agent CLI returned empty response content.",
+                    finish_reason="error",
+                    usage=usage,
+                )
             return _make_llm_response(content=content, finish_reason="stop", usage=usage)
 
         if rc != 0:
@@ -844,4 +886,10 @@ class CursorCLIProvider(_BaseCLIProvider):
                 content=(stderr or stdout or f"cursor-agent exited with code {rc}").strip(),
                 finish_reason="error",
             )
-        return _make_llm_response(content=stdout.strip(), finish_reason="stop")
+        plain_out = stdout.strip()
+        if not plain_out:
+            return _make_llm_response(
+                content="cursor-agent CLI returned empty response content.",
+                finish_reason="error",
+            )
+        return _make_llm_response(content=plain_out, finish_reason="stop")

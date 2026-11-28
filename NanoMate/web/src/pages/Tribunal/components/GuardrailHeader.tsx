@@ -34,6 +34,7 @@ interface GuardrailHeaderProps {
   onPause: () => void;
   onResume: () => void;
   onForceVerdict: () => void;
+  onContinueRound?: (note?: string) => void;
   onResolveHitl: (decision: 'approve' | 'reject' | 'modify', note: string) => void;
   onExecuteVerdict: () => void;
   onNotifyChannels: (channel?: string, chatId?: string) => void;
@@ -49,6 +50,7 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
   onPause,
   onResume,
   onForceVerdict,
+  onContinueRound,
   onResolveHitl,
   onExecuteVerdict,
   onNotifyChannels,
@@ -222,6 +224,25 @@ export const GuardrailHeader: React.FC<GuardrailHeaderProps> = ({
 
           {activeCase.verdict && (
             <>
+              {onContinueRound && !activeCase.running && (
+                <button
+                  type="button"
+                  data-testid="tribunal-continue-round-btn"
+                  onClick={() => onContinueRound(hitlNote.trim() || undefined)}
+                  disabled={actionLoading === 'continue'}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50"
+                >
+                  {actionLoading === 'continue' ? (
+                    <RefreshCw size={14} className="animate-spin" />
+                  ) : (
+                    <Play size={14} />
+                  )}
+                  {actionLoading === 'continue'
+                    ? t('tribunal.header.continuingRound')
+                    : t('tribunal.header.continueRound')}
+                </button>
+              )}
+
               <button
                 type="button"
                 data-testid="tribunal-execute-verdict-btn"

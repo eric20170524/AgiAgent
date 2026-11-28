@@ -762,6 +762,179 @@ class TestTribunalAPI(unittest.TestCase):
             del_resp = self.client.delete(f"/api/v1/tribunal/cases/{cid}")
             self.assertEqual(del_resp.status_code, 200)
 
+    def test_continue_deadlocked_case_to_next_round_preserves_history_and_converges(self) -> None:
+        observed_r3_blind_prompts: list[str] = []
+
+        def scripted_handler(msgs, tools, model):
+            user_txt = msgs[-1]["content"]
+            if "Stage 0:" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "neutral_question": "Assess M3 launch readiness",
+                            "decision_boundaries": ["Pre-M3 gates"],
+                            "hard_constraints": ["Zero P0/P1 blockers"],
+                            "evaluation_criteria": ["Compliance", "Memory", "ROI"],
+                            "workspace_context_summary": "Repo scanned",
+                        }
+                    )
+                )
+            if "Stage 1 (Round 1 Initial Proposal" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "title": "Baseline NO-GO Gate",
+                            "content": "R1 baseline: dispose WebGL geometries and fix acidImmuneT.",
+                            "evidence_refs": ["h5/game/06-rooms-hub.js#L144"],
+                        }
+                    )
+                )
+            if "Targeted Rebuttal (Round 2" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "content": "R2 delta: scrub P0 terms and fix lever tap.",
+                            "patch_notes": ["iss_r1: scrubbed P0 terms"],
+                            "defected_to": None,
+                        }
+                    )
+                )
+            if "Targeted Rebuttal (Round 3" in user_txt:
+                self.assertIn("Your Round 1 Baseline Proposal", user_txt)
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "content": "R3 complete convergence: CPI <= 0.23 and lossless midrun.v1.",
+                            "patch_notes": ["iss_r2: capped CPI <= 0.23 and added midrun.v1"],
+                            "defected_to": None,
+                        }
+                    )
+                )
+            if "Stage 2 (Round 1 Blind Critique" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "vote": "REJECT",
+                            "score": 5.5,
+                            "preferred_proposal": "Proposal #A",
+                            "issues": [
+                                {
+                                    "issue_id": "iss_r1",
+                                    "target_proposal": "Proposal #A",
+                                    "severity": "BLOCKER",
+                                    "claim": "Missing P0 scrub",
+                                    "evidence": "docs/GDD.md#L238",
+                                }
+                            ],
+                        }
+                    )
+                )
+            if "Stage 2 (Round 2 Blind Critique" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "vote": "REJECT",
+                            "score": 6.0,
+                            "preferred_proposal": "Proposal #A",
+                            "issues": [
+                                {
+                                    "issue_id": "iss_r2",
+                                    "target_proposal": "Proposal #A",
+                                    "severity": "BLOCKER",
+                                    "claim": "CPI cap too high",
+                                    "evidence": "docs/GDD.md#L70",
+                                }
+                            ],
+                        }
+                    )
+                )
+            if "Stage 2 (Round 3 Blind Critique" in user_txt:
+                observed_r3_blind_prompts.append(user_txt)
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "vote": "APPROVE",
+                            "score": 8.8,
+                            "preferred_proposal": "Proposal #A",
+                            "issues": [],
+                            "vote_change_justification": "iss_r2 resolved via CPI <= 0.23 and lossless midrun.v1.",
+                        }
+                    )
+                )
+            if "Stage 3 (Round 2" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "ledger_updates": [{"issue_id": "iss_r1", "status": "RESOLVED"}],
+                            "round_summary": "R1 resolved, R2 blocker open.",
+                        }
+                    )
+                )
+            if "Stage 3 (Round 3" in user_txt:
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "ledger_updates": [
+                                {"issue_id": "iss_r1", "status": "RESOLVED"},
+                                {"issue_id": "iss_r2", "status": "RESOLVED"},
+                            ],
+                            "round_summary": "All blockers resolved in R3.",
+                        }
+                    )
+                )
+            if "Stage 3" in user_txt:
+                return _MockResp(json.dumps({"ledger_updates": [], "round_summary": "R1 open."}))
+            return _MockResp(
+                json.dumps(
+                    {
+                        "winning_proposal_id": "Proposal #A",
+                        "winning_proposal_summary": "Converged pre-M3 plan.",
+                        "recommended_plan": "Ship all verified gates.",
+                        "dissenting_opinions": [],
+                        "residual_risks": [],
+                    }
+                )
+            )
+
+        self._build_service(default_provider=_ScriptedProvider(scripted_handler))
+        with patch("app.services.license_service.check_local_license", return_value=True):
+            c_resp = self.client.post(
+                "/api/v1/tribunal/cases",
+                json={
+                    "topic": "Verify continue endpoint after Round 2 deadlock",
+                    "config_overrides": {"max_rounds": 2, "min_approval_ratio": 0.75},
+                    "auto_start": True,
+                },
+            )
+            self.assertEqual(c_resp.status_code, 200)
+            cid = c_resp.json()["case_id"]
+
+            # Drain initial 2-round SSE stream until DEADLOCK FINAL_VERDICT
+            ev_resp_1 = self.client.get(f"/api/v1/tribunal/cases/{cid}/events")
+            self.assertEqual(ev_resp_1.status_code, 200)
+            detail_r2 = self.client.get(f"/api/v1/tribunal/cases/{cid}").json()
+            self.assertEqual(detail_r2["verdict"]["outcome"], "DEADLOCK")
+            r2_tokens = detail_r2["verdict"]["total_tokens"]
+            self.assertGreater(r2_tokens, 0)
+
+            # Continue for Round 3 with expanded rebuttal word limit
+            cont_resp = self.client.post(
+                f"/api/v1/tribunal/cases/{cid}/continue",
+                json={"additional_rounds": 1, "rebuttal_word_limit": 500, "note": "Close iss_r2"},
+            )
+            self.assertEqual(cont_resp.status_code, 200)
+
+            ev_resp_2 = self.client.get(f"/api/v1/tribunal/cases/{cid}/events")
+            self.assertEqual(ev_resp_2.status_code, 200)
+            detail_r3 = self.client.get(f"/api/v1/tribunal/cases/{cid}").json()
+            self.assertEqual(detail_r3["verdict"]["outcome"], "MODIFIED")
+            self.assertEqual(detail_r3["verdict"]["total_rounds"], 3)
+            self.assertGreaterEqual(detail_r3["snapshot"]["approval_ratio"], 1.0)
+            self.assertEqual(detail_r3["snapshot"]["open_blockers_count"], 0)
+            self.assertGreater(detail_r3["verdict"]["total_tokens"], r2_tokens)
+            self.assertTrue(any("baseline_r1_content" in p for p in observed_r3_blind_prompts))
+            self.assertTrue(any("prior_patch_notes" in p for p in observed_r3_blind_prompts))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -253,6 +253,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
   );
 
   // Sync when navigated from EngineeringTaskPanel HITL escalation
+  const [syncEpoch, setSyncEpoch] = useState(0);
   useEffect(() => {
     if (!externalCaseId) {
       return;
@@ -411,7 +412,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
       setSseConnected(false);
       subscription?.close();
     };
-  }, [selectedCaseId, fetchCaseDetail, refreshCases, showError]);
+  }, [selectedCaseId, syncEpoch, fetchCaseDetail, refreshCases, showError]);
 
   const handleRecallPrecedents = useCallback(
     async (queryTopic?: string) => {
@@ -842,6 +843,26 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
     try {
       await tribunalApi.forceVerdict(selectedCaseId);
       await fetchCaseDetail(selectedCaseId, false);
+      await refreshCases();
+    } catch (err) {
+      showError(err, 'tribunal.error.actionFailed');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleContinueRound = async (note?: string) => {
+    if (!selectedCaseId) return;
+    setActionLoading('continue');
+    try {
+      const openCount = activeCase?.issues.filter((i) => i.status === 'OPEN').length ?? 0;
+      const updated = await tribunalApi.continueCase(selectedCaseId, {
+        additional_rounds: 1,
+        rebuttal_word_limit: openCount > 4 ? 500 : undefined,
+        note: note?.trim() || undefined,
+      });
+      setActiveCase(updated);
+      setSyncEpoch((prev) => prev + 1);
       await refreshCases();
     } catch (err) {
       showError(err, 'tribunal.error.actionFailed');
@@ -1685,6 +1706,7 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
             onPause={handlePause}
             onResume={handleResume}
             onForceVerdict={handleForceVerdict}
+            onContinueRound={handleContinueRound}
             onResolveHitl={handleResolveHitl}
             onExecuteVerdict={handleExecuteVerdict}
             onNotifyChannels={handleNotifyChannels}
@@ -1695,6 +1717,8 @@ export const TribunalConsole: React.FC<TribunalConsoleProps> = ({
             {(activeCase.verdict || activeCase.stage === 'FINAL_VERDICT') && (
               <VerdictHeroCard
                 activeCase={activeCase}
+                actionLoading={actionLoading}
+                onContinueRound={() => handleContinueRound()}
                 onJumpToReport={handleJumpToReport}
                 onJumpToHitl={handleJumpToHitl}
                 onJumpToLedger={handleJumpToLedger}

@@ -27,6 +27,8 @@ import {
 
 interface VerdictHeroCardProps {
   activeCase: TribunalCaseView;
+  actionLoading?: string | null;
+  onContinueRound?: () => void;
   onJumpToReport: () => void;
   onJumpToHitl: () => void;
   onJumpToLedger: () => void;
@@ -34,6 +36,8 @@ interface VerdictHeroCardProps {
 
 export const VerdictHeroCard: React.FC<VerdictHeroCardProps> = ({
   activeCase,
+  actionLoading,
+  onContinueRound,
   onJumpToReport,
   onJumpToHitl,
   onJumpToLedger,
@@ -159,6 +163,23 @@ export const VerdictHeroCard: React.FC<VerdictHeroCardProps> = ({
 
           {/* Quick Jump Buttons */}
           <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            {onContinueRound && !activeCase.running && (
+              <button
+                type="button"
+                data-testid="tribunal-hero-continue-round-btn"
+                onClick={onContinueRound}
+                disabled={actionLoading === 'continue'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50"
+              >
+                <RefreshCw
+                  size={14}
+                  className={actionLoading === 'continue' ? 'animate-spin' : ''}
+                />
+                {actionLoading === 'continue'
+                  ? t('tribunal.header.continuingRound')
+                  : t('tribunal.header.continueRound')}
+              </button>
+            )}
             {needsHitlResolution && (
               <button
                 type="button"

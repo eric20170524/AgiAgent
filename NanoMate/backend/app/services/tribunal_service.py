@@ -537,6 +537,92 @@ class TribunalService:
             raise KeyError(f"Tribunal case not found: {case_id}")
         return {"deleted": True, "case_id": clean_id}
 
+    async def _run_continue_task(
+        self,
+        coordinator: TribunalCoordinator,
+        additional_rounds: int = 1,
+        config_overrides: Optional[dict[str, Any]] = None,
+    ) -> None:
+        try:
+            await coordinator.continue_rounds(
+                additional_rounds=additional_rounds,
+                config_overrides=config_overrides,
+            )
+        except asyncio.CancelledError:
+            service_logger.info(f"[Tribunal] Continue task cancelled: {coordinator.case_id}")
+            raise
+        except Exception as exc:
+            service_logger.error(
+                f"[Tribunal] Case {coordinator.case_id} continue_rounds error: {exc}",
+                exc_info=True,
+            )
+            coordinator.record.audit_notes.append(f"COORDINATOR_CONTINUE_ERROR: {exc}")
+            coordinator.ledger.append_event(
+                stage=TribunalStage.ESCALATED,
+                event_type="CASE_ERROR",
+                round_num=coordinator.snapshot.current_round,
+                payload={"error": str(exc)},
+            )
+            coordinator.ledger.save_case(coordinator.record)
+        finally:
+            self._ended_cases.add(coordinator.case_id)
+
+    async def continue_case_rounds(
+        self,
+        case_id: str,
+        additional_rounds: int = 1,
+        config_overrides: Optional[dict[str, Any]] = None,
+        note: Optional[str] = None,
+        auto_start: bool = True,
+    ) -> dict[str, Any]:
+        """Continue a finished/deadlocked/timed-out Tribunal case for additional rounds."""
+        if self._is_task_running(case_id):
+            raise ValueError(f"Tribunal case '{case_id}' is already running.")
+
+        record = self._require_record(case_id)
+        ledger = self._get_ledger(case_id)
+        cfg = self._get_config()
+        ws = (
+            record.config.project_path
+            or record.config.workspace_path
+            or (getattr(cfg, "workspace_path", None) if cfg else None)
+        )
+        coordinator = TribunalCoordinator.from_record(
+            record,
+            ledger=ledger,
+            base_dir=self.base_dir,
+            provider_factory=self._provider_factory,
+            providers=self._providers,
+            default_provider=self._default_provider,
+            workspace=ws,
+            nanobot_config=cfg,
+        )
+        if note and note.strip():
+            coordinator.inject_judge_intervention(note.strip())
+
+        # Clear terminal state eagerly so callers immediately see running=True & stage=REBUTTAL
+        coordinator.record.verdict = None
+        coordinator.record.hitl_decision = None
+        coordinator.record.stage = TribunalStage.REBUTTAL
+        coordinator.snapshot.stage = TribunalStage.REBUTTAL
+        coordinator.snapshot.stop_reason = None
+        coordinator.snapshot.paused = False
+        coordinator.ledger.save_case(coordinator.record)
+
+        self._coordinators[case_id] = coordinator
+        self._ledgers[case_id] = coordinator.ledger
+        self._ended_cases.discard(case_id)
+
+        if auto_start:
+            self._tasks[case_id] = asyncio.create_task(
+                self._run_continue_task(
+                    coordinator,
+                    additional_rounds=max(1, int(additional_rounds)),
+                    config_overrides=config_overrides,
+                )
+            )
+        return self._serialize_case(coordinator.record)
+
     async def _run_case_task(self, coordinator: TribunalCoordinator) -> None:
         try:
             await coordinator.run()

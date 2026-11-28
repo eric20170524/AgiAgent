@@ -869,6 +869,104 @@ class TestTribunalResilience(unittest.TestCase):
             self.assertIsNone(legacy["outcome"])
             self.assertIsNone(legacy["recommended_winner"])
 
+    def test_stream_delta_recovery_prose_critic_repair_and_no_auto_fallback(self) -> None:
+        from nanomate_ext.tribunal.cli_providers import _extract_agy_stream_text_deltas
+
+        sample_stream = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {
+                            "step_type": "agent_response",
+                            "text_delta": '{"vote":"APPROVE",',
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {
+                            "step_type": "agent_response",
+                            "text_delta": '"score":9.2,"issues":[]}',
+                        },
+                    }
+                ),
+                json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": ""}}),
+            ]
+        )
+        recovered = _extract_agy_stream_text_deltas(sample_stream)
+        self.assertEqual(json.loads(recovered)["vote"], "APPROVE")
+
+        cfg = TribunalConfig(
+            num_proposers=2,
+            num_critics=3,
+            seat_overrides={
+                "chair": SeatModelSpec(provider_name="agy", model="gemini-4-hydrogen-high"),
+                "proposer_1": SeatModelSpec(provider_name="agy", model="gemini-4-neon-high"),
+                "proposer_2": SeatModelSpec(provider_name="cursor", model="grok-4.7-high"),
+                "critic_1": SeatModelSpec(provider_name="agy", model="gemini-4-neon-xhigh"),
+                "critic_2": SeatModelSpec(provider_name="cursor", model="grok-4.7-xhigh"),
+                "critic_3": SeatModelSpec(provider_name="agy", model="gemini-4-carbon-high"),
+            },
+        )
+        candidates = [
+            {"provider_name": "agy", "model": "gemini-4-neon-high", "available": True, "headless_ready": True},
+            {"provider_name": "cursor", "model": "auto", "available": True, "headless_ready": True},
+        ]
+        alloc = allocate_roster(tribunal_config=cfg, candidates=candidates)
+        for s in alloc.seats:
+            fb_models = {
+                (fb["model"] if isinstance(fb, dict) else fb.split("/", 1)[-1])
+                for fb in s.fallback_chain
+            }
+            self.assertNotIn("auto", fb_models)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            def prose_then_json_handler(msgs, tools, mod, idx):
+                utxt = msgs[-1]["content"]
+                if "Stage 2 (" in utxt:
+                    return _MockResp("### 评审意见\n全部阻断项均已解决，建议通过 Proposal #A，评分 9.0。")
+                if "Your previous review response was prose" in utxt:
+                    return _MockResp(
+                        json.dumps(
+                            {
+                                "vote": "APPROVE",
+                                "score": 9.0,
+                                "preferred_proposal": "Proposal #A",
+                                "issues": [],
+                            }
+                        )
+                    )
+                if "Stage 1 (" in utxt:
+                    return _MockResp(json.dumps({"title": "Plan", "content": "Solid plan"}))
+                return _MockResp(
+                    json.dumps(
+                        {
+                            "neutral_question": "Q",
+                            "ledger_updates": [],
+                            "winning_proposal_id": "Proposal #A",
+                            "recommended_plan": "Done",
+                        }
+                    )
+                )
+
+            coord = TribunalCoordinator(
+                topic="Prose critic repair check",
+                case_id="case_prose_repair",
+                base_dir=tmp,
+                workspace=tmp,
+                config=TribunalConfig(max_rounds=1, min_approval_ratio=0.75),
+                default_provider=_ScriptedProvider(prose_then_json_handler),
+                candidates=[
+                    {"provider_name": "openai", "model": "gpt-4.1", "available": True, "headless_ready": True},
+                    {"provider_name": "anthropic", "model": "claude-sonnet-4-5", "available": True, "headless_ready": True},
+                ],
+            )
+            verdict = asyncio.run(coord.run())
+            self.assertEqual(verdict.outcome.value, "SURVIVED")
+            self.assertGreaterEqual(coord.snapshot.approval_ratio, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

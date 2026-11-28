@@ -544,18 +544,19 @@ class RosterRouter:
                             "family": s.family,
                         }
                     )
-            for item in pool:
-                prov = str(item.get("provider_name") or "").strip()
-                mod = str(item.get("model") or "").strip()
-                if prov.lower() in allowed_providers and (prov, mod) not in seen_pairs:
-                    seen_pairs.add((prov, mod))
-                    scoped_pool.append(
-                        {
-                            "provider_name": prov,
-                            "model": mod,
-                            "family": str(item.get("family") or detect_model_family(prov, mod)),
-                        }
-                    )
+            if len(overridden_seat_ids) < len(seats):
+                for item in pool:
+                    prov = str(item.get("provider_name") or "").strip()
+                    mod = str(item.get("model") or "").strip()
+                    if prov.lower() in allowed_providers and (prov, mod) not in seen_pairs:
+                        seen_pairs.add((prov, mod))
+                        scoped_pool.append(
+                            {
+                                "provider_name": prov,
+                                "model": mod,
+                                "family": str(item.get("family") or detect_model_family(prov, mod)),
+                            }
+                        )
             for seat in seats:
                 if seat.seat_id in overridden_seat_ids:
                     primary = {

@@ -50,6 +50,17 @@ class HitlResolveRequest(BaseModel):
     selected_proposal_id: Optional[str] = None
 
 
+class ContinueRoundsRequest(BaseModel):
+    additional_rounds: int = Field(default=1, ge=1, le=5)
+    max_cost_usd: Optional[float] = Field(default=None, gt=0.0)
+    max_duration_sec: Optional[float] = Field(default=None, gt=0.0)
+    max_tokens: Optional[int] = Field(default=None, gt=0)
+    rebuttal_word_limit: Optional[int] = Field(default=None, ge=50, le=2000)
+    patience_rounds: Optional[int] = Field(default=None, ge=1, le=10)
+    language: Optional[str] = None
+    note: Optional[str] = None
+
+
 class ExecuteVerdictRequest(BaseModel):
     session_id: str = "cli:direct"
     extra_instruction: Optional[str] = None
@@ -222,6 +233,37 @@ async def resume_tribunal_case(
         return service.resume_case(case_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/cases/{case_id}/continue")
+async def continue_tribunal_case_rounds(
+    case_id: str,
+    request: ContinueRoundsRequest = ContinueRoundsRequest(),
+    service: TribunalService = Depends(get_tribunal_service),
+) -> dict[str, Any]:
+    overrides: dict[str, Any] = {}
+    for key in (
+        "max_cost_usd",
+        "max_duration_sec",
+        "max_tokens",
+        "rebuttal_word_limit",
+        "patience_rounds",
+        "language",
+    ):
+        val = getattr(request, key, None)
+        if val is not None:
+            overrides[key] = val
+    try:
+        return await service.continue_case_rounds(
+            case_id=case_id,
+            additional_rounds=request.additional_rounds,
+            config_overrides=overrides or None,
+            note=request.note,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/cases/{case_id}/force-verdict")

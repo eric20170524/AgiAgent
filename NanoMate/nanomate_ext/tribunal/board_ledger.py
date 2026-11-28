@@ -316,6 +316,32 @@ class BoardLedger:
             "latency_ms": round(float(latency_ms), 2),
         }
 
+    def restore_usage_from_record(self, record: TribunalCaseRecord) -> None:
+        """Seed cumulative cost, tokens, and per-seat billing from a persisted TribunalCaseRecord."""
+        with self._lock:
+            snap_cost = record.snapshot.total_cost_usd if record.snapshot else 0.0
+            snap_tokens = record.snapshot.total_tokens if record.snapshot else 0
+            verdict_cost = record.verdict.total_cost_usd if record.verdict else 0.0
+            verdict_tokens = record.verdict.total_tokens if record.verdict else 0
+            roster_cost = sum(float(s.cost_usd or 0.0) for s in record.roster)
+            roster_tokens = sum(int(s.tokens_used or 0) for s in record.roster)
+
+            self._total_cost_usd = round(max(snap_cost, verdict_cost, roster_cost), 6)
+            self._total_tokens = max(snap_tokens, verdict_tokens, roster_tokens)
+            self._seat_ledger = {}
+            for s in record.roster:
+                if s.tokens_used > 0 or s.cost_usd > 0 or s.latency_ms > 0:
+                    self._seat_ledger[s.seat_id] = {
+                        "seat_id": s.seat_id,
+                        "model": s.model,
+                        "calls": 1,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "tokens_used": int(s.tokens_used),
+                        "cost_usd": round(float(s.cost_usd), 6),
+                        "latency_ms": round(float(s.latency_ms), 2),
+                    }
+
     def get_cost_summary(self) -> dict[str, Any]:
         """Return total cost, total tokens, and per-seat billing breakdown."""
         with self._lock:
