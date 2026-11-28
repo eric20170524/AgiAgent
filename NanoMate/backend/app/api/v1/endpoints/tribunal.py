@@ -71,10 +71,14 @@ class EscalateHitlRequest(BaseModel):
 
 
 @router.get("/presets")
+@router.get("/templates")
 async def list_tribunal_presets(
     service: TribunalService = Depends(get_tribunal_service),
 ) -> dict[str, Any]:
-    return {"presets": service.list_presets()}
+    return {
+        "presets": service.list_presets(),
+        "groups": service.list_preset_groups(),
+    }
 
 
 @router.get("/providers")
